@@ -12,6 +12,9 @@ What it does
   3. Copies the Step-0 starter toolkit into <building>/scripts/ref/.
   4. Runs your agent command with a self-contained prompt (strict isolation: own BL_PORT, TEMP, TMPDIR).
   5. Runs artifact_gate.py; if anything is missing runs ONE targeted auto-repair round, then re-checks.
+     Optional blind VLM judge of the qa/sbs_* overlays: "visual_judge_url" (+ "visual_judge_model",
+     "visual_judge_max_fail_ratio", "visual_judge_timeout") in the config's "gate" block (or at top level) is
+     passed to the worker's gate command AND to the runner's own gate checks.
   6. Marks the row DONE / NEEDS_REVIEW and rewrites the dark-theme qa_report.html after every step.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
 
@@ -42,6 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
+import visual_judge  # noqa: E402
 
 try:
     import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
@@ -411,6 +415,8 @@ def gate_cmd(cfg, rel_dir):
     """The exact gate command the agent must run (absolute script path, same options as the factory uses)."""
     g = cfg.get("gate") or {}
     flags = [f"--min-blends {cfg['min_blends']}", f"--min-qa {cfg['min_qa_images']}"]
+    flags += [f'{flag} "{judge_opt(cfg, key)}"' for key, flag in JUDGE_FLAGS if judge_opt(cfg, key) not in (None, "")
+              and (key == "visual_judge_url" or judge_opt(cfg, "visual_judge_url"))]
     if g.get("strict"):
         flags.append("--strict")
     if g.get("min_dim"):
@@ -429,6 +435,31 @@ def gate_cmd(cfg, rel_dir):
     return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
 
 
+JUDGE_FLAGS = (("visual_judge_url", "--visual-judge-url"), ("visual_judge_model", "--visual-judge-model"),
+               ("visual_judge_max_fail_ratio", "--visual-judge-max-fail-ratio"),
+               ("visual_judge_timeout", "--visual-judge-timeout"))
+
+
+def judge_opt(cfg, key):
+    """a visual-judge option from the config's "gate" block, else from its top level (None = not set)."""
+    g = cfg.get("gate") or {}
+    return g[key] if g.get(key) not in (None, "") else cfg.get(key)
+
+
+def with_visual_judge(check):
+    """the runner's gate check + the optional blind VLM judge, with the same options as the worker's gate command."""
+    def run(cfg, bdir):
+        rep = check(cfg, bdir)
+        url = judge_opt(cfg, "visual_judge_url")
+        if url:
+            ratio, tmo = judge_opt(cfg, "visual_judge_max_fail_ratio"), judge_opt(cfg, "visual_judge_timeout")
+            visual_judge.apply_to_report(rep, bdir, url, judge_opt(cfg, "visual_judge_model") or "qa-judge",
+                                         0.5 if ratio is None else float(ratio), 120 if tmo is None else float(tmo))
+        return rep
+    return run
+
+
+@with_visual_judge
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)

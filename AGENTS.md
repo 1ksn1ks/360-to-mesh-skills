@@ -20,6 +20,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - Every building starts from an empty Blender scene (`blender_client.py --reset`); never append another building's objects; name objects `<id>_<part>`.
 - Two-question QA on every part; a defect visible from even one angle fails the building.
 - A building is only DONE when `360-build-factory/scripts/artifact_gate.py` exits 0.
+- If the gate runs a **blind visual judge** (`--visual-judge-url`), a vision model of a different family looks at each `qa/sbs_*.jpg` alone, with no builder text. Fix what it names (colour, alignment) in the model and re-render; never argue with it in `HANDOFF.md`, which it never reads.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.
 
