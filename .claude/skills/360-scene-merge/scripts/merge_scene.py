@@ -2,23 +2,35 @@
 """merge_scene.py - Stage 7: merge every DONE building of a scene into one village .blend (+ .glb).
 
     python3 merge_scene.py --scene my_scene --blender /path/to/blender [--glb] [--status DONE] [--only b01,b05]
+                           [--queue my_scene/wiki/index.md] [--buildings-dir my_scene/wiki] [--prefer-handoff]
                            [--out-dir my_scene/export] [--name village] [--no-gate] [--partial-ok]
                            [--allow-intersections] [--max-tris-total N] [--site-collections Site,Terrain,Ground]
+                           [--helper-pattern '(^|_)qa(_|$)']
 
 What it does
-  1. Reads the queue (wiki/index.md) and takes every row whose status starts with --status (default DONE).
+  1. Reads the queue (--queue, default <scene>/wiki/index.md) and takes every row whose status starts with --status
+     (default DONE). Building folders are <buildings-dir>/<id> (default <scene>/wiki; <id> lower-case, as written,
+     or upper-case), so a scene that keeps QUEUE.md and <id>/ directly under <scene> needs no symlinks.
   2. Re-runs artifact_gate.py on each building (skip with --no-gate): a building that no longer passes is left out
      and named in the report (exit 1 unless --partial-ok).
-  3. Picks each building's .blend: the file named in HANDOFF.md field 1, else the highest <id>_vN.blend.
+  3. Picks each building's .blend: the highest <id>_vN.blend on disk, or the file named in HANDOFF.md field 1 when
+     that is at least as new (a higher N wins; an unversioned name is compared by file time). A HANDOFF.md that lags
+     behind disk is a warning. --prefer-handoff restores the old rule (field 1 first, whatever is on disk).
   4. Inside Blender (headless, started by this script) appends each file's first scene:
        * renderable geometry (mesh / curve / surface / text not hidden from render) -> collection <ID>
        * everything else (hide_render helpers and cutters, empties, objects in excluded or render-hidden
-         collections, and the per-building site ground in --site-collections) -> collection <ID>_helpers, render- and viewport-hidden, so boolean cutters and modifier
-         targets keep working but are never rendered or exported
+         collections, the per-building site ground in --site-collections, and temporary QA meshes whose object or
+         collection name matches --helper-pattern, e.g. _qa_ground or wall_qa_probe) -> collection <ID>_helpers,
+         render- and viewport-hidden, so boolean cutters and modifier targets keep working but are never rendered,
+         exported or tested for intersections
        * cameras and lights are dropped; one QA sun (az 248, el 16) is added
        * object and mesh names get the building id as prefix; children of dropped parents keep their world pose
+       * every material's viewport colour (diffuse_color, metallic, roughness) is set from its Principled BSDF when
+         those inputs are not linked, so Solid shading shows the real colours too
        * same-named materials that are identical (colour, metallic, roughness) are merged into one; same name but
-         different values = drift between buildings -> warning in the report (fix it in wiki/materials.md)
+         different values on the geometry of two buildings = drift -> warning in the report (fix it in
+         wiki/materials.md). Materials used only by <ID>_helpers objects never count as drift.
+       * external image files that are neither packed nor on disk -> warning + "missing_images" in the report
   5. Checks: triangles per building and in total (after modifiers), and intersections BETWEEN buildings (BVH
      overlap of their renderable meshes; touching coplanar walls count, as they z-fight) -> exit 1 unless
      --allow-intersections.
@@ -49,22 +61,50 @@ def parse_queue(path):
     return wiki_lint.parse_queue(Path(path))
 
 
-def pick_blend(bdir, bid):
-    """HANDOFF.md field 1 if it names an existing .blend, else the highest <id>_vN.blend, else the newest .blend."""
+def building_dir(root, bid):
+    """<root>/<id> as lower-case, as written in the queue, or upper-case (first that exists; default lower-case)."""
+    for name in (bid.lower(), bid, bid.upper()):
+        if (root / name).is_dir():
+            return root / name
+    return root / bid.lower()
+
+
+def pick_blend(bdir, bid, prefer_handoff=False):
+    """-> (path or None, how it was picked, warning or None).
+
+    Default: the highest <id>_vN.blend on disk (top level or blends/), unless HANDOFF.md field 1 names a file that is
+    at least as new (higher or equal N; an unversioned name is compared by modification time). Workers often save a
+    newer version and forget field 1, so a lagging HANDOFF.md is a warning, not the answer. prefer_handoff=True:
+    field 1 wins whenever it names an existing file (the old rule)."""
     sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
     from artifact_gate import handoff_fields
     hand = bdir / "HANDOFF.md"
+    named, handoff = [], None
     if hand.exists():
         named = re.findall(r"[\w.\-]+\.blend\b", handoff_fields(hand).get("current_blend", ""))
-        for n in named:
-            if (bdir / n).is_file():
-                return bdir / n, "HANDOFF.md field 1"
+        for n in reversed(named):                           # the last name wins, as in artifact_gate.py
+            handoff = next((c for c in (bdir / n, bdir / "blends" / n) if c.is_file()), None)
+            if handoff:
+                break
     rx = re.compile(rf"^{re.escape(bid.lower())}_v(\d+)\.blend$", re.I)
-    vers = sorted(((int(m.group(1)), p) for p in bdir.glob("*.blend") for m in [rx.match(p.name)] if m))
-    if vers:
-        return vers[-1][1], "highest version"
-    blends = sorted(bdir.glob("*.blend"), key=lambda p: p.stat().st_mtime)
-    return (blends[-1], "newest file") if blends else (None, "no .blend")
+    cands = list(bdir.glob("*.blend")) + list(bdir.glob("blends/*.blend"))
+    vers = sorted((int(m.group(1)), p.stat().st_mtime, p) for p in cands for m in [rx.match(p.name)] if m)
+    highest = vers[-1][2] if vers else None
+    if handoff is not None:
+        if prefer_handoff or highest is None or highest.resolve() == handoff.resolve():
+            return handoff, "HANDOFF.md field 1", None
+        hv = rx.match(handoff.name)
+        lags = int(hv.group(1)) < vers[-1][0] if hv else handoff.stat().st_mtime < vers[-1][1]
+        if not lags:
+            return handoff, "HANDOFF.md field 1", None
+        return highest, "highest version", (f"{bid}: HANDOFF.md field 1 names {handoff.name} but {highest.name} is "
+                                            f"newer on disk; merging {highest.name} (update HANDOFF.md field 1, or "
+                                            f"pass --prefer-handoff)")
+    warn = (f"{bid}: HANDOFF.md field 1 names {named[-1]}, which is not on disk" if named else None)
+    if highest is not None:
+        return highest, "highest version", warn
+    blends = sorted(cands, key=lambda p: p.stat().st_mtime)
+    return (blends[-1], "newest file", warn) if blends else (None, "no .blend", warn)
 
 
 def next_out(out_dir, name):
@@ -75,7 +115,11 @@ def next_out(out_dir, name):
 
 def outer(argv=None):
     ap = argparse.ArgumentParser(description="Merge every DONE building into one village .blend / .glb")
-    ap.add_argument("--scene", required=True, help="scene root (holds wiki/index.md)")
+    ap.add_argument("--scene", required=True, help="scene root (holds wiki/index.md; default home of export/)")
+    ap.add_argument("--queue", help="queue file (default <scene>/wiki/index.md), e.g. <scene>/QUEUE.md")
+    ap.add_argument("--buildings-dir", help="folder holding the <id>/ building folders (default <scene>/wiki)")
+    ap.add_argument("--prefer-handoff", action="store_true",
+                    help="use the .blend named in HANDOFF.md field 1 even when a higher <id>_vN.blend is on disk")
     ap.add_argument("--blender", default=os.environ.get("BLENDER", "blender"), help="Blender executable")
     ap.add_argument("--status", default="DONE", help="take rows whose status starts with this (case-insensitive)")
     ap.add_argument("--only", help="comma-separated building ids (still need the status)")
@@ -90,11 +134,19 @@ def outer(argv=None):
     ap.add_argument("--max-tris-total", type=int, default=0, help="fail if the village has more triangles (0 = no cap)")
     ap.add_argument("--site-collections", default="Site,Terrain,Ground",
                     help="collections holding each file's local ground/site, kept out of the village (comma-separated)")
+    ap.add_argument("--helper-pattern", default=r"(^|_)qa(_|$)",
+                    help="regex (case-insensitive) on object/collection names of temporary QA meshes kept as helpers")
     ap.add_argument("--timeout", type=int, default=3600)
     a = ap.parse_args(argv)
 
     scene = Path(a.scene).resolve()
-    queue = scene / "wiki" / "index.md"
+    queue = Path(a.queue).resolve() if a.queue else scene / "wiki" / "index.md"
+    broot = Path(a.buildings_dir).resolve() if a.buildings_dir else scene / "wiki"
+    try:
+        re.compile(a.helper_pattern)
+    except re.error as e:
+        print(f"error: bad --helper-pattern: {e}", file=sys.stderr)
+        return 2
     if not queue.exists():
         print(f"error: no queue at {queue}", file=sys.stderr)
         return 2
@@ -102,26 +154,30 @@ def outer(argv=None):
     sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
     from artifact_gate import check_building
 
-    plan, left_out = [], []
+    plan, left_out, warnings = [], [], []
     for r in parse_queue(queue):
         bid = r.get("id", "")
         if not r.get("status", "").upper().startswith(a.status.upper()):
             continue
         if only and bid.lower() not in only:
             continue
-        bdir = scene / "wiki" / bid.lower()
+        bdir = building_dir(broot, bid)
         if not a.no_gate:
             g = check_building(bdir, a.min_blends, a.min_qa)
             if not g["ok"]:
                 left_out.append({"id": bid, "why": "gate fails: " + "; ".join(g["missing"][:4])})
                 continue
-        blend, how = pick_blend(bdir, bid)
+        blend, how, warn = pick_blend(bdir, bid, a.prefer_handoff)
+        if warn:
+            warnings.append(warn)
         if blend is None:
             left_out.append({"id": bid, "why": "no .blend in " + str(bdir)})
             continue
         plan.append({"id": bid.upper(), "blend": str(blend), "picked_by": how})
     for lo in left_out:
         print(f"  LEFT OUT {lo['id']}: {lo['why']}")
+    for w in warnings:
+        print(f"  WARNING {w}")
     if not plan:
         print(f"error: no building with status '{a.status}' passed; nothing to merge", file=sys.stderr)
         return 1
@@ -129,7 +185,8 @@ def outer(argv=None):
     out_blend = next_out(out_dir, a.name)
     job = {"buildings": plan, "out_blend": str(out_blend), "out_glb": str(out_blend.with_suffix(".glb")) if a.glb else None,
            "report": str(out_blend.with_suffix(".json")), "left_out": left_out,
-           "site": [c.strip().lower() for c in a.site_collections.split(",") if c.strip()]}
+           "site": [c.strip().lower() for c in a.site_collections.split(",") if c.strip()],
+           "helper_pattern": a.helper_pattern, "warnings": warnings}
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
         json.dump(job, fh)
         job_path = fh.name
@@ -158,7 +215,8 @@ def outer(argv=None):
     if left_out and not a.partial_ok:
         bad.append(f"{len(left_out)} building(s) left out")
     print(f"village: {len(rep['buildings'])} buildings, {rep['tris_total']} triangles, "
-          f"{len(rep['intersections'])} intersecting pair(s), {len(rep['material_drift'])} material drift warning(s)")
+          f"{len(rep['intersections'])} intersecting pair(s), {len(rep['material_drift'])} material drift warning(s), "
+          f"{len(rep['missing_images'])} missing image(s), {len(rep['warnings'])} warning(s)")
     print(f"  blend: {rep['out_blend']}" + (f"\n  glb:   {rep['out_glb']}" if rep.get("out_glb") else "") + f"\n  report: {rep_path}")
     if bad:
         print("FAIL: " + "; ".join(bad))
@@ -179,14 +237,41 @@ def inner(job_path):
     root = bpy.data.collections.new("village")
     scene.collection.children.link(root)
     report = {"buildings": [], "out_blend": job["out_blend"], "out_glb": job.get("out_glb"), "left_out": job["left_out"],
-              "intersections": [], "material_drift": [], "tris_total": 0}
+              "intersections": [], "material_drift": [], "missing_images": [], "warnings": list(job.get("warnings", [])),
+              "viewport_colours_synced": 0, "tris_total": 0}
+    qa_rx = re.compile(job.get("helper_pattern") or r"(^|_)qa(_|$)", re.I)
+
+    def is_qa(name):
+        return bool(qa_rx.search(re.sub(r"\.\d{3}$", "", name)))
+
+    def image_problem(img, src_blend):
+        """None if the image is packed, generated or found on disk (relative paths are made absolute against the
+        source .blend, so the save re-relativises them to the village file); else the raw path."""
+        if img.source not in ("FILE", "SEQUENCE", "MOVIE", "TILED"):
+            return None
+        if img.packed_file is not None or len(getattr(img, "packed_files", [])):
+            return None
+        raw = img.filepath_raw or img.filepath
+        if not raw:
+            return None
+        cands = []
+        if raw.startswith("//"):
+            cands.append(os.path.normpath(os.path.join(os.path.dirname(src_blend), raw[2:])))
+        cands.append(os.path.normpath(bpy.path.abspath(raw)))
+        for c in cands:
+            if os.path.exists(c.replace("<UDIM>", "1001").replace("<UVTILE>", "u1_v1")):
+                if raw.startswith("//") and c != cands[-1]:
+                    img.filepath_raw = c
+                return None
+        return raw
 
     def hidden_colls(src_scene):
         """names of collections whose objects never render: excluded in the view layer or hide_render."""
         out = set()
 
         def walk(lc, off):
-            off = off or lc.exclude or lc.collection.hide_render or lc.collection.name.lower() in job.get("site", [])
+            off = (off or lc.exclude or lc.collection.hide_render or lc.collection.name.lower() in job.get("site", [])
+                   or is_qa(lc.collection.name))
             if off:
                 out.add(lc.collection.name)
             for ch in lc.children:
@@ -198,6 +283,7 @@ def inner(job_path):
     for b in job["buildings"]:
         bid = b["id"]
         before_scenes = set(bpy.data.scenes)
+        before_imgs = set(bpy.data.images)
         with bpy.data.libraries.load(b["blend"], link=False) as (src, dst):
             dst.scenes = src.scenes[:1]
         new = [s for s in bpy.data.scenes if s not in before_scenes]
@@ -218,7 +304,7 @@ def inner(job_path):
             in_off = any(c.name in off for c in o.users_collection)
             if o.type in DROP_TYPES:
                 dropped.append(o)
-            elif o.type in GEOM_TYPES and not o.hide_render and not in_off:
+            elif o.type in GEOM_TYPES and not o.hide_render and not in_off and not is_qa(o.name):
                 kept.append(o)
             else:
                 helpers.append(o)
@@ -250,15 +336,46 @@ def inner(job_path):
         if geo.name != bid:
             raise SystemExit(f"merge: collection name {bid} is taken twice; are building ids unique?")
         colls[bid] = geo
+        for img in [i for i in bpy.data.images if i not in before_imgs]:
+            raw = image_problem(img, b["blend"])
+            if raw:
+                report["missing_images"].append({"building": bid, "image": img.name, "filepath": raw})
+                print(f"[merge] WARNING {bid}: image '{img.name}' is not packed and not on disk ({raw})")
         report["buildings"].append({"id": bid, "blend": b["blend"], "picked_by": b["picked_by"], "objects": len(kept),
                                     "helpers": len(helpers), "dropped": len(dropped)})
         print(f"[merge] {bid}: {len(kept)} objects, {len(helpers)} helpers, {len(dropped)} cameras/lights dropped")
 
-    # ---- materials: merge identical duplicates, report drift
+    # ---- materials: viewport colours from the shader, merge identical duplicates, report drift
+    def principled(m):
+        """the Principled BSDF that feeds the active material output (else the first one), or None."""
+        nt = m.node_tree if getattr(m, "use_nodes", True) else None
+        if nt is None:
+            return None
+        for n in nt.nodes:
+            if n.type == "OUTPUT_MATERIAL" and n.is_active_output and n.inputs["Surface"].is_linked:
+                src = n.inputs["Surface"].links[0].from_node
+                if src.type == "BSDF_PRINCIPLED":
+                    return src
+        return next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+
+    for m in bpy.data.materials:                            # Solid shading shows diffuse_color, not the shader
+        b = principled(m)
+        if b is None:
+            continue
+        bc = b.inputs.get("Base Color")
+        before = (tuple(m.diffuse_color), m.metallic, m.roughness)
+        if bc is not None and not bc.is_linked:
+            m.diffuse_color = tuple(bc.default_value[:3]) + (m.diffuse_color[3],)
+        for k in ("Metallic", "Roughness"):
+            inp = b.inputs.get(k)
+            if inp is not None and not inp.is_linked:
+                setattr(m, k.lower(), float(inp.default_value))
+        if (tuple(m.diffuse_color), m.metallic, m.roughness) != before:
+            report["viewport_colours_synced"] += 1
+
     def sig(m):
         vals = list(m.diffuse_color) + [m.metallic, m.roughness]
-        nt = m.node_tree if getattr(m, "use_nodes", True) else None
-        b = nt.nodes.get("Principled BSDF") if nt else None
+        b = principled(m)
         if b:
             for k in ("Base Color", "Metallic", "Roughness", "Alpha"):
                 if k in b.inputs:
@@ -276,6 +393,12 @@ def inner(job_path):
                 if mm == mat:
                     yield (me, i)
 
+    geo_of = {o: bid for bid, c in colls.items() for o in c.all_objects}
+
+    def geo_owners(mat):
+        """building ids whose renderable geometry uses mat (helpers never count)."""
+        return {geo_of[o] for o in bpy.data.objects if o in geo_of for s in o.material_slots if s.material == mat}
+
     for m in sorted(bpy.data.materials, key=lambda m: m.name):
         mo = re.match(r"^(.*)\.\d{3}$", m.name)
         base = bpy.data.materials.get(mo.group(1)) if mo else None
@@ -289,8 +412,10 @@ def inner(job_path):
                     u.material = base
             bpy.data.materials.remove(m)
         else:
-            owners = sorted({o.users_collection[0].name for o in bpy.data.objects if o.users_collection
-                             for s in o.material_slots if s.material in (m, base)})
+            om, ob = geo_owners(m), geo_owners(base)
+            if not om or not ob:                            # one side lives only on helpers / QA meshes
+                continue
+            owners = sorted(om | ob)
             report["material_drift"].append({"material": base.name, "variant": m.name, "buildings": owners})
             print(f"[merge] WARNING material drift: '{base.name}' differs between {owners}")
 

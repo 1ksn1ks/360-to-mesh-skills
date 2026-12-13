@@ -29,18 +29,31 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
 ```
 - Takes queue rows whose status starts with `DONE` (`--status`, `--only b01,b05`), re-runs `artifact_gate.py` on
   each and leaves out (and names) any that no longer pass. Exit 1 if anything was left out, unless `--partial-ok`.
-- Per building it uses the `.blend` named in `HANDOFF.md` field 1, else the highest `<id>_vN.blend`.
+- Layout: the queue is `<scene>/wiki/index.md` and buildings are `<scene>/wiki/<id>/` by default. A scene that keeps
+  them elsewhere (e.g. `QUEUE.md` and `<id>/` straight under the scene root) passes `--queue <scene>/QUEUE.md
+  --buildings-dir <scene>`; no symlinks needed. Folder names may be lower- or upper-case.
+- Per building it uses the highest `<id>_vN.blend` on disk, or the `.blend` named in `HANDOFF.md` field 1 when that
+  is at least as new. Workers often save a newer version and forget field 1, so a lagging `HANDOFF.md` is printed
+  as a `WARNING` (and listed under `warnings` in the report): fix field 1. `--prefer-handoff` makes field 1 win.
 - Renderable geometry goes into collection `<ID>`; `hide_render` helpers/cutters, empties, render-hidden or excluded
-  collections and the per-file site ground (`--site-collections Site,Terrain,Ground`) go into `<ID>_helpers`
-  (hidden, never exported, so boolean cutters keep working). Cameras and lights are dropped; one QA sun
-  (az 248, el 16) is added. Object names get the building id as prefix.
-- Identical same-named materials are merged into one. Same name with different values is **material drift**: it is
-  reported per building pair; fix it in `wiki/materials.md` and the buildings, then merge again.
+  collections, the per-file site ground (`--site-collections Site,Terrain,Ground`) and temporary QA meshes
+  (object or collection names such as `_qa_ground` or `wall_qa_probe`; `--helper-pattern`, default `(^|_)qa(_|$)`)
+  go into `<ID>_helpers` (hidden, never exported or tested for intersections, so boolean cutters keep working and
+  QA slabs leave no ground plates). Cameras and lights are dropped; one QA sun (az 248, el 16) is added. Object
+  names get the building id as prefix.
+- Every material's viewport colour (`diffuse_color`, metallic, roughness) is copied from its Principled BSDF when
+  those inputs are not linked, so Solid shading shows the real colours as well as Material Preview.
+- Identical same-named materials are merged into one. Same name with different values on the geometry of two
+  buildings is **material drift**: it is reported per building pair; fix it in `wiki/materials.md` and the
+  buildings, then merge again. Materials used only by `<ID>_helpers` objects never count as drift.
+- External image textures that are neither packed nor on disk are printed as warnings and listed under
+  `missing_images` in the report (building, image, path); relative paths are re-based so found images still
+  resolve from the village file. Pack or copy the missing files before texture work.
 - Intersections **between** buildings (BVH overlap; touching coplanar walls count because they z-fight) fail the
   merge unless `--allow-intersections`. `--max-tris-total N` caps the whole village.
 - Writes `export/village_vN.blend` (never overwrites; `--out-dir`, `--name`), `village_vN.glb` with `--glb` (Y up,
-  modifiers applied, building geometry only) and `village_vN.json` (buildings, sources, triangles, bounding
-  boxes, intersections, drift, left-out list).
+  modifiers applied, building geometry only) and `village_vN.json` (buildings, sources and how each was picked,
+  triangles, bounding boxes, intersections, drift, missing images, warnings, left-out list).
 
 ## 3. Check the result
 - Open the village `.blend`, look from eye level along every street and from above: buildings sit on the same
