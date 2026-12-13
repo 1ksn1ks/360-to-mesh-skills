@@ -481,8 +481,11 @@ class Queue:
             row["_idx"] = idx
             row["_cells"] = cells
             row["_header"] = header
+            pcol = next((h for h in header if h.startswith("photos")), None)   # "photos", "photos <25 m", ...
+            if pcol:
+                row["photos"] = row[pcol]
             m = re.search(r"\d+", row.get("photos", "") or "")
-            row["photos_n"] = int(m.group(0)) if m else (0 if "photos" in header else 1)
+            row["photos_n"] = int(m.group(0)) if m else (0 if pcol else 1)
             rows.append(row)
         return lines, rows
 

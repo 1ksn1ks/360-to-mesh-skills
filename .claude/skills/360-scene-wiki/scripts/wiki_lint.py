@@ -61,7 +61,9 @@ def parse_queue(path):
 
 
 def photos_n(row):
-    m = re.search(r"\d+", row.get("photos", "") or "")
+    """Photo count from the first column whose header starts with 'photos' ("photos", "photos <25 m", ...)."""
+    col = next((k for k in row if k.startswith("photos")), None)
+    m = re.search(r"\d+", row.get(col, "") or "") if col else None
     return int(m.group(0)) if m else None
 
 
