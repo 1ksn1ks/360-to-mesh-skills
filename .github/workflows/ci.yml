@@ -101,7 +101,7 @@ jobs:
           test "$rc" = 3 && test "$rc2" = 1
           python $C/blender_client.py --port 9899 --quit
           wait
-      - name: Stage 7 (material sampler recovers known colours; village merge, drift, intersections, gate, versions)
+      - name: Stage 7 (sampler recovers known colours; village merge, drift, intersections, gate, versions, QA helpers, images, layouts)
         run: python tests/test_stage7.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
