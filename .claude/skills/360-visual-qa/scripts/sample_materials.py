@@ -86,6 +86,8 @@ def dump(out, collection=None):
 
 # ============================================================================= outside Blender
 def srgb_to_lin(c):
+    """8-bit sRGB -> linear. Same IEC 61966-2-1 transfer as color_mgmt.srgb_channel_to_linear
+    (360-staged-modelling/scripts/color_mgmt.py); that module is what a material assignment calls."""
     import numpy as np
     c = np.asarray(c, np.float64) / 255.0
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)

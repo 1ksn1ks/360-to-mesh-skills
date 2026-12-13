@@ -29,6 +29,7 @@ blender -b wiki/b01/b01_v3.blend --python $S/blender_bridge_startup.py -- --port
 - In the GUI, code runs on Blender's main thread through a `bpy.app.timers` poll, and the UI stays usable. Headless, the bridge serves in the foreground until it gets `--quit`.
 - The factory starts it for you. Its `blender_command` in `factory.config.json` uses `{skills_dir}/360-staged-modelling/scripts/blender_bridge_startup.py` and launches it only when nothing listens on the worker's `blender_port`.
 - Use one Blender per worker, each with its own port and temp dir (see `360-build-factory/references/execution-modes.md`).
+- After each reset the factory claims the session for that building (`session_guard.install`). A save — `save_new.py` or `bpy.ops.wm.save_as_mainfile` — is refused when the open file sits outside the building folder or an object name belongs to another building, including when the file is still unsaved. The new file is deleted if a refused save managed to write one.
 
 ## Client (works with A and B)
 ```bash

@@ -38,15 +38,20 @@ Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 
 Exit:   0 pass, 1 fail (report lists exactly what is missing), 2 usage error
 Python 3.8+, stdlib only; Pillow is optional but recommended (real image decode).
 
-Optional BLIND visual judge (visual_judge.py; skipped unless --visual-judge-url is given):
+Optional BLIND visual judge (visual_judge.py + judge_evidence.py; skipped unless --visual-judge-url is given):
   --visual-judge-url URL            OpenAI-compatible /v1/chat/completions endpoint of a vision model, ideally of a
                                     DIFFERENT family than the builder (e.g. http://127.0.0.1:8084/v1/chat/completions)
   --visual-judge-model qa-judge     model name sent in the request
-  --visual-judge-max-fail-ratio 0.5 fail the gate when failing sbs frames / all sbs frames >= this
+  --visual-judge-max-fail-ratio 0.34 fail the gate when failing judged frames / all judged frames >= this
   --visual-judge-timeout 120        seconds per request
-It sends each qa/sbs_*.jpg alone, with no HANDOFF.md or other builder text, asks for the roof/wall colours of
-photo and model and an alignment note BEFORE the verdict, and prints every failing frame's reason plus a
-deterministic model-vs-photo colour delta. An unreachable endpoint fails the gate with a clear message.
+  --judge-frames 4                  how many best-aligned fit frames to render and judge (never below the minimum)
+  --min-judge-frames 3              fewer aligned frames than this fails before any request
+The gate selects those frames from the outline-fit metrics (not from qa/sbs_*), renders the sheets itself into
+gate_judge/, and sends each sheet alone with temperature 0 and a fixed seed. No HANDOFF.md or other builder text.
+A sheet whose model panel is flat or mostly black, or whose silhouette is a speck or fills the frame, counts as
+FAIL. A frame is skipped only via judge_exclude.json (reason + a sentence), and never below the minimum count.
+It asks for the roof/wall colours of photo and model and an alignment note BEFORE the verdict, and prints every
+failing frame's reason plus a deterministic model-vs-photo colour delta. An unreachable endpoint fails the gate.
 """
 import argparse
 import hashlib
@@ -390,12 +395,23 @@ def main(argv=None):
                     help="--mesh-check: fail a mesh lying entirely this far from the median mesh centre (0 = off)")
     ap.add_argument("--json", action="store_true", help="print a JSON report")
     ap.add_argument("--visual-judge-url", default="",
-                    help="blind VLM judge of every qa/sbs_* overlay: OpenAI-compatible /v1/chat/completions URL "
-                         "(default empty = skipped)")
+                    help="blind VLM judge of the gate-rendered sheets (not qa/sbs_*): OpenAI-compatible "
+                         "/v1/chat/completions URL (default empty = skipped)")
     ap.add_argument("--visual-judge-model", default="qa-judge", help="model name for the visual judge")
-    ap.add_argument("--visual-judge-max-fail-ratio", type=float, default=0.5,
-                    help="fail when failing sbs frames / all sbs frames >= this (default 0.5)")
+    ap.add_argument("--visual-judge-max-fail-ratio", type=float, default=0.34,
+                    help="fail when failing judged frames / all judged frames >= this (default 0.34)")
     ap.add_argument("--visual-judge-timeout", type=float, default=120, help="seconds per judge request (default 120)")
+    ap.add_argument("--visual-judge-seed", type=int, default=0, help="seed sent with temperature 0 (default 0)")
+    ap.add_argument("--judge-frames", type=int, default=4,
+                    help="best-aligned fit frames the gate renders and judges (default 4, never below --min-judge-frames)")
+    ap.add_argument("--min-judge-frames", type=int, default=3,
+                    help="fail when fewer aligned frames than this can be judged (default 3)")
+    ap.add_argument("--judge-uniform-frac", type=float, default=0.90)
+    ap.add_argument("--judge-flat-frac", type=float, default=0.98)
+    ap.add_argument("--judge-black-frac", type=float, default=0.85)
+    ap.add_argument("--judge-black-level", type=int, default=18)
+    ap.add_argument("--judge-min-cover", type=float, default=0.04)
+    ap.add_argument("--judge-max-cover", type=float, default=0.85)
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
@@ -412,8 +428,12 @@ def main(argv=None):
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
     if a.visual_judge_url:
         import visual_judge
-        visual_judge.apply_to_report(rep, bdir, a.visual_judge_url, a.visual_judge_model,
-                                     a.visual_judge_max_fail_ratio, a.visual_judge_timeout)
+        visual_judge.apply_to_report(
+            rep, bdir, a.visual_judge_url, a.visual_judge_model, a.visual_judge_max_fail_ratio,
+            a.visual_judge_timeout, blender=a.blender, n=a.judge_frames, min_frames=a.min_judge_frames,
+            seed=a.visual_judge_seed, collection=a.collection, uniform_frac=a.judge_uniform_frac,
+            flat_frac=a.judge_flat_frac, black_frac=a.judge_black_frac, black_level=a.judge_black_level,
+            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover)
     if a.json:
         print(json.dumps(rep, indent=2))
     else:

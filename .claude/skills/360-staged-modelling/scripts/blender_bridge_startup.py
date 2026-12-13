@@ -72,6 +72,47 @@ def _window_context():
     return contextlib.nullcontext()
 
 
+def _claim_snapshot():
+    """Blends already in the claimed building folder, so a refused save can delete only what it just wrote."""
+    try:
+        import session_guard
+        import time
+        claim = session_guard.claimed()
+        directory = claim.get("dir")
+        if not directory:
+            return {}, set(), 0.0
+        before = set()
+        root = __import__("pathlib").Path(directory)
+        if root.is_dir():
+            for pattern in ("*.blend", "blends/*.blend"):
+                for path in root.glob(pattern):
+                    try:
+                        before.add(str(path.resolve()))
+                    except OSError:
+                        pass
+        return claim, before, time.time()
+    except Exception:
+        return {}, set(), 0.0
+
+
+def _refuse_foreign_save(claim, before, started, out):
+    """If this request wrote a blend of a scene that is not the claimed building, delete it and say why."""
+    if not claim.get("dir"):
+        return None
+    try:
+        import session_guard
+        why = session_guard.refusal_now()
+        if not why:
+            return None
+        removed = session_guard.undo_foreign_writes(claim["dir"], before, started)
+    except Exception:
+        return None
+    if not removed:
+        return None
+    print(f"SAVE_REFUSED {why} removed {removed}", file=out)
+    return why
+
+
 def _execute(req):
     if TOKEN and req.get("token") != TOKEN:
         return {"status": "error", "message": "bad or missing token (BLENDER_BRIDGE_TOKEN is set)"}
@@ -79,12 +120,20 @@ def _execute(req):
     if kind == "quit":
         return {"status": "success", "result": {"quit": bool(bpy.app.background)}}
     if kind == "ping":
-        return {"status": "success", "result": {"pong": True, "blender": bpy.app.version_string, "file": bpy.data.filepath}}
+        claim = {}
+        try:
+            import session_guard
+            claim = session_guard.claimed()
+        except Exception:
+            pass
+        return {"status": "success", "result": {"pong": True, "blender": bpy.app.version_string,
+                                                "file": bpy.data.filepath, "claim": claim.get("id", "")}}
     if kind != "execute_code":
         return {"status": "error", "message": f"unknown request type {kind!r} (use execute_code or ping)"}
     code = (req.get("params") or {}).get("code", "")
     out = io.StringIO()
     exit_code = 0
+    claim, before, started = _claim_snapshot()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), _window_context():
             try:
@@ -94,8 +143,16 @@ def _execute(req):
                 if not isinstance(se.code, (int, type(None))):
                     print(se.code)
     except Exception as exc:
-        return {"status": "error", "message": f"{exc.__class__.__name__}: {exc}", "traceback": traceback.format_exc(),
+        why = _refuse_foreign_save(claim, before, started, out)
+        message = f"{exc.__class__.__name__}: {exc}"
+        if why:
+            message = f"refusing to save: {why}"
+        return {"status": "error", "message": message, "traceback": traceback.format_exc(),
                 "result": {"result": out.getvalue()}}
+    why = _refuse_foreign_save(claim, before, started, out)
+    if why:
+        return {"status": "error", "message": f"refusing to save: {why}",
+                "result": {"result": out.getvalue(), "exit_code": 1}}
     return {"status": "success", "result": {"executed": True, "result": out.getvalue(), "exit_code": exit_code}}
 
 

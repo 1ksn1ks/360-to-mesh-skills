@@ -27,6 +27,14 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
+# QA stills use color_mgmt (sRGB -> linear materials, view transform Standard). AgX, the Blender 4.x
+# default, tone-maps measured paint and roof colours toward grey.
+_STAGED = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "..", "..", "360-staged-modelling", "scripts"))
+if _STAGED not in sys.path:
+    sys.path.insert(0, _STAGED)
+import color_mgmt  # noqa: E402
+
 
 def parse(argv):
     rest = argv[argv.index("--") + 1:] if "--" in argv else []
@@ -168,11 +176,6 @@ def main():
         for ob in sc.objects:
             if ob.name not in keep and not ob.hide_render and ob.type != "LIGHT":
                 ob.hide_render = True; hidden.append(ob)
-    cam = bpy.data.objects.new("_render_cams_cam", bpy.data.cameras.new("_render_cams_cam"))
-    sc.collection.objects.link(cam)
-    old_cam, old_film = sc.camera, sc.render.film_transparent
-    sc.camera = cam
-    os.makedirs(a["out_dir"], exist_ok=True)
     jobs = []
     if a["frames"]:
         fr = load_frames(a["frames"])
@@ -181,12 +184,20 @@ def main():
         if missing:
             print(f"render_cams: frames not in {a['frames']}: {missing}"); sys.exit(2)
         jobs = [("photo", fr[n]) for n in names]
-        sc.render.film_transparent = True if a["transparent"] is None else a["transparent"]
+        transparent = True if a["transparent"] is None else a["transparent"]
     else:
         with open(a["rig"], "r", encoding="utf-8") as fh:
             cams = json.load(fh)["cameras"]
         jobs = [("rig", c) for c in cams if not a["only"] or c["name"] in a["only"]]
-        sc.render.film_transparent = bool(a["transparent"])
+        transparent = bool(a["transparent"])
+    cam = bpy.data.objects.new("_render_cams_cam", bpy.data.cameras.new("_render_cams_cam"))
+    sc.collection.objects.link(cam)
+    old_cam, old_film = sc.camera, sc.render.film_transparent
+    sc.camera = cam
+    os.makedirs(a["out_dir"], exist_ok=True)
+    view_before = color_mgmt.snapshot_view(sc)
+    color_mgmt.apply_qa_view(sc)          # Standard, not AgX: measured colours stay measured
+    sc.render.film_transparent = transparent
     try:
         for kind, j in jobs:
             if kind == "photo":
@@ -198,6 +209,7 @@ def main():
             bpy.ops.render.render(write_still=True)
             print(f"render_cams: {path} ({sc.render.resolution_x}x{sc.render.resolution_y})")
     finally:
+        color_mgmt.restore_view(sc, view_before)
         sc.camera, sc.render.film_transparent = old_cam, old_film
         bpy.data.objects.remove(cam, do_unlink=True)
         for ob in hidden:

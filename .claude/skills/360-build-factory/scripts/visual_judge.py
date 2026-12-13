@@ -2,23 +2,29 @@
 """visual_judge.py - optional, BLIND, cross-model visual QA judge for artifact_gate.py.
 
     artifact_gate.py wiki/b01 --visual-judge-url http://127.0.0.1:8084/v1/chat/completions \
-                     [--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.5] [--visual-judge-timeout 120]
+                     [--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.34] [--visual-judge-timeout 120]
     python3 visual_judge.py wiki/b01 --url http://127.0.0.1:8084/v1/chat/completions      # the judge alone
 
 Pattern (why it is built like this)
   * cross-model: run the judge on a DIFFERENT model family than the builder, so it does not share the builder's
     blind spots (any OpenAI-compatible /v1/chat/completions server: llama.cpp, vLLM, Ollama, LM Studio, a cloud API);
-  * blind: the judge sees ONLY the qa/sbs_*.jpg overlays (photo | model | blend). HANDOFF.md, verdicts, notes and any
+  * harness-owned evidence: judge_evidence.py selects the N best-aligned fit frames and renders the sheets into
+    gate_judge/. Files the agent put in qa/ (or moved to qa_dropped/, history/, archive/, hist_*) are not judged;
+  * blind: the judge sees ONLY those gate-owned sheets (photo | model | blend). HANDOFF.md, verdicts, notes and any
     other builder text are never sent, so a builder's explanation cannot talk the judge into a PASS;
   * one image per request: several images in one call make vision models mix them up or collapse;
+  * temperature 0 and a fixed seed (OpenAI Chat Completions `seed`; a server that rejects the field is retried once
+    without it) so the same sheet is not a coin flip;
   * describe first: the reply must state the photo's and the model's roof and wall colours and an alignment note
     BEFORE colors_match / aligned / verdict, and the prompt spells out that a grey, blue or beige model roof against
     red, orange or brown photo tiles is a colour mismatch.
-A frame FAILs when the verdict is FAIL or colors_match / aligned is false (or the reply is not the JSON asked for).
-The gate fails when failing frames / all frames >= --visual-judge-max-fail-ratio (0.5); every failing frame is
-printed with its reason, e.g. "sbs_00205.jpg: photo roof red != model roof blue", plus a deterministic colour check:
-mean RGB and R-B (warm/cool) of the MIDDLE model panel's non-background pixels against the same pixels of the LEFT
-photo panel (needs Pillow; a debugging aid, it never decides on its own).
+A frame FAILs when the sheet fails judge_evidence.sheet_problem (flat colour, mostly black, speck, camera inside
+the mesh), or the verdict is FAIL, or colors_match / aligned is false (or the reply is not the JSON asked for).
+Fewer than --min-judge-frames (3) aligned frames fails the gate before any request. The gate fails when failing
+frames / all frames >= --visual-judge-max-fail-ratio (0.34, so 3/7 fails does not pass); every failing frame is
+printed with its reason, plus a deterministic colour check: mean RGB and R-B (warm/cool) of the MIDDLE model
+panel's non-background pixels against the same pixels of the LEFT photo panel (needs Pillow; a debugging aid, it
+never decides on its own).
 An unreachable endpoint fails the gate with a clear message (the check was asked for and could not run).
 Optional env VISUAL_JUDGE_API_KEY is sent as a Bearer token (never printed). Python 3.8+, stdlib (+ Pillow optional).
 """
@@ -39,8 +45,9 @@ try:
 except Exception:  # pragma: no cover
     Image = None
 
-SBS_EXT = (".jpg", ".jpeg", ".png", ".webp")
 MAX_SIDE = 1600             # sheets are downscaled to this long side before sending (Pillow only)
+DEFAULT_FAIL_RATIO = 0.34  # 1/3 still passes; 3/7 (0.43) does not. The old 0.5 let 3/7 through.
+DEFAULT_SEED = 0
 SYSTEM = ("You are a strict, blind visual QA judge for 3D building models. You see ONE image made of three panels "
           "side by side: LEFT = the real photo, MIDDLE = the 3D model rendered from the same camera on a flat "
           "background, RIGHT = a 50% blend of the two. You know nothing else about the model or who built it.")
@@ -58,15 +65,7 @@ Rules:
 5. Ignore light, shadow and exposure differences, sky, ground, vegetation and neighbouring buildings."""
 
 
-# ----------------------------------------------------------------------------- frames + deterministic colour check
-def sbs_frames(bdir):
-    qa = Path(bdir) / "qa"
-    if not qa.is_dir():
-        return []
-    return sorted((p for p in qa.rglob("*") if p.is_file() and p.name.lower().startswith("sbs")
-                   and p.suffix.lower() in SBS_EXT), key=lambda p: str(p).lower())
-
-
+# ----------------------------------------------------------------------------- deterministic colour check
 def colour_delta(path, width=160, tol=24):
     """mean RGB of the middle (model) panel's non-background pixels vs the same pixels in the left (photo) panel.
     Background = the model panel's border colour (median); -> dict or None (no Pillow / empty model panel)."""
@@ -134,12 +133,18 @@ def image_data_url(path):
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
-def ask(url, model, path, timeout):
-    """one sbs image -> the model's reply text. Raises Unreachable (no server) or RuntimeError (bad answer)."""
+def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True):
+    """one sheet -> the model's reply text. Raises Unreachable (no server) or RuntimeError (bad answer).
+
+    temperature is 0. `seed` is the OpenAI Chat Completions seed (also accepted by vLLM); a 400/422 that
+    mentions the field is retried once without it, so an endpoint that has no seed still answers.
+    """
     body = {"model": model, "temperature": 0, "max_tokens": 600,
             "messages": [{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": [{"type": "text", "text": PROMPT},
                                                       {"type": "image_url", "image_url": {"url": image_data_url(path)}}]}]}
+    if seed is not None:
+        body["seed"] = seed
     headers = {"Content-Type": "application/json"}
     key = os.environ.get("VISUAL_JUDGE_API_KEY")
     if key:
@@ -149,7 +154,10 @@ def ask(url, model, path, timeout):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"HTTP {exc.code} from the judge: {exc.read()[:200].decode('utf-8', errors='replace')}")
+        detail = exc.read()
+        if _retry_seed and seed is not None and exc.code in (400, 422) and b"seed" in detail.lower():
+            return ask(url, model, path, timeout, seed=None, _retry_seed=False)
+        raise RuntimeError(f"HTTP {exc.code} from the judge: {detail[:200].decode('utf-8', errors='replace')}")
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, (socket.timeout, TimeoutError)):
             raise RuntimeError(f"no answer within {timeout} s")
@@ -215,43 +223,84 @@ def frame_verdict(obj):
 
 
 # ----------------------------------------------------------------------------- building
-def judge_building(bdir, url, model="qa-judge", max_fail_ratio=0.5, timeout=120, log=None):
-    """-> {"ok", "frames": [{frame, ok, reason, delta}], "fails", "total", "ratio", "error", "summary"}."""
-    frames = sbs_frames(bdir)
-    res = {"url": url, "model": model, "max_fail_ratio": max_fail_ratio, "frames": [], "fails": 0,
-           "total": len(frames), "ratio": 0.0, "error": None}
-    if not frames:
-        res.update(ok=False, error="no qa/sbs_*.jpg to judge", summary="visual judge: no qa/sbs_*.jpg overlays to judge")
+def _finish(res, max_fail_ratio, model):
+    res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
+    res["total"] = len(res["frames"])
+    res["ratio"] = round(res["fails"] / res["total"], 3) if res["total"] else 1.0
+    res["ok"] = res["error"] is None and res["total"] > 0 and res["ratio"] < max_fail_ratio
+    bad = "; ".join(f"{f['frame']}: {f['reason']}" for f in res["frames"] if not f["ok"])
+    if res.get("error") and not res["frames"]:
+        res["summary"] = res["error"] if str(res["error"]).startswith("visual judge") else f"visual judge: {res['error']}"
+    else:
+        res["summary"] = (f"visual judge ({model}): {res['fails']}/{res['total']} sbs frame(s) FAIL "
+                          f"({'>=' if not res['ok'] else '<'} {max_fail_ratio:g})" + (f": {bad}" if bad else ""))
+    return res
+
+
+def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120,
+                 seed=DEFAULT_SEED, min_frames=3, log=None):
+    """Judge gate-owned sheets only. `sheets` is judge_evidence.build_evidence()["sheets"].
+
+    A sheet that fails the sanity check counts as FAIL and is not sent. qa/ is not read.
+    """
+    res = {"url": url, "model": model, "max_fail_ratio": max_fail_ratio, "seed": seed, "frames": [],
+           "fails": 0, "total": len(sheets or []), "ratio": 0.0, "error": None}
+    if len(sheets or []) < int(min_frames):
+        res.update(ok=False, error=f"{len(sheets or [])} judged frame(s), need >= {int(min_frames)}",
+                   summary=f"visual judge: {len(sheets or [])} judged frame(s), need >= {int(min_frames)}")
         return res
-    for p in frames:
-        rel = p.relative_to(Path(bdir) / "qa").as_posix()
+    import judge_evidence
+    for sheet in sheets:
+        rel = sheet["frame"]
+        sane, why = judge_evidence.verify_sheet(sheet)
+        if not sane:
+            res["frames"].append({"frame": rel, "ok": False, "reason": why, "delta": None})
+            if log:
+                log(f"  judge {rel}: FAIL {why}")
+            continue
         try:
-            ok, why = frame_verdict(parse_reply(ask(url, model, p, timeout)))
+            ok, why = frame_verdict(parse_reply(ask(url, model, sheet["path"], timeout, seed)))
         except Unreachable as exc:
+            res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
+            res["total"] = len(sheets)
             res.update(ok=False, error=f"unreachable: {exc}",
                        summary=f"visual judge unreachable at {url} ({exc}): start the judge server, fix "
                                f"--visual-judge-url, or leave the flag out to skip the visual judge")
             return res
         except RuntimeError as exc:
             ok, why = False, f"judge error: {exc}"
-        d = None if ok else colour_delta(p)
+        d = None if ok else colour_delta(sheet["path"])
         res["frames"].append({"frame": rel, "ok": ok, "reason": why, "delta": d})
         if log:
             log(f"  judge {rel}: {'PASS' if ok else 'FAIL ' + why}")
-    res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
-    res["ratio"] = round(res["fails"] / res["total"], 3)
-    res["ok"] = res["ratio"] < max_fail_ratio
-    bad = "; ".join(f"{f['frame']}: {f['reason']}" for f in res["frames"] if not f["ok"])
-    res["summary"] = (f"visual judge ({model}): {res['fails']}/{res['total']} sbs frame(s) FAIL "
-                      f"({'>=' if not res['ok'] else '<'} {max_fail_ratio:g})" + (f": {bad}" if bad else ""))
+    return _finish(res, max_fail_ratio, model)
+
+
+def judge_building(bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120, log=None,
+                   blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None, **sanity):
+    """Build gate-owned sheets, then judge them. qa/sbs_* is not the judged set."""
+    import judge_evidence
+    ev = judge_evidence.build_evidence(bdir, n=n, min_frames=min_frames, blender=blender,
+                                       collection=collection, **sanity)
+    if not ev["ok"]:
+        res = {"url": url, "model": model, "max_fail_ratio": max_fail_ratio, "seed": seed, "frames": [],
+               "fails": 0, "total": 0, "ratio": 1.0, "error": ev["error"], "ok": False,
+               "summary": f"visual judge: {ev['error']}", "evidence": ev.get("manifest")}
+        return res
+    res = judge_sheets(url, ev["sheets"], model, max_fail_ratio, timeout, seed, min_frames, log)
+    res["evidence"] = ev.get("manifest")
     return res
 
 
-def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=0.5, timeout=120):
+def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120,
+                    blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None, **sanity):
     """run the judge and fold it into an artifact_gate report (in place): a FAIL adds one 'missing' line with every
     failing frame's reason; failing frames below the ratio become a warning."""
-    res = judge_building(bdir, url, model, max_fail_ratio, timeout)
+    res = judge_building(bdir, url, model, max_fail_ratio, timeout, blender=blender, n=n,
+                         min_frames=min_frames, seed=seed, collection=collection, **sanity)
     rep["visual_judge"] = res
+    if res.get("evidence"):
+        rep["judge_evidence"] = res["evidence"]
     rep.setdefault("checks", {})["visual_judge"] = res["ok"]
     if not res["ok"]:
         rep["ok"] = False
@@ -273,20 +322,26 @@ def report_lines(res):
     for f in res["frames"]:
         if not f["ok"]:
             out.append(f"  JUDGE FAIL {f['frame']}: {f['reason']}")
-            out.append(f"      {delta_text(f['delta'])}")
+            if f.get("delta"):
+                out.append(f"      {delta_text(f['delta'])}")
     return out
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Blind VLM judge of a building's qa/sbs_*.jpg overlays (one per request).")
+    ap = argparse.ArgumentParser(description="Blind VLM judge of the gate-owned side-by-side sheets (one per request).")
     ap.add_argument("building_dir")
     ap.add_argument("--url", required=True, help="OpenAI-compatible /v1/chat/completions URL")
     ap.add_argument("--model", default="qa-judge")
-    ap.add_argument("--max-fail-ratio", type=float, default=0.5)
+    ap.add_argument("--max-fail-ratio", type=float, default=DEFAULT_FAIL_RATIO)
     ap.add_argument("--timeout", type=float, default=120)
+    ap.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    ap.add_argument("--judge-frames", type=int, default=4, help="how many best-aligned frames to judge")
+    ap.add_argument("--min-judge-frames", type=int, default=3)
+    ap.add_argument("--blender", default=os.environ.get("BLENDER") or "blender")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    res = judge_building(a.building_dir, a.url, a.model, a.max_fail_ratio, a.timeout)
+    res = judge_building(a.building_dir, a.url, a.model, a.max_fail_ratio, a.timeout,
+                         blender=a.blender, n=a.judge_frames, min_frames=a.min_judge_frames, seed=a.seed)
     if a.json:
         print(json.dumps(res, indent=2))
     else:
