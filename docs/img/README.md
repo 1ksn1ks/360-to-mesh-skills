@@ -1,11 +1,10 @@
 # docs/img/before_after.png
 
-This PNG is not in the repo yet. The root README already points at it, so the image looks broken until you add the file.
+One side-by-side, 1600 x 800 px PNG:
 
-Drop one image here, at this exact name:
+- **Left, "Drone frame":** one original cut perspective frame, uncropped and only scaled down.
+- **Right, "Mesh":** the finished game-ready mesh, rendered in Blender from the **same solved camera pose** (COLMAP, drone GPS scale). Clean procedural PBR materials only (measured median colour, metallic, roughness). Sun + sky light, with the sun direction fitted to the photo. Standard view transform. The plain grey ground plane is not part of the mesh.
 
-`docs/img/before_after.png`
+Nothing from the photo is projected onto the mesh. Final texturing belongs in Unreal Engine or a similar engine.
 
-What it should show: a single side-by-side. On the left, one original uncropped drone frame. On the right, the game-ready mesh from a similar viewpoint. The mesh uses clean procedural PBR only: a measured median colour, a metallic value, and a roughness. Final texturing belongs in Unreal Engine or a similar engine.
-
-Use a real frame and a real mesh from this pipeline. Leave the file out rather than generating a stand-in or projecting the drone photo onto the model.
+The file carries no metadata (no EXIF, GPS or text chunks). If you replace it, use a real frame and a real mesh from this pipeline, strip all metadata, and keep place names out of the image and the file name.

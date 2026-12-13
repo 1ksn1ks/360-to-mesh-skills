@@ -8,11 +8,9 @@ Agent skills that turn a casual drone 360 video into a faithful, game-ready buil
 
 You start with drone 360 video and the drone's own GPS telemetry. You cut perspective frames and align them (COLMAP or GLOMAP, which you run yourself). These skills then fit a game-ready building mesh to those frames: a closed shell, openings on a 1 m wall grid, roof, and attachments, within about 10–20 cm. Materials on the mesh are clean procedural PBR. Colour is the median of whole-area averages over the five best close original photos, plus a metallic value and a roughness. Look-dev and final texturing happen later, in Unreal Engine or a similar engine. Projecting the drone photos onto the mesh is out of scope. Scale and position come only from the drone. There is no city or GIS data, and no model fine-tuning.
 
-<!-- Owner: add docs/img/before_after.png. Left: one original uncropped drone frame. Right: the game-ready mesh from a similar angle, clean PBR only (measured median colour, metallic, roughness). No generated stand-in, no photo projected onto the mesh. See docs/img/README.md. -->
-
 ![Before: drone frame / After: mesh](docs/img/before_after.png)
 
-The picture is not in the repo yet. [docs/img/README.md](docs/img/README.md) says what to drop in.
+Left: one original, uncropped drone frame. Right: the finished mesh rendered from the same solved camera, with clean procedural PBR only. [docs/img/README.md](docs/img/README.md) says how it was made.
 
 ## Prerequisites
 
