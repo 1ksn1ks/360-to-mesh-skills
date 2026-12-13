@@ -37,6 +37,7 @@ For each part ask: How does it attach? Where does water go? How does it open and
 ## Materials
 - Never guess colour from the material name. Per part: **median of whole-area averages over the 5 best-aligned close original photos** (not spot samples; not the single brightest photo, which biases toward washed-out frames). Thin parts: hand-drawn crop average on sunlit close-ups. Owner-confirmed colours override measurements. Record in `wiki/materials.md`.
   [scripts/sample_materials.py](scripts/sample_materials.py) does exactly this per material of the model (`--blend`) or of named world polygons (`--regions`): it masks self-occlusion, cloud occluders and clipped pixels, ranks close square-on frames, returns the sRGB hex and the linear Base Color, and writes `qa/matsample_<material>.jpg` showing the pixels it averaged. See `360-scene-merge` for the full command.
+- The photo median is **sRGB**. Principled Base Color is **linear**. Pass the sRGB triple through `color_mgmt.apply_measured_color`, or pass the sampler's `linear` field through `color_mgmt.assign_linear` (`360-staged-modelling/scripts/color_mgmt.py`). Do not write the sRGB number into Base Color. QA renders (`render_cams.py`) use view transform **Standard** so Blender 4.x's default AgX look does not wash the colour out. No per-building view-transform hack, and no photo-projected or baked texture.
 - Give every material type its own shine (metallic + roughness; metals like copper/gold vs matte plaster/tile) and judge it under **sun + sky light**, never flat studio light.
 - Ignore shadows, stains and lighting when sampling and modelling.
 
@@ -55,15 +56,23 @@ For each part ask: How does it attach? Where does water go? How does it open and
 ## Blind cross-model judge (optional, in the gate)
 Your own eyes share your blind spots. The gate can add a second opinion from a vision model of a **different
 family** than the builder, run blind: `artifact_gate.py ... --visual-judge-url http://127.0.0.1:8084/v1/chat/completions
-[--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.5]` (any OpenAI-compatible endpoint; see
+[--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.34] [--judge-frames 4] [--min-judge-frames 3]`
+(any OpenAI-compatible endpoint; see
 [../360-build-factory/scripts/visual_judge.py](../360-build-factory/scripts/visual_judge.py)).
-- **Zero builder context**: it sees only the `qa/sbs_*.jpg` overlays, never `HANDOFF.md`, verdicts or notes.
-- **One `sbs_*.jpg` per request**: several images in one call make vision models mix them up.
+- **The gate owns the sheets.** It ranks outline-fit `metrics.json` with the same badness score as `pf_critic.py`,
+  renders the best frames itself into `gate_judge/` and writes a manifest. `qa/sbs_*` is your evidence for you;
+  moving, renaming or deleting it does not change the judged set. A frame is skipped only by `judge_exclude.json`
+  (`reason`: `occluded`, `blur`, `motion`, `clipped` or `no_building`, plus a one-sentence `detail`), and never
+  below 3 frames.
+- **Sheet sanity** before the request: a model panel that is mostly black or one flat colour, or a silhouette that
+  covers too little of the frame (a speck) or too much (the camera is inside the mesh), is a FAIL.
+- **Zero builder context**: one gate-owned sheet per request, never `HANDOFF.md`, verdicts or notes. Temperature 0
+  and a fixed seed, so the same sheet is not a coin flip.
 - **Describe first**: it must name the photo's and the model's roof and wall colours and the alignment before its
   verdict; a grey/blue/beige model roof against red/orange/brown photo tiles is always a colour mismatch.
-- The gate fails when failing frames / all frames >= the ratio (0.5). Every failing frame is printed with its
-  reason (`sbs_00205.jpg: photo roof red != model roof blue`) and a deterministic model-vs-photo colour delta.
-  Fix the model (material colour, position), re-render the sbs, run the gate again.
+- The gate fails when failing frames / all frames >= the ratio (0.34, so 3/7 does not pass) or when fewer than 3
+  frames can be judged. Every failing frame is printed with its reason and a deterministic model-vs-photo colour
+  delta. Fix the model (material colour, position), re-render, run the gate again.
 - The factory turns that miss into `FAILURE.md` (EXPECTED / SAW / FENCE / DEAD ENDS) for the next repair. Fix the
   FENCE only. The same SAW on the next attempt stops the building for a human; do not keep repainting a locked part.
 

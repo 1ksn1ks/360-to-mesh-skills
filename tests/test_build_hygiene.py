@@ -93,10 +93,10 @@ import bpy, json, os, sys
 args = sys.argv[sys.argv.index("--") + 1:]
 bdir, bid = args[0], args[1]
 seen = {"objects": sorted(o.name for o in bpy.data.objects), "file": bpy.data.filepath}
+print("SEEN " + json.dumps(seen))
 bpy.ops.mesh.primitive_cube_add(size=2.0, location=(0, 0, 1))
 bpy.context.active_object.name = bid.upper() + "_wall"
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(bdir, bid.lower() + "_v1.blend"))
-print("SEEN " + json.dumps(seen))
 '''
 
 

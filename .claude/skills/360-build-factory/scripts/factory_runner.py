@@ -14,9 +14,11 @@ What it does
   5. Runs artifact_gate.py. A miss writes FAILURE.md (EXPECTED / SAW / FENCE / DEAD ENDS) next to HANDOFF.md
      and repairs, up to max_attempts (default 3, the first build included). The same part + SAW twice in a row,
      or a spent budget, stops the building as NEEDS_REVIEW needs-human. Parts that passed are locked; an attempt
-     that changes one is reverted. Optional blind VLM judge of the qa/sbs_* overlays: "visual_judge_url"
-     (+ "visual_judge_model", "visual_judge_max_fail_ratio", "visual_judge_timeout") in the config's "gate" block
+     that changes one is reverted. Optional blind VLM judge: "visual_judge_url"
+     (+ "visual_judge_model", "visual_judge_max_fail_ratio", "visual_judge_timeout",
+     "visual_judge_frames", "visual_judge_min_frames", "visual_judge_seed") in the config's "gate" block
      (or at top level) is passed to the worker's gate command AND to the runner's own gate checks.
+     The gate renders the judged sheets itself from the outline-fit metrics; qa/sbs_* is not the judged set.
   6. Marks the row DONE / NEEDS_REVIEW (needs-human on a repeat or a spent budget) and rewrites qa_report.html.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
   Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
@@ -446,7 +448,10 @@ def gate_cmd(cfg, rel_dir):
 
 JUDGE_FLAGS = (("visual_judge_url", "--visual-judge-url"), ("visual_judge_model", "--visual-judge-model"),
                ("visual_judge_max_fail_ratio", "--visual-judge-max-fail-ratio"),
-               ("visual_judge_timeout", "--visual-judge-timeout"))
+               ("visual_judge_timeout", "--visual-judge-timeout"),
+               ("visual_judge_frames", "--judge-frames"),
+               ("visual_judge_min_frames", "--min-judge-frames"),
+               ("visual_judge_seed", "--visual-judge-seed"))
 
 
 def judge_opt(cfg, key):
@@ -461,9 +466,21 @@ def with_visual_judge(check):
         rep = check(cfg, bdir)
         url = judge_opt(cfg, "visual_judge_url")
         if url:
+            g = cfg.get("gate") or {}
             ratio, tmo = judge_opt(cfg, "visual_judge_max_fail_ratio"), judge_opt(cfg, "visual_judge_timeout")
-            visual_judge.apply_to_report(rep, bdir, url, judge_opt(cfg, "visual_judge_model") or "qa-judge",
-                                         0.5 if ratio is None else float(ratio), 120 if tmo is None else float(tmo))
+            n, minimum = judge_opt(cfg, "visual_judge_frames"), judge_opt(cfg, "visual_judge_min_frames")
+            seed = judge_opt(cfg, "visual_judge_seed")
+            sanity = {key: g["judge_" + key] for key in
+                      ("uniform_frac", "flat_frac", "black_frac", "black_level", "min_cover", "max_cover")
+                      if g.get("judge_" + key) is not None}
+            visual_judge.apply_to_report(
+                rep, bdir, url, judge_opt(cfg, "visual_judge_model") or "qa-judge",
+                visual_judge.DEFAULT_FAIL_RATIO if ratio is None else float(ratio),
+                120 if tmo is None else float(tmo),
+                blender=g.get("blender") or os.environ.get("BLENDER"),
+                n=4 if n is None else int(n), min_frames=3 if minimum is None else int(minimum),
+                seed=visual_judge.DEFAULT_SEED if seed is None else int(seed),
+                collection=g.get("collection"), **sanity)
         return rep
     return run
 
@@ -679,7 +696,7 @@ def fill(template, mapping):
     return out
 
 
-def worker_env(worker):
+def worker_env(worker, building_id=None, building_dir=None):
     env = os.environ.copy()
     env.update({str(k): str(v) for k, v in (worker.get("env") or {}).items()})
     env["FACTORY_WORKER_ID"] = str(worker["id"])
@@ -688,6 +705,10 @@ def worker_env(worker):
         env["BL_PORT"] = str(worker["blender_port"])
     if worker.get("llm_endpoint"):
         env["LLM_ENDPOINT"] = worker["llm_endpoint"]
+    if building_id:
+        env["FACTORY_BUILDING_ID"] = str(building_id)
+    if building_dir:
+        env["FACTORY_BUILDING_DIR"] = str(building_dir)
     return env
 
 
@@ -744,6 +765,21 @@ def reset_blender(cfg, worker):
     return False, msg
 
 
+def claim_session(cfg, worker, bid, bdir):
+    """Tell this worker's Blender that saves belong to `bid` only. -> (ok, message).
+
+    Runs after the reset, so a session that was switched to another building's file cannot be
+    saved under this id. No blender_port: nothing to claim.
+    """
+    port = worker.get("blender_port")
+    if not port:
+        return True, "no blender port"
+    sys.path.insert(0, str(SKILLS / "360-staged-modelling" / "scripts"))
+    import blender_client
+    token = (worker.get("env") or {}).get("BLENDER_BRIDGE_TOKEN") or os.environ.get("BLENDER_BRIDGE_TOKEN")
+    return blender_client.claim_building(port, bid, str(bdir), 60, token)
+
+
 def scaffold_toolkit(cfg, bid):
     src = cfg.get("_toolkit")
     dst = cfg["_wiki"] / bid.lower() / "scripts" / "ref"
@@ -776,7 +812,8 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row, lease=Non
         with open(log_file, "a" if append else "w", encoding="utf-8") as lf:
             if append:
                 lf.write("\n\n================ AUTO REPAIR ROUND ================\n\n")
-            proc = subprocess.Popen(cmd, cwd=str(worker["cwd_path"]), env=worker_env(worker),
+            proc = subprocess.Popen(cmd, cwd=str(worker["cwd_path"]),
+                                    env=worker_env(worker, bid, str(bdir)),
                                     stdin=subprocess.PIPE if cfg["prompt_via_stdin"] else subprocess.DEVNULL,
                                     stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
             ACTIVE_PROCS.add(proc)
@@ -814,7 +851,7 @@ def build_prompt(cfg, worker, row, pass2):
            f"- {wiki}/{low}/{CLAIM_FILE} is this worker's lease on the building: never edit or delete it. Never touch a building folder that holds a live {CLAIM_FILE} of someone else."]
     if bl:
         iso.append(f"- Blender bridge: BL_PORT={bl}. Always pass BL_PORT={bl} TEMP={worker['tmp']} TMPDIR={worker['tmp']} to anything that talks to Blender. Never use another Blender port.")
-        iso.append(f"- That Blender was wiped to an empty, unsaved scene for {bid}. Open or build only {bid}'s own files; never append, link or import another building's .blend or objects. Name every object {bid}_<part> and always save with save_new.py.")
+        iso.append(f"- That Blender was wiped to an empty, unsaved scene for {bid} and claimed for {bid}. Open or build only {bid}'s own files; never append, link or import another building's .blend or objects. Name every object {bid}_<part> and always save with save_new.py. A save is aborted when the open file or an object name belongs to another building.")
     else:
         iso.append(f"- Use TEMP={worker['tmp']} for scratch files. Never touch other workers' folders.")
     if pass2:
@@ -851,10 +888,11 @@ PIPELINE (hard thresholds):
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
    <= {detail_levels.max_tris(cfg)} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
-   Colours = median of whole-area averages over the 5 best-aligned close original photos; set metallic/roughness; judge under sun + sky light.
+   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.
    {detail_levels.prompt_block(cfg)}
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
+   The blind judge does not read qa/sbs_*. Moving, renaming or deleting those sheets does not change what is judged. The gate picks the best-aligned frames from the outline-fit metrics and renders gate_judge/ itself. A frame is dropped only by {wiki}/{low}/judge_exclude.json with a reason (occluded, blur, motion, clipped, no_building) and a sentence, and never below 3 frames.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
    {gate_cmd(cfg, wiki + '/' + low)}
    and fix everything it lists until it exits 0.
@@ -887,7 +925,7 @@ The gate also reported:
 Fix it inside the FENCE:
 1. Use the toolkit in {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py) to produce each missing artifact for real; no empty placeholder files.
 2. If grid images were missing, project the 1 m wall grid on every facade, check the current model against it and fix misplaced or missing doors, windows, roof details and attachments that are inside the FENCE.
-3. Render tight sbs overlays, straight-on eye-level close-ups of every part and the walk-around into {wiki}/{low}/qa/.
+3. Render tight sbs overlays, straight-on eye-level close-ups of every part and the walk-around into {wiki}/{low}/qa/. Do not move or rename qa/sbs_* to try to change the judge: it renders gate_judge/ from the fit metrics and ignores those files.
 4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields). Leave FAILURE.md and repair_state.json to the factory.
 5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
 """
@@ -1028,6 +1066,17 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     elif worker.get("blender_port"):
         log(f"[W{wid}] WARNING: Blender :{worker['blender_port']} NOT reset (reset_blender is off): {bid} may start "
             f"inside the previous building's scene")
+    cok, cmsg = claim_session(cfg, worker, bid, bdir)
+    if not cok:
+        log(f"[W{wid}] {bid} NOT started: Blender on :{worker.get('blender_port')} rejected the session claim ({cmsg})")
+        if not lease.lost:
+            queue.set_status(bid, f"NEEDS_REVIEW blender-claim-failed (W{wid})")
+        with STATE_LOCK:
+            RECORDS[bid].update(state="BLENDER CLAIM FAILED", minutes=0.0)
+        write_report(cfg, queue)
+        return
+    if "CLAIM_OK" in str(cmsg):
+        log(f"[W{wid}] Blender :{worker.get('blender_port')} claimed for {bid}")
     max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
     blender = repair_loop.blender_bin(cfg)
     worker["tmp"].mkdir(parents=True, exist_ok=True)

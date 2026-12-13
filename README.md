@@ -166,6 +166,8 @@ On the synthetic scene the only row is already `DONE`, so the same dry-run repor
 
 Cloud, one GPU, and multi-machine recipes: [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md).
 
+An optional blind judge (`artifact_gate.py --visual-judge-url`, an OpenAI-compatible vision endpoint) is off unless that URL is set under `"gate"` in `factory.config.json`. The gate itself picks the best-aligned fit frames, renders them into `gate_judge/`, and scores those sheets. Files in `qa/` are not the judged set. Fewer than 3 frames fails, and the default fail ratio is 0.34. Details are in [360-build-factory](.claude/skills/360-build-factory/SKILL.md).
+
 ## How long
 
 The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, lint, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.

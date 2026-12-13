@@ -8,9 +8,11 @@ Inside Blender (bpy): verify the scene, then save as a NEW version
     import save_new
     path = save_new.save("wiki/b01", "b01", expect_objects=["Shell"])
 
-Safety checks before saving (inside Blender):
-  * the currently open file (if any) must start with the prefix - otherwise you are about to save
-    another building's scene under this name
+Safety checks before saving (inside Blender), via session_guard.check_save:
+  * the open file, if any, must live in this building's directory and be named for this prefix
+  * object names that start with another building id (b02_wall, B02.roof) refuse the save,
+    including when the file is still unsaved — a shared session switched to the other worker
+  * a factory claim (FACTORY_BUILDING_ID / the bridge claim) must match this prefix and directory
   * every name in expect_objects must exist in the scene
 """
 import argparse
@@ -28,11 +30,16 @@ def next_version_path(directory, prefix):
 
 
 def save(directory, prefix, expect_objects=()):
-    import bpy  # only available inside Blender
+    import os
 
-    cur = bpy.data.filepath
-    if cur and not Path(cur).name.startswith(prefix):
-        raise RuntimeError(f"open file {cur} does not belong to '{prefix}'; refusing to save")
+    import bpy  # only available inside Blender
+    import session_guard
+
+    why = session_guard.check_save(
+        prefix, directory, bpy.data.filepath, [o.name for o in bpy.data.objects],
+        os.environ.get("FACTORY_BUILDING_ID"), os.environ.get("FACTORY_BUILDING_DIR"))
+    if why:
+        raise RuntimeError(f"refusing to save: {why}")
     missing = [n for n in expect_objects if n not in bpy.data.objects]
     if missing:
         raise RuntimeError(f"scene lacks expected objects {missing}; wrong scene open? refusing to save")

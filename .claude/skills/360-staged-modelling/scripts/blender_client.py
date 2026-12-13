@@ -59,6 +59,32 @@ print("RESET_OK objects=0 file=''")
 """
 
 
+def claim_building(port, building_id, directory, timeout=60, token=None):
+    """Tell the Blender on `port` that saves belong to this building. -> (ok, message).
+
+    session_guard.install records the claim, wraps the save operators and arms save_pre.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    code = (
+        "import sys\n"
+        f"sys.path.insert(0, {here!r})\n"
+        "import session_guard\n"
+        f"session_guard.install({str(building_id)!r}, {str(directory)!r})\n"
+        "print(session_guard.claim_line())\n"
+    )
+    req = {"type": "execute_code", "params": {"code": code}}
+    if token:
+        req["token"] = token
+    try:
+        r = send(req, port, timeout)
+    except OSError as exc:
+        return False, f"cannot reach 127.0.0.1:{port} ({exc})"
+    res = r.get("result") if isinstance(r.get("result"), dict) else {}
+    out = str(res.get("result", "") or r.get("message", ""))
+    ok = r.get("status") == "success" and "CLAIM_OK" in out and not res.get("exit_code")
+    return ok, out.strip().splitlines()[-1] if out.strip() else str(r)
+
+
 def reset(port, timeout=120, token=None):
     """-> (ok, message): wipe the Blender on `port` to an empty, unsaved scene (see RESET_CODE)."""
     req = {"type": "execute_code", "params": {"code": RESET_CODE}}

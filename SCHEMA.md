@@ -67,11 +67,16 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 |---|---|---|
 | `visual_judge_url` | `""` (off) | OpenAI-compatible `/v1/chat/completions` URL of a vision model, ideally of a different family than the builders |
 | `visual_judge_model` | `"qa-judge"` | model name sent with each request |
-| `visual_judge_max_fail_ratio` | `0.5` | the gate fails when failing `qa/sbs_*.jpg` frames / all frames >= this |
+| `visual_judge_max_fail_ratio` | `0.34` | the gate fails when failing judged frames / all judged frames >= this (3/7 does not pass) |
 | `visual_judge_timeout` | `120` | seconds per request |
+| `visual_judge_frames` | `4` | how many best-aligned fit frames the gate renders and judges |
+| `visual_judge_min_frames` | `3` | fewer aligned frames than this fails before any request |
+| `visual_judge_seed` | `0` | sent with temperature 0; a server that rejects `seed` is retried once without it |
 | `max_attempts` | `3` | build + repair attempts per building (top-level config, not under `gate`). The same part + SAW twice in a row stops earlier. Both stops are `needs-human` |
 
 The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
 
-The runner passes them to the worker's `artifact_gate.py` command and to its own post-worker gate check. The judge
-reads only `wiki/<id>/qa/sbs_*.jpg`, one per request, never `HANDOFF.md`.
+The runner passes the judge fields to the worker's `artifact_gate.py` command and to its own post-worker gate check.
+The gate selects the frames from the outline-fit metrics, renders `wiki/<id>/gate_judge/` itself and sends one sheet
+per request, never `HANDOFF.md` and never the agent's `qa/sbs_*`. A frame is skipped only by `judge_exclude.json`
+(a reason and a sentence), and never below `visual_judge_min_frames`.

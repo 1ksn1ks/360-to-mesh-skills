@@ -65,24 +65,21 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
 `--no-logic` skips the floating and gutter checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
 the other building ids from the queue.
 
-## Materials: sync the viewport colour
-Solid shading shows `mat.diffuse_color`, not the shader, so every material is created (or changed) with both set from
-the same numbers, or a building looks clay-grey in Solid mode while it is coloured in Material Preview:
+## Materials: measured sRGB, stored linear
+Photo medians are sRGB. Principled Base Color is scene-linear, and Blender 4.x's default AgX view transform washes
+a linear colour that was really an sRGB number. One module does both conversions
+([scripts/color_mgmt.py](scripts/color_mgmt.py)); QA renders in `render_cams.py` set view transform `Standard`.
+Do not set a view transform per building, and do not project or bake a photo onto the mesh.
 ```python
-def set_material(mat, rgb_linear, metallic=0.0, roughness=0.7):
-    if mat.node_tree is None:
-        mat.use_nodes = True
-    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*rgb_linear, 1.0)
-    bsdf.inputs["Metallic"].default_value = metallic
-    bsdf.inputs["Roughness"].default_value = roughness
-    mat.diffuse_color = (*rgb_linear, 1.0)      # Solid-mode colour = the same linear values
-    mat.metallic, mat.roughness = metallic, roughness
+import color_mgmt
+color_mgmt.apply_measured_color(mat, (0.73, 0.22, 0.16), roughness=0.85)   # sRGB median from the photos
+color_mgmt.assign_linear(mat, (0.49, 0.04, 0.02), roughness=0.85)          # sample_materials.py "linear" field
 ```
-Put it in `parts_lib.py` and never set a Base Color anywhere else.
+Both write Base Color and `diffuse_color` (Solid mode reads the viewport colour, not the shader). Put the call in
+`parts_lib.py` and do not set a Base Color anywhere else.
 
 ## Safe versioned saves
-- Before saving, verify the open file and scene really hold **this** building (right objects present, right file name prefix).
+- Before saving, the open file and the object names must belong to **this** building. `save_new.py` refuses the save otherwise, including when the file is still unsaved and the scene holds another building's meshes (`b02_wall` while saving `b01`). The factory claims the worker's Blender after each reset; the bridge aborts a save of the wrong scene.
 - Never overwrite: save through [scripts/save_new.py](scripts/save_new.py), which writes `<id>_v<N+1>.blend`. Keep **at least 3 versions** (the artifact gate requires ≥ 3 `.blend`).
 - In Blender: `import save_new; save_new.save("wiki/b01", "b01", expect_objects=["Shell"])`. Standalone: `python3 save_new.py --dir wiki/b01 --prefix b01` prints the next path.
 - During a factory repair, do not edit objects listed under `locked` in `repair_state.json`. Those parts passed an earlier gate. An attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <building dir> --part <object>`.
