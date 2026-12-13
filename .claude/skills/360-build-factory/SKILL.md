@@ -21,17 +21,17 @@ A building with photos > 0 **cannot** be DONE unless its folder holds: `section*
 - images fully decode (Pillow; header check without it) and are ≥ `--min-dim` px (200) on the shorter side; byte-identical copies don't count;
 - at least one `sbs*` and one `walk*` image are **newer than the newest `.blend`** (final QA shows the version handed in);
 - the `.blend` named in HANDOFF field 1 exists;
-- optional `--mesh-check`: runs `360-staged-modelling/scripts/mesh_check.py` headless on the newest `.blend` (`--blender PATH`, `--max-tris`, `--collection`).
+- `--mesh-check` (on in the template): runs `360-staged-modelling/scripts/mesh_check.py` headless on the newest `.blend` (`--blender PATH`, `--max-tris`, `--collection`): nm/closed/triangles, plus **scene bleed** (a mesh named after another building; ids from the queue, `--queue`, and the sibling building folders), **outliers** (a mesh entirely more than `--outlier-m` 15 m from the median mesh centre) and builder logic (floating parts, gutters at the top edge of a roof, missing textures).
 ```bash
 python3 scripts/artifact_gate.py my_scene/wiki/b01 [--json] [--strict] [--min-blends 3] [--min-qa 12] [--min-dim 200] \
-        [--mesh-check --blender /path/to/blender --collection B01]
+        [--mesh-check --blender /path/to/blender --collection B01 --queue my_scene/wiki/index.md --outlier-m 15]
 ```
 In `factory.config.json` the same options live under `"gate": {...}`; the runner gates with them and gives the agent the exact command.
 If a worker exits with anything missing, the runner starts **one** targeted repair round naming the exact missing artifacts, then re-checks. Still failing → `NEEDS_REVIEW` (never silently DONE).
 
 ## Run
 0. **Unattended = sandboxed.** Worker commands with `--yolo` / `--dangerously-skip-permissions` / `--full-auto` let the agent run anything without asking; the runner warns about them. Run the factory only in a container/VM or as a dedicated OS user (see [execution-modes.md](references/execution-modes.md#unattended-runs-sandbox-first)).
-1. Copy [templates/factory.config.json](templates/factory.config.json) next to the scene; edit workers. Placeholders in `command`: `{prompt}` `{prompt_file}` `{building_id}` `{building_dir}` `{scene_root}` `{worker_id}` `{llm_endpoint}` `{llm_base_url}` `{model}` `{blender_port}` `{skills_dir}`. `blender_command` starts the shipped Blender bridge on a worker's port when nothing listens there (see `360-staged-modelling/references/blender-bridge.md`).
+1. Copy [templates/factory.config.json](templates/factory.config.json) next to the scene; edit workers. Placeholders in `command`: `{prompt}` `{prompt_file}` `{building_id}` `{building_dir}` `{scene_root}` `{worker_id}` `{llm_endpoint}` `{llm_base_url}` `{model}` `{blender_port}` `{skills_dir}`. `blender_command` starts the shipped Blender bridge on a worker's port when nothing listens there (see `360-staged-modelling/references/blender-bridge.md`). **Before every building the runner wipes the worker's Blender to an empty, unsaved scene** (`blender_client.py --reset`; `"reset_blender": true` by default), so no mesh of the previous building can leak into the next `.blend`; if that Blender cannot be reached or reset, the building is not started and its row becomes `NEEDS_REVIEW blender-reset-failed`.
 2. Dry run (no agent, no health check): `python3 scripts/factory_runner.py --config factory.config.json --dry-run` — shows which rows are eligible and why others are skipped, writes `qa_report.html`.
 3. Real run: `python3 scripts/factory_runner.py --config factory.config.json` (add `--quality sharp,soft`, `--only b05`, `--workers 1` as needed). Open `qa_report.html` (auto-refreshes every 60 s).
 4. **Pass 2**: `--pass2` revisits already-started buildings that fail the gate (never new ones, never `locked_ids`) and asks the agent to upgrade them with the grid, tight sbs, critic, real openings and measured materials. Each building gets one pass-2 attempt: a row that ends `NEEDS_REVIEW pass2 ...` is left for a human (reset the row to retry).

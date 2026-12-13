@@ -4,6 +4,7 @@
     blender_client.py SCRIPT.py [--port 9876] [--timeout 1800] [-- script args ...]
     blender_client.py --code "import bpy; print(len(bpy.data.objects))"
     blender_client.py --ping
+    blender_client.py --reset           (empty scene, no file name: start every building from this)
     blender_client.py --quit            (stops a headless bridge)
 
 The script sees `sys.argv == ["blender", "--", *script_args]` while it runs, exactly like
@@ -29,9 +30,53 @@ finally:
 """
 
 
+# A clean, empty, unsaved scene (bpy.data.filepath == ""): nothing of the previous building can leak into the next
+# .blend, and a bare save cannot overwrite the previous building's file. read_homefile keeps the user's preferences
+# and add-ons (read_factory_settings would reset them in a live GUI) and runs from the bridge's timer as well as
+# headless; whatever an app template or startup file brings along is removed afterwards. Prints RESET_OK or fails.
+RESET_CODE = """import bpy
+_wm = bpy.context.window_manager
+_win = _wm.windows[0] if (_wm is not None and len(_wm.windows)) else None
+if _win is not None:
+    with bpy.context.temp_override(window=_win):
+        bpy.ops.wm.read_homefile(use_empty=True)
+else:
+    bpy.ops.wm.read_homefile(use_empty=True)
+for _attr in ("objects", "meshes", "curves", "materials", "images", "collections", "cameras", "lights",
+              "node_groups", "textures", "actions", "worlds", "grease_pencils", "metaballs", "fonts", "lattices"):
+    _data = getattr(bpy.data, _attr, None)
+    for _idb in list(_data or []):
+        try:
+            _data.remove(_idb)
+        except Exception:
+            pass
+bpy.data.orphans_purge(do_recursive=True)
+_left = [o.name for o in bpy.data.objects]
+if _left or bpy.data.filepath:
+    print("RESET_FAILED objects=%d file=%r" % (len(_left), bpy.data.filepath))
+    raise SystemExit(1)
+print("RESET_OK objects=0 file=''")
+"""
+
+
+def reset(port, timeout=120, token=None):
+    """-> (ok, message): wipe the Blender on `port` to an empty, unsaved scene (see RESET_CODE)."""
+    req = {"type": "execute_code", "params": {"code": RESET_CODE}}
+    if token:
+        req["token"] = token
+    try:
+        r = send(req, port, timeout)
+    except OSError as exc:
+        return False, f"cannot reach 127.0.0.1:{port} ({exc})"
+    res = r.get("result") if isinstance(r.get("result"), dict) else {}
+    out = str(res.get("result", "") or r.get("message", ""))
+    ok = r.get("status") == "success" and "RESET_OK" in out and not res.get("exit_code")
+    return ok, out.strip().splitlines()[-1] if out.strip() else str(r)
+
+
 def send(req, port, timeout):
     tok = os.environ.get("BLENDER_BRIDGE_TOKEN")
-    if tok:
+    if tok and "token" not in req:
         req["token"] = tok
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
         s.sendall(json.dumps(req).encode("utf-8"))
@@ -58,9 +103,14 @@ def main(argv=None):
     ap.add_argument("--code")
     ap.add_argument("--ping", action="store_true")
     ap.add_argument("--quit", action="store_true", help="stop a headless bridge")
+    ap.add_argument("--reset", action="store_true", help="wipe Blender to an empty, unsaved scene")
     ap.add_argument("--port", type=int, default=int(os.environ.get("BL_PORT", "9876")))
     ap.add_argument("--timeout", type=float, default=1800)
     a = ap.parse_args(argv)
+    if a.reset:
+        ok, msg = reset(a.port, a.timeout)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     try:
         if a.ping or a.quit:
             r = send({"type": "quit" if a.quit else "ping"}, a.port, 10)

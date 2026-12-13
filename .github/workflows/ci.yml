@@ -103,6 +103,8 @@ jobs:
           wait
       - name: Stage 7 (material sampler recovers known colours; village merge, drift, intersections, gate, versions)
         run: python tests/test_stage7.py --blender ~/blender/blender
+      - name: Build hygiene (Blender wiped between buildings; scene bleed, outliers, floating parts, gutters, textures)
+        run: python tests/test_build_hygiene.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
         uses: actions/upload-artifact@v4
