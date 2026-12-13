@@ -16,11 +16,12 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - Numbered 1 m wall grid on the original photos **before** any opening is placed.
 - Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame.
 - 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
-- ≤ 15k triangles per building; solid meshes `nm 0` and closed (open cards/planes excepted).
+- Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. Solid meshes `nm 0` and closed (open cards/planes excepted).
 - Every building starts from an empty Blender scene (`blender_client.py --reset`); never append another building's objects; name objects `<id>_<part>`.
 - Two-question QA on every part; a defect visible from even one angle fails the building.
 - A building is only DONE when `360-build-factory/scripts/artifact_gate.py` exits 0.
 - If the gate runs a **blind visual judge** (`--visual-judge-url`), a vision model of a different family looks at each `qa/sbs_*.jpg` alone, with no builder text. Fix what it names (colour, alignment) in the model and re-render; never argue with it in `HANDOFF.md`, which it never reads.
+- Repair loop ([@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922)): a failed judge or hygiene check writes `FAILURE.md` next to `HANDOFF.md` with **EXPECTED**, **SAW**, **FENCE** and **DEAD ENDS**, and that note is what the next repair attempt reads. The same failure twice in a row, or `max_attempts`, stops the row as `NEEDS_REVIEW needs-human`. Parts that passed stay locked in `repair_state.json`; an attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <dir> [--part NAME]`.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.
 - Detail level per building (queue column `detail`): `low` (default) is the game-ready budget above; `high` (hero / close-up) allows <= 60k triangles and requires LoD3.2-3.3 detail, 6 versions, 24 QA images and close-ups of every part. Both use clean PBR materials only (measured colour, metallic, roughness), never photo-projected or baked textures.

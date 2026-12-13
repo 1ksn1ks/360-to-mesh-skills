@@ -18,6 +18,8 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │   ├── neighbors.md      #   site inventory: which structures exist next to which
 │   └── <id>/             #   one folder per building
 │       ├── HANDOFF.md    #     5-field state file (see below)
+│       ├── FAILURE.md    #     latest repair note (EXPECTED / SAW / FENCE / DEAD ENDS); absent when the gate is green
+│       ├── repair_state.json  # attempts, dead ends, locked-part fingerprints
 │       ├── <id>_v1.blend … _vN.blend
 │       ├── scripts/      #     rebuild scripts, parts_lib.py, toolkit copies
 │       └── qa/           #     section*, grid*, critic*/fit*, sbs*, closeup*, walk* images
@@ -29,7 +31,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Page formats
 
-- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. Rows with `photos` = 0 can never be DONE and are skipped by the factory.
+- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. A repair that repeats the same failure, or spends `max_attempts`, uses the reason `needs-human` (`NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`). Rows with `photos` = 0 can never be DONE and are skipped by the factory.
 - **log.md** — append-only. Each entry starts `## [YYYY-MM-DD] <op> | <id> | <title>` so `grep "^## \[" log.md | tail -5` gives the recent history.
 - **materials.md** — one table: material, measured RGB/hex, how measured (median of whole-area averages over the 5 best-aligned close photos), metallic, roughness, owner-confirmed? (owner-confirmed colours override measurements).
 - **neighbors.md** — every structure on site with id, rough position, height, and which others it touches. Check it before treating a lower adjacent roof as an extension.
@@ -67,6 +69,9 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 | `visual_judge_model` | `"qa-judge"` | model name sent with each request |
 | `visual_judge_max_fail_ratio` | `0.5` | the gate fails when failing `qa/sbs_*.jpg` frames / all frames >= this |
 | `visual_judge_timeout` | `120` | seconds per request |
+| `max_attempts` | `3` | build + repair attempts per building (top-level config, not under `gate`). The same part + SAW twice in a row stops earlier. Both stops are `needs-human` |
+
+The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
 
 The runner passes them to the worker's `artifact_gate.py` command and to its own post-worker gate check. The judge
 reads only `wiki/<id>/qa/sbs_*.jpg`, one per request, never `HANDOFF.md`.

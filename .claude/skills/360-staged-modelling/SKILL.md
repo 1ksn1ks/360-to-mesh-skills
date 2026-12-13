@@ -40,7 +40,7 @@ def hood(x, y, z, width, depth, tile_mat): ...            # every small roof is 
 ## Game-ready geometry (hard limits)
 | rule | limit |
 |---|---|
-| Triangles per building | **≤ 15,000** (foliage: leaf cards/clusters, never tens of thousands of 3D leaves) |
+| Triangles per building | **≤ 15,000 at detail `low`** (≤ 60,000 at `high`; foliage stays leaf cards/clusters) |
 | Solid structural meshes | **non-manifold edges = 0 (`nm 0`)** and closed solid |
 | Exception | intentional **open card/plane** geometry (foliage/leaf cards, decals, single-plane tiles, thin boards): boundary edges allowed, but **zero stray or duplicate edges** |
 | Coplanar overlap | inset floors **~2 cm** to avoid Z-fighting |
@@ -85,6 +85,7 @@ Put it in `parts_lib.py` and never set a Base Color anywhere else.
 - Before saving, verify the open file and scene really hold **this** building (right objects present, right file name prefix).
 - Never overwrite: save through [scripts/save_new.py](scripts/save_new.py), which writes `<id>_v<N+1>.blend`. Keep **at least 3 versions** (the artifact gate requires ≥ 3 `.blend`).
 - In Blender: `import save_new; save_new.save("wiki/b01", "b01", expect_objects=["Shell"])`. Standalone: `python3 save_new.py --dir wiki/b01 --prefix b01` prints the next path.
+- During a factory repair, do not edit objects listed under `locked` in `repair_state.json`. Those parts passed an earlier gate. An attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <building dir> --part <object>`.
 
 ## Detail levels (`low` | `high`)
 Each building has one detail level: the queue's `detail` column, else the factory's default (`low`). The 6 stages

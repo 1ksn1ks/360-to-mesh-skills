@@ -64,6 +64,8 @@ family** than the builder, run blind: `artifact_gate.py ... --visual-judge-url h
 - The gate fails when failing frames / all frames >= the ratio (0.5). Every failing frame is printed with its
   reason (`sbs_00205.jpg: photo roof red != model roof blue`) and a deterministic model-vs-photo colour delta.
   Fix the model (material colour, position), re-render the sbs, run the gate again.
+- The factory turns that miss into `FAILURE.md` (EXPECTED / SAW / FENCE / DEAD ENDS) for the next repair. Fix the
+  FENCE only. The same SAW on the next attempt stops the building for a human; do not keep repainting a locked part.
 
 ## Output
 Save images in `qa/` with the names the gate looks for: `sbs*`, `closeup*` (or `parts*`), `walk*`. Write a short verdict per part into HANDOFF field 4/5 (PASS or the defect and the fix). Then run `artifact_gate.py` (see [`360-build-factory`](../360-build-factory/SKILL.md)).
