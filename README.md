@@ -8,12 +8,12 @@ It works with any coding agent: **Claude Code, Cursor, Codex, Grok Build, Qwen C
 
 ## Why modular skills + a compounding scene wiki?
 
-One giant prompt gets forgotten halfway through a long run, especially by local models. Six small skills each carry one job, one checklist and the exact thresholds, and the agent loads only the one it needs. A **scene wiki** (see [SCHEMA.md](SCHEMA.md), adapted from Karpathy's *LLM Wiki* pattern) gives every building a persistent `HANDOFF.md`, plus shared `materials.md`, `neighbors.md` and an append-only `log.md`. Knowledge compounds across buildings and sessions instead of dying with the context window, and a mechanical **artifact gate** stops "done" being declared on a bare clay shell.
+One giant prompt gets forgotten halfway through a long run, especially by local models. Seven small skills each carry one job, one checklist and the exact thresholds, and the agent loads only the one it needs. A **scene wiki** (see [SCHEMA.md](SCHEMA.md), adapted from Karpathy's *LLM Wiki* pattern) gives every building a persistent `HANDOFF.md`, plus shared `materials.md`, `neighbors.md` and an append-only `log.md`. Knowledge compounds across buildings and sessions instead of dying with the context window, and a mechanical **artifact gate** stops "done" being declared on a bare clay shell.
 
 ## The loop
 
 ```
-wiki  →  outline-fit  →  metric-grid  →  staged-modelling  →  visual-qa  →  factory
+wiki  →  outline-fit  →  metric-grid  →  staged-modelling  →  visual-qa  →  factory  →  scene-merge
  ▲                                                                          │
  └──────────── lint, HANDOFF, log, lessons learned ◄────────────────────────┘
 ```
@@ -26,6 +26,7 @@ wiki  →  outline-fit  →  metric-grid  →  staged-modelling  →  visual-qa 
 | 4 | [`360-staged-modelling`](.claude/skills/360-staged-modelling) | 6-stage live Blender build, ≤ 15k tris, `nm 0`, shared `parts_lib`, safe versioned saves |
 | 5 | [`360-visual-qa`](.claude/skills/360-visual-qa) | Two-question rule, eye-level close-ups of every part, walk-around, builder logic, material sampling |
 | 6 | [`360-build-factory`](.claude/skills/360-build-factory) | Queue runner for any agent CLI, `artifact_gate.py`, auto-repair round, `--pass2`, dark-theme `qa_report.html` |
+| 7 | [`360-scene-merge`](.claude/skills/360-scene-merge) | One command merges every DONE, gate-passing building into a village `.blend` / `.glb`; 5-photo median material sampler (`sample_materials.py`) |
 
 ## Install
 

@@ -1,0 +1,52 @@
+---
+name: 360-scene-merge
+description: Stage 7 - merge every DONE, gate-passing building of a drone-to-mesh scene into one combined village .blend and .glb (helpers hidden and not exported, cameras dropped, identical materials shared, material drift and building-building intersections reported), after harmonising colours with the 5-photo median material sampler. Use when the queue has gate-passed buildings and a combined scene, a village export or a cross-building colour check is needed.
+---
+
+# 360-scene-merge (Stage 7: the combined scene)
+
+Runs after the factory (and `--pass2`) has gate-passed the buildings. It never models anything; it combines.
+
+## 1. Harmonise colours first
+Same-named materials must mean the same colour across the village. For each building (or a merged file with
+`--collection B05`), measure every material with the shared sampler from `360-visual-qa`:
+```bash
+python3 ../360-visual-qa/scripts/sample_materials.py --frames raw/frames.json --blend wiki/b05/b05_v6.blend \
+        --blender /path/to/blender --points raw/reconstruction/points.ply --md --json wiki/b05/qa/materials_b05.json \
+        --overlay-dir wiki/b05/qa
+```
+- Each colour = the **median of whole-area averages over the 5 best-placed close original photos**: self-occlusion by
+  the model, cloud occluders (`--points`) and clipped pixels are masked out; close, square-on frames rank first.
+- Check `qa/matsample_<material>.jpg`: it shows exactly which pixels were averaged in each chosen frame. A warning
+  (fewer than 5 frames, or a large frame-to-frame spread) means look before you trust the number.
+- Put the result in `wiki/materials.md` (the `--md` rows match its table); owner-confirmed colours still win. Set
+  the Blender Base Color from the **linear** values, never from the sRGB hex.
+- Before anything is modelled, sample named wall/roof polygons with `--regions regions.json`.
+
+## 2. Merge
+```bash
+python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
+```
+- Takes queue rows whose status starts with `DONE` (`--status`, `--only b01,b05`), re-runs `artifact_gate.py` on
+  each and leaves out (and names) any that no longer pass. Exit 1 if anything was left out, unless `--partial-ok`.
+- Per building it uses the `.blend` named in `HANDOFF.md` field 1, else the highest `<id>_vN.blend`.
+- Renderable geometry goes into collection `<ID>`; `hide_render` helpers/cutters, empties, render-hidden or excluded
+  collections and the per-file site ground (`--site-collections Site,Terrain,Ground`) go into `<ID>_helpers`
+  (hidden, never exported, so boolean cutters keep working). Cameras and lights are dropped; one QA sun
+  (az 248, el 16) is added. Object names get the building id as prefix.
+- Identical same-named materials are merged into one. Same name with different values is **material drift**: it is
+  reported per building pair; fix it in `wiki/materials.md` and the buildings, then merge again.
+- Intersections **between** buildings (BVH overlap; touching coplanar walls count because they z-fight) fail the
+  merge unless `--allow-intersections`. `--max-tris-total N` caps the whole village.
+- Writes `export/village_vN.blend` (never overwrites; `--out-dir`, `--name`), `village_vN.glb` with `--glb` (Y up,
+  modifiers applied, building geometry only) and `village_vN.json` (buildings, sources, triangles, bounding
+  boxes, intersections, drift, left-out list).
+
+## 3. Check the result
+- Open the village `.blend`, look from eye level along every street and from above: buildings sit on the same
+  ground level, neighbours line up (`wiki/neighbors.md`), no gaps or overlaps at shared walls.
+- Run `360-staged-modelling/scripts/mesh_check.py` with `--collection <ID>` on any building that looks wrong.
+- Log the merge (version, building count, warnings) in `wiki/log.md`.
+
+Surroundings (terrain, roads, fences, vegetation) and texture baking are the next stages; keep procedural/flat
+colours until then.

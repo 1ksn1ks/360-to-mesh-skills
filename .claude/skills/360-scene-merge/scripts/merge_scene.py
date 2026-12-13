@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""merge_scene.py - Stage 7: merge every DONE building of a scene into one village .blend (+ .glb).
+
+    python3 merge_scene.py --scene my_scene --blender /path/to/blender [--glb] [--status DONE] [--only b01,b05]
+                           [--out-dir my_scene/export] [--name village] [--no-gate] [--partial-ok]
+                           [--allow-intersections] [--max-tris-total N] [--site-collections Site,Terrain,Ground]
+
+What it does
+  1. Reads the queue (wiki/index.md) and takes every row whose status starts with --status (default DONE).
+  2. Re-runs artifact_gate.py on each building (skip with --no-gate): a building that no longer passes is left out
+     and named in the report (exit 1 unless --partial-ok).
+  3. Picks each building's .blend: the file named in HANDOFF.md field 1, else the highest <id>_vN.blend.
+  4. Inside Blender (headless, started by this script) appends each file's first scene:
+       * renderable geometry (mesh / curve / surface / text not hidden from render) -> collection <ID>
+       * everything else (hide_render helpers and cutters, empties, objects in excluded or render-hidden
+         collections, and the per-building site ground in --site-collections) -> collection <ID>_helpers, render- and viewport-hidden, so boolean cutters and modifier
+         targets keep working but are never rendered or exported
+       * cameras and lights are dropped; one QA sun (az 248, el 16) is added
+       * object and mesh names get the building id as prefix; children of dropped parents keep their world pose
+       * same-named materials that are identical (colour, metallic, roughness) are merged into one; same name but
+         different values = drift between buildings -> warning in the report (fix it in wiki/materials.md)
+  5. Checks: triangles per building and in total (after modifiers), and intersections BETWEEN buildings (BVH
+     overlap of their renderable meshes; touching coplanar walls count, as they z-fight) -> exit 1 unless
+     --allow-intersections.
+  6. Saves <out-dir>/<name>_vN.blend (never overwrites; N = next free version), optional <name>_vN.glb (Y up,
+     modifiers applied, renderable objects only) and <name>_vN.json (the report).
+
+Python 3.8+ stdlib outside Blender; Blender 4.2 LTS or 5.x inside.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILLS = HERE.parents[1]
+GEOM_TYPES = ("MESH", "CURVE", "SURFACE", "FONT", "META")
+DROP_TYPES = ("CAMERA", "LIGHT", "LIGHT_PROBE", "SPEAKER")
+
+
+# ============================================================================= outside Blender
+def parse_queue(path):
+    sys.path.insert(0, str(SKILLS / "360-scene-wiki" / "scripts"))
+    import wiki_lint
+    return wiki_lint.parse_queue(Path(path))
+
+
+def pick_blend(bdir, bid):
+    """HANDOFF.md field 1 if it names an existing .blend, else the highest <id>_vN.blend, else the newest .blend."""
+    sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
+    from artifact_gate import handoff_fields
+    hand = bdir / "HANDOFF.md"
+    if hand.exists():
+        named = re.findall(r"[\w.\-]+\.blend\b", handoff_fields(hand).get("current_blend", ""))
+        for n in named:
+            if (bdir / n).is_file():
+                return bdir / n, "HANDOFF.md field 1"
+    rx = re.compile(rf"^{re.escape(bid.lower())}_v(\d+)\.blend$", re.I)
+    vers = sorted(((int(m.group(1)), p) for p in bdir.glob("*.blend") for m in [rx.match(p.name)] if m))
+    if vers:
+        return vers[-1][1], "highest version"
+    blends = sorted(bdir.glob("*.blend"), key=lambda p: p.stat().st_mtime)
+    return (blends[-1], "newest file") if blends else (None, "no .blend")
+
+
+def next_out(out_dir, name):
+    sys.path.insert(0, str(SKILLS / "360-staged-modelling" / "scripts"))
+    from save_new import next_version_path
+    return next_version_path(out_dir, name)
+
+
+def outer(argv=None):
+    ap = argparse.ArgumentParser(description="Merge every DONE building into one village .blend / .glb")
+    ap.add_argument("--scene", required=True, help="scene root (holds wiki/index.md)")
+    ap.add_argument("--blender", default=os.environ.get("BLENDER", "blender"), help="Blender executable")
+    ap.add_argument("--status", default="DONE", help="take rows whose status starts with this (case-insensitive)")
+    ap.add_argument("--only", help="comma-separated building ids (still need the status)")
+    ap.add_argument("--out-dir", help="output folder (default <scene>/export)")
+    ap.add_argument("--name", default="village", help="output file stem; versions _v1, _v2 ... are never overwritten")
+    ap.add_argument("--glb", action="store_true", help="also export <name>_vN.glb")
+    ap.add_argument("--no-gate", action="store_true", help="do not re-run artifact_gate.py on each building")
+    ap.add_argument("--min-blends", type=int, default=3)
+    ap.add_argument("--min-qa", type=int, default=12)
+    ap.add_argument("--partial-ok", action="store_true", help="exit 0 even if some buildings were left out")
+    ap.add_argument("--allow-intersections", action="store_true", help="report building-building overlaps, don't fail")
+    ap.add_argument("--max-tris-total", type=int, default=0, help="fail if the village has more triangles (0 = no cap)")
+    ap.add_argument("--site-collections", default="Site,Terrain,Ground",
+                    help="collections holding each file's local ground/site, kept out of the village (comma-separated)")
+    ap.add_argument("--timeout", type=int, default=3600)
+    a = ap.parse_args(argv)
+
+    scene = Path(a.scene).resolve()
+    queue = scene / "wiki" / "index.md"
+    if not queue.exists():
+        print(f"error: no queue at {queue}", file=sys.stderr)
+        return 2
+    only = {s.strip().lower() for s in a.only.split(",")} if a.only else None
+    sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
+    from artifact_gate import check_building
+
+    plan, left_out = [], []
+    for r in parse_queue(queue):
+        bid = r.get("id", "")
+        if not r.get("status", "").upper().startswith(a.status.upper()):
+            continue
+        if only and bid.lower() not in only:
+            continue
+        bdir = scene / "wiki" / bid.lower()
+        if not a.no_gate:
+            g = check_building(bdir, a.min_blends, a.min_qa)
+            if not g["ok"]:
+                left_out.append({"id": bid, "why": "gate fails: " + "; ".join(g["missing"][:4])})
+                continue
+        blend, how = pick_blend(bdir, bid)
+        if blend is None:
+            left_out.append({"id": bid, "why": "no .blend in " + str(bdir)})
+            continue
+        plan.append({"id": bid.upper(), "blend": str(blend), "picked_by": how})
+    for lo in left_out:
+        print(f"  LEFT OUT {lo['id']}: {lo['why']}")
+    if not plan:
+        print(f"error: no building with status '{a.status}' passed; nothing to merge", file=sys.stderr)
+        return 1
+    out_dir = Path(a.out_dir).resolve() if a.out_dir else scene / "export"
+    out_blend = next_out(out_dir, a.name)
+    job = {"buildings": plan, "out_blend": str(out_blend), "out_glb": str(out_blend.with_suffix(".glb")) if a.glb else None,
+           "report": str(out_blend.with_suffix(".json")), "left_out": left_out,
+           "site": [c.strip().lower() for c in a.site_collections.split(",") if c.strip()]}
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+        json.dump(job, fh)
+        job_path = fh.name
+    print(f"merging {len(plan)} building(s) -> {out_blend}")
+    for p in plan:
+        print(f"  {p['id']:<8} {p['blend']} ({p['picked_by']})")
+    try:
+        proc = subprocess.run([a.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(Path(__file__).resolve()), "--",
+                               "--job", job_path], capture_output=True, text=True, timeout=a.timeout)
+    finally:
+        os.unlink(job_path)
+    for line in proc.stdout.splitlines():
+        if line.startswith("[merge]"):
+            print(line)
+    rep_path = Path(job["report"])
+    if proc.returncode != 0 or not rep_path.exists():
+        print(proc.stdout[-3000:] + proc.stderr[-3000:], file=sys.stderr)
+        print(f"error: Blender merge failed (exit {proc.returncode})", file=sys.stderr)
+        return 1
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
+    bad = []
+    if rep["intersections"] and not a.allow_intersections:
+        bad.append(f"{len(rep['intersections'])} intersecting building pair(s)")
+    if a.max_tris_total and rep["tris_total"] > a.max_tris_total:
+        bad.append(f"{rep['tris_total']} triangles > --max-tris-total {a.max_tris_total}")
+    if left_out and not a.partial_ok:
+        bad.append(f"{len(left_out)} building(s) left out")
+    print(f"village: {len(rep['buildings'])} buildings, {rep['tris_total']} triangles, "
+          f"{len(rep['intersections'])} intersecting pair(s), {len(rep['material_drift'])} material drift warning(s)")
+    print(f"  blend: {rep['out_blend']}" + (f"\n  glb:   {rep['out_glb']}" if rep.get("out_glb") else "") + f"\n  report: {rep_path}")
+    if bad:
+        print("FAIL: " + "; ".join(bad))
+        return 1
+    print("PASS")
+    return 0
+
+
+# ============================================================================= inside Blender
+def inner(job_path):
+    import bpy
+    import mathutils
+    from mathutils.bvhtree import BVHTree
+
+    job = json.loads(Path(job_path).read_text(encoding="utf-8"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    root = bpy.data.collections.new("village")
+    scene.collection.children.link(root)
+    report = {"buildings": [], "out_blend": job["out_blend"], "out_glb": job.get("out_glb"), "left_out": job["left_out"],
+              "intersections": [], "material_drift": [], "tris_total": 0}
+
+    def hidden_colls(src_scene):
+        """names of collections whose objects never render: excluded in the view layer or hide_render."""
+        out = set()
+
+        def walk(lc, off):
+            off = off or lc.exclude or lc.collection.hide_render or lc.collection.name.lower() in job.get("site", [])
+            if off:
+                out.add(lc.collection.name)
+            for ch in lc.children:
+                walk(ch, off)
+        walk(src_scene.view_layers[0].layer_collection, False)
+        return out
+
+    colls = {}                                              # building id -> its geometry collection
+    for b in job["buildings"]:
+        bid = b["id"]
+        before_scenes = set(bpy.data.scenes)
+        with bpy.data.libraries.load(b["blend"], link=False) as (src, dst):
+            dst.scenes = src.scenes[:1]
+        new = [s for s in bpy.data.scenes if s not in before_scenes]
+        if not new:
+            raise SystemExit(f"merge: {b['blend']} has no scene")
+        ss = new[0]
+        off = hidden_colls(ss)
+        geo = bpy.data.collections.new(f"__{bid}_geo")      # renamed once the file's own collections are gone
+        hlp = bpy.data.collections.new(f"__{bid}_hlp")
+        root.children.link(geo)
+        root.children.link(hlp)
+        hlp.hide_render = True
+        hlp.hide_viewport = True
+        kept, helpers, dropped = [], [], []
+        objs = list(ss.collection.all_objects)
+        world = {o: o.matrix_world.copy() for o in objs}
+        for o in objs:
+            in_off = any(c.name in off for c in o.users_collection)
+            if o.type in DROP_TYPES:
+                dropped.append(o)
+            elif o.type in GEOM_TYPES and not o.hide_render and not in_off:
+                kept.append(o)
+            else:
+                helpers.append(o)
+        for o in kept + helpers:
+            for c in list(o.users_collection):
+                c.objects.unlink(o)
+            (geo if o in kept else hlp).objects.link(o)
+            if not o.name.upper().startswith(bid):
+                o.name = f"{bid}_{o.name}"
+            if o.data is not None and hasattr(o.data, "name") and not o.data.name.upper().startswith(bid) and o.data.users == 1:
+                o.data.name = f"{bid}_{o.data.name}"
+        for o in kept + helpers:                            # a dropped parent must not move its children
+            if o.parent is not None and o.parent in dropped:
+                o.parent = None
+                o.matrix_world = world[o]
+        for o in dropped:
+            bpy.data.objects.remove(o, do_unlink=True)
+        src_colls = []
+        stack = list(ss.collection.children)
+        while stack:
+            c = stack.pop()
+            src_colls.append(c)
+            stack.extend(c.children)
+        bpy.data.scenes.remove(ss)
+        for c in src_colls:                                 # the file's own collections (often named like the id)
+            if c not in (geo, hlp) and c.name in bpy.data.collections:
+                bpy.data.collections.remove(c)
+        geo.name, hlp.name = bid, f"{bid}_helpers"
+        if geo.name != bid:
+            raise SystemExit(f"merge: collection name {bid} is taken twice; are building ids unique?")
+        colls[bid] = geo
+        report["buildings"].append({"id": bid, "blend": b["blend"], "picked_by": b["picked_by"], "objects": len(kept),
+                                    "helpers": len(helpers), "dropped": len(dropped)})
+        print(f"[merge] {bid}: {len(kept)} objects, {len(helpers)} helpers, {len(dropped)} cameras/lights dropped")
+
+    # ---- materials: merge identical duplicates, report drift
+    def sig(m):
+        vals = list(m.diffuse_color) + [m.metallic, m.roughness]
+        nt = m.node_tree if getattr(m, "use_nodes", True) else None
+        b = nt.nodes.get("Principled BSDF") if nt else None
+        if b:
+            for k in ("Base Color", "Metallic", "Roughness", "Alpha"):
+                if k in b.inputs:
+                    v = b.inputs[k].default_value
+                    vals += list(v) if hasattr(v, "__len__") else [v]
+        return [round(float(x), 4) for x in vals]
+
+    def users_of(mat):
+        for o in bpy.data.objects:
+            for s in o.material_slots:
+                if s.material == mat:
+                    yield s
+        for me in bpy.data.meshes:
+            for i, mm in enumerate(me.materials):
+                if mm == mat:
+                    yield (me, i)
+
+    for m in sorted(bpy.data.materials, key=lambda m: m.name):
+        mo = re.match(r"^(.*)\.\d{3}$", m.name)
+        base = bpy.data.materials.get(mo.group(1)) if mo else None
+        if base is None or base == m:
+            continue
+        if sig(m) == sig(base):
+            for u in list(users_of(m)):
+                if isinstance(u, tuple):
+                    u[0].materials[u[1]] = base
+                else:
+                    u.material = base
+            bpy.data.materials.remove(m)
+        else:
+            owners = sorted({o.users_collection[0].name for o in bpy.data.objects if o.users_collection
+                             for s in o.material_slots if s.material in (m, base)})
+            report["material_drift"].append({"material": base.name, "variant": m.name, "buildings": owners})
+            print(f"[merge] WARNING material drift: '{base.name}' differs between {owners}")
+
+    # ---- triangles and building-building intersections (evaluated, renderable geometry only)
+    dg = bpy.context.evaluated_depsgraph_get()
+    trees = {}
+    for b in report["buildings"]:
+        verts, polys, tris = [], [], 0
+        for o in colls[b["id"]].all_objects:
+            oe = o.evaluated_get(dg)
+            try:
+                me = oe.to_mesh()
+            except RuntimeError:
+                continue
+            if me is None:
+                continue
+            me.calc_loop_triangles()
+            mw = oe.matrix_world
+            base_i = len(verts)
+            verts += [mw @ v.co for v in me.vertices]
+            polys += [tuple(base_i + i for i in t.vertices) for t in me.loop_triangles]
+            tris += len(me.loop_triangles)
+            oe.to_mesh_clear()
+        b["tris"] = tris
+        report["tris_total"] += tris
+        trees[b["id"]] = BVHTree.FromPolygons(verts, polys, epsilon=0.0) if polys else None
+        lo = [min(v[k] for v in verts) for k in range(3)] if verts else [0, 0, 0]
+        hi = [max(v[k] for v in verts) for k in range(3)] if verts else [0, 0, 0]
+        b["bbox"] = [[round(x, 3) for x in lo], [round(x, 3) for x in hi]]
+    ids = [b["id"] for b in report["buildings"]]
+    for i, p in enumerate(ids):
+        for q in ids[i + 1:]:
+            if trees[p] is None or trees[q] is None:
+                continue
+            n = len(trees[p].overlap(trees[q]))
+            if n:
+                report["intersections"].append({"a": p, "b": q, "triangle_pairs": n})
+                print(f"[merge] WARNING {p} and {q} intersect ({n} triangle pairs)")
+
+    # ---- QA sun, save, export
+    sun = bpy.data.objects.new("village_sun", bpy.data.lights.new("village_sun", "SUN"))
+    sun.data.energy = 3.0
+    import math
+    az, el = math.radians(248.0), math.radians(16.0)
+    d = mathutils.Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)))  # towards the sun
+    sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    scene.collection.objects.link(sun)
+    bpy.data.orphans_purge(do_recursive=True)
+    Path(job["out_blend"]).parent.mkdir(parents=True, exist_ok=True)
+    if Path(job["out_blend"]).exists():
+        raise SystemExit(f"merge: {job['out_blend']} exists; refusing to overwrite")
+    bpy.ops.wm.save_as_mainfile(filepath=job["out_blend"], compress=True)
+    print(f"[merge] saved {job['out_blend']}")
+    if job.get("out_glb"):
+        geo_objs = {o for b in report["buildings"] for o in colls[b["id"]].all_objects}
+        for o in scene.objects:                             # export exactly the renderable building geometry
+            o.select_set(o in geo_objs)
+        bpy.ops.export_scene.gltf(filepath=job["out_glb"], export_format="GLB", export_yup=True, export_apply=True,
+                                  use_selection=True)
+        print(f"[merge] exported {job['out_glb']}")
+    Path(job["report"]).write_text(json.dumps(report, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if "--job" in sys.argv:
+        inner(sys.argv[sys.argv.index("--job") + 1])
+    else:
+        sys.exit(outer())

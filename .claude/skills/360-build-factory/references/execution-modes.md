@@ -80,4 +80,5 @@ python3 scripts/factory_runner.py --config factory.config.json --dry-run     # c
 python3 scripts/factory_runner.py --config factory.config.json               # build the queue
 python3 scripts/factory_runner.py --config factory.config.json --pass2       # then upgrade the ones that missed the gate
 python3 ../360-scene-wiki/scripts/wiki_lint.py .                              # lint the wiki
+python3 ../360-scene-merge/scripts/merge_scene.py --scene . --blender blender --glb   # merge every DONE building
 ```

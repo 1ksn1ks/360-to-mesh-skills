@@ -6,7 +6,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 1. Read [SCHEMA.md](SCHEMA.md) — the scene-wiki layout (`raw/` immutable, `wiki/` maintained by you).
 2. Open the scene's `wiki/index.md` (the queue) and the `HANDOFF.md` of the building you were assigned. Continue from its **exact next step**. Never pause to ask which building is next.
 3. Load the skills in `.claude/skills/` in this order and follow each one's checklist:
-   `360-scene-wiki` → `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory`
+   `360-scene-wiki` → `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory` → `360-scene-merge` (once buildings are DONE)
    (If your tool has no skill loader, just open each `SKILL.md` as a plain file.)
 4. Before building or proposing anything new, search for whether someone already solved it (tools, papers, repos) and cite it. Prefer thin glue around existing tools over home-made monoliths.
 

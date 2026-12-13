@@ -35,6 +35,7 @@ For each part ask: How does it attach? Where does water go? How does it open and
 
 ## Materials
 - Never guess colour from the material name. Per part: **median of whole-area averages over the 5 best-aligned close original photos** (not spot samples; not the single brightest photo, which biases toward washed-out frames). Thin parts: hand-drawn crop average on sunlit close-ups. Owner-confirmed colours override measurements. Record in `wiki/materials.md`.
+  [scripts/sample_materials.py](scripts/sample_materials.py) does exactly this per material of the model (`--blend`) or of named world polygons (`--regions`): it masks self-occlusion, cloud occluders and clipped pixels, ranks close square-on frames, returns the sRGB hex and the linear Base Color, and writes `qa/matsample_<material>.jpg` showing the pixels it averaged. See `360-scene-merge` for the full command.
 - Give every material type its own shine (metallic + roughness; metals like copper/gold vs matte plaster/tile) and judge it under **sun + sky light**, never flat studio light.
 - Ignore shadows, stains and lighting when sampling and modelling.
 

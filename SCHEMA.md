@@ -21,6 +21,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │       ├── <id>_v1.blend … _vN.blend
 │       ├── scripts/      #     rebuild scripts, parts_lib.py, toolkit copies
 │       └── qa/           #     section*, grid*, critic*/fit*, sbs*, closeup*, walk* images
+├── export/               # Stage 7 output: village_vN.blend / .glb / .json from merge_scene.py (never overwritten)
 └── SCHEMA.md             # LAYER 3 — this file: the rules the agent follows
 ```
 
