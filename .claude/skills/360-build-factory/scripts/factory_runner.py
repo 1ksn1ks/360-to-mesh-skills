@@ -14,6 +14,9 @@ What it does
   5. Runs artifact_gate.py; if anything is missing runs ONE targeted auto-repair round, then re-checks.
   6. Marks the row DONE / NEEDS_REVIEW and rewrites the dark-theme qa_report.html after every step.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
+  Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
+  "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
+  4x build time. The level reaches the builder prompt, the worker's gate command and every gate check of the runner.
 
 Usage
   factory_runner.py --config factory.config.json [--quality sharp,soft] [--timeout 5400]
@@ -430,6 +433,27 @@ def gate_check(cfg, bdir):
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], **opts)
 
 
+def detail_level_gate(check):
+    """gate check with the building's detail level: the per-building config of build_one(), or else the level of
+    the building's queue row (pass-2 selection, report)."""
+    def run(cfg, bdir):
+        import detail_levels
+        rcfg = cfg
+        if not cfg.get("_detail_level"):
+            row = {}
+            try:                                            # lock-free read: claim() calls this while holding the
+                rows = Queue(cfg["_queue"])._read()[1] if cfg.get("_queue") else []      # queue lock (pass 2)
+                row = next((r for r in rows if r["id"].lower() == Path(bdir).name.lower()), {})
+            except OSError:
+                pass
+            rcfg = detail_levels.row_config(cfg, row)
+        return detail_levels.post_check(check(rcfg, bdir), rcfg)
+    return run
+
+
+gate_check = detail_level_gate(gate_check)
+
+
 def load_config(path):
     cfg_path = Path(path).expanduser().resolve()
     with open(cfg_path, "r", encoding="utf-8") as fh:
@@ -738,6 +762,10 @@ def build_prompt(cfg, worker, row, pass2):
     else:
         mode = "This building is new (todo): start from point-cloud cross-sections and the parametric outline fit, then build live in Blender."
     desc = ", ".join(f"{k}: {row[k]}" for k in ("name", "kind", "quality", "photos") if k in row)
+    import detail_levels
+    if not cfg.get("_detail_level"):
+        cfg = detail_levels.row_config(cfg, row)
+    desc += f", detail: {cfg['_detail_level']}"
     return f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
 Your ONLY assigned building is {bid} ({desc}). Never ask which building is next; never stop to ask questions.
 
@@ -757,8 +785,9 @@ PIPELINE (hard thresholds):
 3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). Read coordinates from the grid; never eyeball.
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
-   <= 15k triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
+   <= {detail_levels.max_tris(cfg)} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
    Colours = median of whole-area averages over the 5 best-aligned close original photos; set metallic/roughness; judge under sun + sky light.
+   {detail_levels.prompt_block(cfg)}
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
@@ -884,6 +913,11 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
 
 def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     wid, bid = worker["id"], row["id"]
+    import detail_levels                                    # this building's detail level: limits, gate, prompt, time
+    cfg = detail_levels.row_config(cfg, row)
+    timeout_sec = detail_levels.timeout(cfg, timeout_sec)
+    log(f"[W{wid}] {bid}: detail level {cfg['_detail_level']} (<= {detail_levels.max_tris(cfg)} tris, "
+        f"timeout {timeout_sec // 60} min){' - ' + cfg['_detail_note'] if cfg['_detail_note'] else ''}")
     copied = scaffold_toolkit(cfg, bid)
     (cfg["_wiki"] / bid.lower() / "qa").mkdir(parents=True, exist_ok=True)
     tag = "P2" if pass2 else "P1"
@@ -934,6 +968,8 @@ def main(argv=None):
     ap.add_argument("--max-per-worker", type=int, default=0, help="stop a worker after N buildings (0 = unlimited)")
     ap.add_argument("--pass2", action="store_true", help="upgrade started buildings that fail the artifact gate")
     ap.add_argument("--only", help="process only this building id")
+    ap.add_argument("--detail-level", choices=("low", "high"),
+                    help="detail level for queue rows with an empty 'detail' cell (overrides the config's default)")
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")
     ap.add_argument("--no-health-check", action="store_true", help="skip LLM endpoint health checks")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and write the report; run nothing")
@@ -949,6 +985,8 @@ def main(argv=None):
         ap.error("--config is required")
 
     cfg = load_config(a.config)
+    if a.detail_level:
+        cfg["detail_level"] = a.detail_level
     queue = Queue(cfg["_queue"])
     if not queue.path.exists():
         print(f"error: queue file not found: {queue.path}", file=sys.stderr)
@@ -982,7 +1020,10 @@ def main(argv=None):
                 why = "RUNNING with no live claim -> would be recovered"
             elif su.startswith("DONE"):
                 why = "done"
-            print(f"  {r['id']:<8} photos={r['photos_n']:<4} status={r.get('status', ''):<24} {'-> ' + why if why else '-> eligible'}")
+            import detail_levels
+            lv, note = detail_levels.level_for(r, cfg)
+            print(f"  {r['id']:<8} photos={r['photos_n']:<4} detail={lv:<4} status={r.get('status', ''):<24} "
+                  f"{'-> ' + why if why else '-> eligible'}{'  (WARNING ' + note + ')' if note else ''}")
         for w in workers:
             ex = fill(w["command"], {"prompt": "<PROMPT>", "prompt_file": "<PROMPT_FILE>", "model": w.get("model", ""),
                                      "llm_endpoint": w.get("llm_endpoint") or "", "llm_base_url": "", "blender_port": w.get("blender_port") or "",

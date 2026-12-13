@@ -19,6 +19,21 @@
   ],
   "timeout_sec": 5400,
   "repair_timeout_sec": 2400,
+  "_detail_levels": "detail_level: low (default, game-ready village building: the min_blends / min_qa_images / gate / timeout values below, <= 15k triangles) or high (hero / close-up building). The queue's 'detail' column wins per building; factory_runner.py --detail-level fills empty cells. detail_levels.high overrides the built-in high preset (min_blends / min_qa_images are floors unless set here). Both levels: clean PBR materials only, never photo-projected or baked textures.",
+  "detail_level": "low",
+  "detail_levels": {
+    "high": {
+      "max_tris": 60000,
+      "min_blends": 6,
+      "min_qa_images": 24,
+      "strict": true,
+      "mesh_check": true,
+      "time_factor": 4,
+      "repair_timeout_sec": 5400,
+      "warn_below_tris": 15000,
+      "photo_reads_per_part": 16
+    }
+  },
   "min_blends": 3,
   "min_qa_images": 12,
   "gate": {
