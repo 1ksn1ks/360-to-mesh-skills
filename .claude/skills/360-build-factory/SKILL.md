@@ -27,6 +27,7 @@ python3 scripts/artifact_gate.py my_scene/wiki/b01 [--json] [--strict] [--min-bl
         [--mesh-check --blender /path/to/blender --collection B01]
 ```
 In `factory.config.json` the same options live under `"gate": {...}`; the runner gates with them and gives the agent the exact command.
+Optional **blind visual judge** ([scripts/visual_judge.py](scripts/visual_judge.py)): `--visual-judge-url` (an OpenAI-compatible `/v1/chat/completions` vision endpoint of a different model family; empty = skipped), `--visual-judge-model qa-judge`, `--visual-judge-max-fail-ratio 0.5`, `--visual-judge-timeout 120`; in the config `visual_judge_url` / `visual_judge_model` / `visual_judge_max_fail_ratio` under `"gate"`. It judges each `qa/sbs_*.jpg` alone, never sees `HANDOFF.md`, and fails the gate when `fails / total >= ratio`, naming every failing frame and why.
 If a worker exits with anything missing, the runner starts **one** targeted repair round naming the exact missing artifacts, then re-checks. Still failing → `NEEDS_REVIEW` (never silently DONE).
 
 ## Run

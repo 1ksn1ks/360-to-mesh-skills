@@ -29,6 +29,16 @@ Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 
                          [--mesh-check [--blender PATH] [--max-tris 15000] [--collection NAME]] [--json]
 Exit:   0 pass, 1 fail (report lists exactly what is missing), 2 usage error
 Python 3.8+, stdlib only; Pillow is optional but recommended (real image decode).
+
+Optional BLIND visual judge (visual_judge.py; skipped unless --visual-judge-url is given):
+  --visual-judge-url URL            OpenAI-compatible /v1/chat/completions endpoint of a vision model, ideally of a
+                                    DIFFERENT family than the builder (e.g. http://127.0.0.1:8084/v1/chat/completions)
+  --visual-judge-model qa-judge     model name sent in the request
+  --visual-judge-max-fail-ratio 0.5 fail the gate when failing sbs frames / all sbs frames >= this
+  --visual-judge-timeout 120        seconds per request
+It sends each qa/sbs_*.jpg alone, with no HANDOFF.md or other builder text, asks for the roof/wall colours of
+photo and model and an alignment note BEFORE the verdict, and prints every failing frame's reason plus a
+deterministic model-vs-photo colour delta. An unreachable endpoint fails the gate with a clear message.
 """
 import argparse
 import hashlib
@@ -326,6 +336,13 @@ def main(argv=None):
     ap.add_argument("--max-tris", type=int, default=15000)
     ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
     ap.add_argument("--json", action="store_true", help="print a JSON report")
+    ap.add_argument("--visual-judge-url", default="",
+                    help="blind VLM judge of every qa/sbs_* overlay: OpenAI-compatible /v1/chat/completions URL "
+                         "(default empty = skipped)")
+    ap.add_argument("--visual-judge-model", default="qa-judge", help="model name for the visual judge")
+    ap.add_argument("--visual-judge-max-fail-ratio", type=float, default=0.5,
+                    help="fail when failing sbs frames / all sbs frames >= this (default 0.5)")
+    ap.add_argument("--visual-judge-timeout", type=float, default=120, help="seconds per judge request (default 120)")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
@@ -336,6 +353,10 @@ def main(argv=None):
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
+    if a.visual_judge_url:
+        import visual_judge
+        visual_judge.apply_to_report(rep, bdir, a.visual_judge_url, a.visual_judge_model,
+                                     a.visual_judge_max_fail_ratio, a.visual_judge_timeout)
     if a.json:
         print(json.dumps(rep, indent=2))
     else:
@@ -345,6 +366,9 @@ def main(argv=None):
             print(f"  [{'x' if c[k] else ' '}] {k}")
         if c["mesh_check"] is not None:
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        if rep.get("visual_judge"):
+            import visual_judge
+            print("\n".join(visual_judge.report_lines(rep["visual_judge"])))
         print(f"  blends={c['blends']} (min {a.min_blends})  qa_images={c['qa_images']} (min {a.min_qa})  "
               f"invalid={c['invalid_files']}  newest={rep['newest_blend']}")
         for m in rep["missing"]:

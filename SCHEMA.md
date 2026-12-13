@@ -56,3 +56,17 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 - Never use cropped or re-rendered images as source evidence.
 - Commit only files that belong to your own task; one worker, one building folder.
 - Paths are CLI arguments, never hard-coded in scripts.
+
+## Factory config: optional blind visual judge
+
+`factory.config.json` (template in `360-build-factory/templates/`) may carry, under `"gate"` (or at top level):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `visual_judge_url` | `""` (off) | OpenAI-compatible `/v1/chat/completions` URL of a vision model, ideally of a different family than the builders |
+| `visual_judge_model` | `"qa-judge"` | model name sent with each request |
+| `visual_judge_max_fail_ratio` | `0.5` | the gate fails when failing `qa/sbs_*.jpg` frames / all frames >= this |
+| `visual_judge_timeout` | `120` | seconds per request |
+
+The runner passes them to the worker's `artifact_gate.py` command and to its own post-worker gate check. The judge
+reads only `wiki/<id>/qa/sbs_*.jpg`, one per request, never `HANDOFF.md`.

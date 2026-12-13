@@ -44,5 +44,18 @@ For each part ask: How does it attach? Where does water go? How does it open and
 - Photo-read caps (e.g. ≤ 8 reads per part) apply **only to paid cloud agents** to control cost. Local agents have no cap and must never skip views.
 - Never stop to ask which building is next; update HANDOFF and the queue after every part.
 
+## Blind cross-model judge (optional, in the gate)
+Your own eyes share your blind spots. The gate can add a second opinion from a vision model of a **different
+family** than the builder, run blind: `artifact_gate.py ... --visual-judge-url http://127.0.0.1:8084/v1/chat/completions
+[--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.5]` (any OpenAI-compatible endpoint; see
+[../360-build-factory/scripts/visual_judge.py](../360-build-factory/scripts/visual_judge.py)).
+- **Zero builder context**: it sees only the `qa/sbs_*.jpg` overlays, never `HANDOFF.md`, verdicts or notes.
+- **One `sbs_*.jpg` per request**: several images in one call make vision models mix them up.
+- **Describe first**: it must name the photo's and the model's roof and wall colours and the alignment before its
+  verdict; a grey/blue/beige model roof against red/orange/brown photo tiles is always a colour mismatch.
+- The gate fails when failing frames / all frames >= the ratio (0.5). Every failing frame is printed with its
+  reason (`sbs_00205.jpg: photo roof red != model roof blue`) and a deterministic model-vs-photo colour delta.
+  Fix the model (material colour, position), re-render the sbs, run the gate again.
+
 ## Output
 Save images in `qa/` with the names the gate looks for: `sbs*`, `closeup*` (or `parts*`), `walk*`. Write a short verdict per part into HANDOFF field 4/5 (PASS or the defect and the fix). Then run `artifact_gate.py` (see [`360-build-factory`](../360-build-factory/SKILL.md)).

@@ -89,7 +89,16 @@ python3 examples/synthetic_scene/run_example.py --blender /path/to/blender   # r
                                                                        # renders, sbs, walk-around, mesh check
 ```
 
-CI runs both on every push: compile, lint, gate, gate-must-fail copies, a factory dry-run, and Blender 4.2 LTS for the full example and a bridge round trip.
+CI runs both on every push: compile, lint, gate, gate-must-fail copies, a factory dry-run, the visual judge against a mock endpoint, and Blender 4.2 LTS for the full example and a bridge round trip.
+
+## Blind visual judge (optional)
+
+`artifact_gate.py --visual-judge-url <OpenAI-compatible /v1/chat/completions>` adds a cross-model check: a vision
+model of a different family than the builder judges every `qa/sbs_*.jpg` (photo | model | blend) **blind**, with
+no `HANDOFF.md` or other builder text, **one image per request**, describing roof/wall colours and alignment before
+its verdict. The gate fails when `fails / total >= --visual-judge-max-fail-ratio` (0.5) and prints each failing
+frame's reason plus a deterministic colour delta. Without the flag nothing changes. In the factory, set
+`visual_judge_url` (+ `visual_judge_model`, `visual_judge_max_fail_ratio`) under `"gate"` in `factory.config.json`.
 
 ## Blender access
 

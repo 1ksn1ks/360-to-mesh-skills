@@ -28,7 +28,11 @@
     "mesh_check": false,
     "blender": null,
     "max_tris": 15000,
-    "collection": null
+    "collection": null,
+    "_visual_judge": "optional blind VLM judge of every qa/sbs_* overlay (one image per request, no builder text): an OpenAI-compatible /v1/chat/completions URL of a vision model from a DIFFERENT family than the builder, e.g. http://127.0.0.1:8084/v1/chat/completions; empty = skipped. The gate fails when failing frames / all frames >= visual_judge_max_fail_ratio.",
+    "visual_judge_url": "",
+    "visual_judge_model": "qa-judge",
+    "visual_judge_max_fail_ratio": 0.5
   },
   "command": [
     "claude",
