@@ -40,6 +40,13 @@ For each part ask: How does it attach? Where does water go? How does it open and
 - Give every material type its own shine (metallic + roughness; metals like copper/gold vs matte plaster/tile) and judge it under **sun + sky light**, never flat studio light.
 - Ignore shadows, stains and lighting when sampling and modelling.
 
+## Detail level `high` (hero buildings)
+- Close-ups of EVERY part are required by the gate (`--strict`), straight-on at eye level from <= 3 m, and at least
+  24 QA images; judge the added detail (reveals, profiles, hardware, tile courses, brackets) with the same two
+  questions: right place and size vs the photo, recognisable in the close-up.
+- A detail the photos do not show is not added. Materials stay clean PBR (measured colour, metallic, roughness).
+- Paid cloud agents may read up to 16 photos per part (instead of ~8) for a `high` building.
+
 ## Reasoning effort & autonomy
 - Use high/xhigh reasoning for judgement and visual QA; lower effort only for purely mechanical scripts.
 - Photo-read caps (e.g. ≤ 8 reads per part) apply **only to paid cloud agents** to control cost. Local agents have no cap and must never skip views.

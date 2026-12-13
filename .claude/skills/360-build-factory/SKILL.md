@@ -37,6 +37,15 @@ If a worker exits with anything missing, the runner starts **one** targeted repa
 3. Real run: `python3 scripts/factory_runner.py --config factory.config.json` (add `--quality sharp,soft`, `--only b05`, `--workers 1` as needed). Open `qa_report.html` (auto-refreshes every 60 s).
 4. **Pass 2**: `--pass2` revisits already-started buildings that fail the gate (never new ones, never `locked_ids`) and asks the agent to upgrade them with the grid, tight sbs, critic, real openings and measured materials. Each building gets one pass-2 attempt: a row that ends `NEEDS_REVIEW pass2 ...` is left for a human (reset the row to retry).
 
+## Detail levels
+Each queue row may carry a `detail` cell: `low` (default) or `high` (hero / close-up building). Empty cells take
+`--detail-level` from the command line, else `"detail_level"` in the config; an unknown value is warned about (also
+in `--dry-run`, which prints every row's level) and falls back to that default. [scripts/detail_levels.py](scripts/detail_levels.py)
+holds the presets: `high` = <= 60k triangles, >= 6 versions, >= 24 QA images, `--strict`, `mesh_check` on, 4x the
+build time and a 90 min repair round; a `high` building under 15k triangles only earns a warning. Change them under
+`"detail_levels": {"high": {...}}` in `factory.config.json`. The level reaches the builder prompt, the worker's gate
+command and every gate check of the runner (including pass-2 selection and the report).
+
 ## Building leases (swarm-safe)
 **Never touch a building folder that holds a live `.claim.json`.** It is the lease of whoever is working there.
 - The runner takes `<building>/.claim.json` with an atomic `O_CREAT|O_EXCL` create before marking a row RUNNING, and removes it after the final status is written. Only one process can create the file, on Windows and Linux alike, so two workers, runners or machines that share the folder can never get the same building, in normal or `--pass2` mode.

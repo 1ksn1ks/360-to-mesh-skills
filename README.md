@@ -79,6 +79,15 @@ python3 $S/360-build-factory/scripts/factory_runner.py --config my_scene/factory
 
 The optional starter toolkit in `360-metric-grid/scripts/` needs `numpy` and `Pillow`; the outline-fit scripts also need `scipy` and `opencv-python-headless` (`pip install -r requirements.txt`).
 
+## Detail levels
+
+Every building is `low` (default: game-ready village building, about CityGML LoD3.1, <= 15k triangles) or `high`
+(hero / close-up building, about LoD3.2-3.3: reveals, profiled sills, glazing bars, hardware, tile courses, gutter
+brackets; <= 60k triangles, 6 versions, 24 QA images, close-ups required). Mark a hero building with `high` in the
+queue's `detail` column; the rest of the village stays `low`. Both use clean PBR materials (measured colour,
+metallic, roughness), never photo-projected or baked textures. Details: `360-staged-modelling` and
+`360-build-factory/scripts/detail_levels.py`.
+
 ## Try it on the example scene
 
 [`examples/synthetic_scene`](examples/synthetic_scene) is a tiny scene with three solved photos, a point cloud and a gable house built in three staged `.blend` versions. It has a complete QA set that passes the gate.

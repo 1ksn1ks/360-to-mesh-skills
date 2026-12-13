@@ -29,7 +29,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Page formats
 
-- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`. Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. Rows with `photos` = 0 can never be DONE and are skipped by the factory.
+- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. Rows with `photos` = 0 can never be DONE and are skipped by the factory.
 - **log.md** — append-only. Each entry starts `## [YYYY-MM-DD] <op> | <id> | <title>` so `grep "^## \[" log.md | tail -5` gives the recent history.
 - **materials.md** — one table: material, measured RGB/hex, how measured (median of whole-area averages over the 5 best-aligned close photos), metallic, roughness, owner-confirmed? (owner-confirmed colours override measurements).
 - **neighbors.md** — every structure on site with id, rough position, height, and which others it touches. Check it before treating a lower adjacent roof as an extension.

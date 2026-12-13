@@ -37,6 +37,8 @@ jobs:
         run: python examples/synthetic_scene/run_example.py --negative
       - name: Queue parsing (photo column headers such as "photos <25 m")
         run: python tests/test_queue_photos.py
+      - name: Detail levels (low/high presets, queue column, prompt, gate, pass-2 claim, dry-run)
+        run: python tests/test_detail_levels.py
       - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
         run: python tests/test_claims.py
       - name: Blind visual judge (mock /v1/chat/completions, synthetic sbs sheets, gate + factory wiring)

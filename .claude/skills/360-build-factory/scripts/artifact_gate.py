@@ -11,6 +11,9 @@ A building may only be marked DONE when its folder holds ALL required artifacts,
   >= 12 QA images (jpg/jpeg/png/webp) in qa/ with DIFFERENT content
   HANDOFF.md with all 5 fields, each non-empty; the .blend named in field 1 must exist
 (closeup*/parts* images are reported as a warning; --strict makes them required.)
+--detail-level low|high (detail_levels.py): high = hero building: >= 6 .blend versions, >= 24 QA images, --strict,
+--mesh-check with --max-tris 60000, and a WARNING (never a fail) under 15k triangles; low = the defaults below.
+Options you type yourself win over the level's preset.
 
 "Real" means (a file that fails does not count, and is listed under "invalid"):
   * size > 0
@@ -71,6 +74,7 @@ HANDOFF_FIELDS = [
     ("qa_images", "QA image list", re.compile(r"qa\s+image|qa\s+list|qa\s+images", re.I)),
 ]
 PLACEHOLDER_RE = re.compile(r"<(?!=)[^<>\n]*>")
+DETAIL = {"warn_below_tris": None}     # set by --detail-level (CLI only): high-detail triangle warning
 
 
 # ----------------------------------------------------------------------------- HANDOFF
@@ -356,6 +360,11 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    if DETAIL["warn_below_tris"] and mesh_report:
+        import detail_levels
+        w = detail_levels.triangle_warning(mesh_report, DETAIL["warn_below_tris"])
+        if w:
+            warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report}
 
@@ -369,6 +378,9 @@ def main(argv=None):
     ap.add_argument("--fresh-slack", type=float, default=5.0, help="seconds of clock slack for the freshness check")
     ap.add_argument("--photos", type=int, help="photo count from the queue; 0 fails (nothing to build from)")
     ap.add_argument("--strict", action="store_true", help="also require closeup*/parts* images")
+    ap.add_argument("--detail-level", choices=("low", "high"),
+                    help="apply the level's preset to every option not typed here (high: 6 blends, 24 QA images, "
+                         "--strict, --mesh-check --max-tris 60000)")
     ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
     ap.add_argument("--max-tris", type=int, default=15000)
@@ -389,6 +401,10 @@ def main(argv=None):
     if not bdir.is_dir():
         print(f"error: {bdir} is not a directory", file=sys.stderr)
         return 2
+    if a.detail_level:
+        import detail_levels
+        DETAIL["warn_below_tris"] = detail_levels.apply_to_gate_args(
+            a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m)
     if a.photos is not None and a.photos <= 0:

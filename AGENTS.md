@@ -23,6 +23,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - If the gate runs a **blind visual judge** (`--visual-judge-url`), a vision model of a different family looks at each `qa/sbs_*.jpg` alone, with no builder text. Fix what it names (colour, alignment) in the model and re-render; never argue with it in `HANDOFF.md`, which it never reads.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.
+- Detail level per building (queue column `detail`): `low` (default) is the game-ready budget above; `high` (hero / close-up) allows <= 60k triangles and requires LoD3.2-3.3 detail, 6 versions, 24 QA images and close-ups of every part. Both use clean PBR materials only (measured colour, metallic, roughness), never photo-projected or baked textures.
 
 ## Running in parallel
 Every worker needs its own folder (guarded by its `.claim.json` lease), temp dir, and Blender port. Pass paths as CLI arguments; never find-and-replace hard-coded OS paths into scripts. See `.claude/skills/360-build-factory/references/execution-modes.md`.

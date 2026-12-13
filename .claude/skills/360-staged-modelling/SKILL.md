@@ -1,6 +1,6 @@
 ---
 name: 360-staged-modelling
-description: Build a building live in Blender (MCP or script) in the exact 6-stage order Shell, Infill, Roof, Ends and attached structures, Attachments, Walk-around, with game-ready geometry rules (<=15k tris, nm 0 closed solids, shared parts_lib, safe versioned saves). Use after the outline fit and metric grid, whenever you model or repair geometry.
+description: Build a building live in Blender (MCP or script) in the exact 6-stage order Shell, Infill, Roof, Ends and attached structures, Attachments, Walk-around, with game-ready geometry rules (<=15k tris at the default low detail level, <=60k at high, nm 0 closed solids, shared parts_lib, safe versioned saves). Use after the outline fit and metric grid, whenever you model or repair geometry.
 ---
 
 # 360-staged-modelling
@@ -85,6 +85,33 @@ Put it in `parts_lib.py` and never set a Base Color anywhere else.
 - Before saving, verify the open file and scene really hold **this** building (right objects present, right file name prefix).
 - Never overwrite: save through [scripts/save_new.py](scripts/save_new.py), which writes `<id>_v<N+1>.blend`. Keep **at least 3 versions** (the artifact gate requires ≥ 3 `.blend`).
 - In Blender: `import save_new; save_new.save("wiki/b01", "b01", expect_objects=["Shell"])`. Standalone: `python3 save_new.py --dir wiki/b01 --prefix b01` prints the next path.
+
+## Detail levels (`low` | `high`)
+Each building has one detail level: the queue's `detail` column, else the factory's default (`low`). The 6 stages
+and every rule above stay the same; `high` adds detail inside them, only where the photos show it.
+
+| | `low` (default) | `high` (hero / close-up) |
+|---|---|---|
+| Typical use | every village building | one landmark, a building seen up close |
+| About (CityGML, Biljecki et al. 2016) | LoD3.1: openings, overhangs | LoD3.2-3.3: detailed walls and roof, reveals |
+| Triangles | <= 15k | <= 60k (a ceiling; under 15k is a warning, never a fail) |
+| Versions / QA images | >= 3 / >= 12 | >= 6 (one per stage) / >= 24 |
+| Close-ups of every part | expected (gate warns) | required (`--strict`), from <= 3 m |
+| `mesh_check` in the gate | as configured | always |
+| Build time | the run's timeout | 4x, repair round 90 min |
+| Materials | clean PBR: measured colour, metallic, roughness | the same; never photo-projected or baked textures |
+
+What `high` adds, per stage:
+- **2 Infill**: real wall-depth reveals (embrasures) at every door and window; profiled sills and lintels; frames
+  with mullions and glazing bars; door panels, handles and hinges; shutters and louvres as real parts.
+- **3 Roof**: tile courses and ridge/hip tiles as geometry (rows, not single tiles, unless the budget allows);
+  fascia and soffit boards, rafter tails, verge trim.
+- **4 Ends**: cornices, string courses, quoins and plinth profiles; chimney caps and flashing.
+- **5 Attachments**: gutter profiles with brackets, downpipes with brackets and shoes, railings with real balusters
+  (all still from `parts_lib`, so siblings match).
+- **6 Walk-around**: an eye-level close-up of every part from <= 3 m, and each stage saved as its own version.
+`low` keeps these as simple boxes or leaves them out. The factory writes the level and its budget into the builder
+prompt and gates with the level's limits (`artifact_gate.py --detail-level high` by hand).
 
 ## Done when
 All 6 stages exist, `mesh_check.py` passes, QA images saved, HANDOFF has its 5 fields, and `artifact_gate.py` exits 0.
