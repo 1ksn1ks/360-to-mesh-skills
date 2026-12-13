@@ -26,9 +26,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-import facade_grid  # noqa: E402
 import visual_judge  # noqa: E402
 import vlm_slot  # noqa: E402
+
+
+def _grid():
+    """facade_grid needs numpy. Import it on first use so factory_runner (stdlib only) can load
+    judge_gpu without numpy when the judge card loop is off."""
+    import facade_grid
+    return facade_grid
 
 SYSTEM = ("You mark facade openings on ONE original photograph. You do not measure metres and you do not "
           "describe who built the building. Reply with JSON only.")
@@ -63,7 +69,7 @@ def parse_openings(text):
     for row in rows or []:
         if not isinstance(row, dict) or "box" not in row:
             continue
-        box = facade_grid._percent_box(row.get("box"))
+        box = _grid()._percent_box(row.get("box"))
         if box is None:
             continue
         try:
@@ -72,7 +78,7 @@ def parse_openings(text):
             conf = 0.5
         if conf < 0.25:
             continue
-        out.append({"type": facade_grid.normalise_type(row.get("type")), "box": [round(v, 2) for v in box],
+        out.append({"type": _grid().normalise_type(row.get("type")), "box": [round(v, 2) for v in box],
                     "confidence": round(max(0.0, min(1.0, conf)), 3)})
     return out
 
@@ -85,7 +91,7 @@ def frames_for_building(building_id, frames_path, photo_index_path=None):
     and the caller should treat that as one building (or accept that each pending building sees
     the same list). Returns [{name, file, key}] with key = the photo_index file name.
     """
-    frames = facade_grid.load_frames(frames_path)
+    frames = _grid().load_frames(frames_path)
     order = list(frames.values())
     index = {}
     if photo_index_path and Path(photo_index_path).is_file():
@@ -192,9 +198,9 @@ def finish_building(dets_path, index_path, frames_path, walls_path, force_grid=F
     Path(index_path).write_text(json.dumps(_index_doc(doc), indent=1) + "\n", encoding="utf-8")
     written = []
     if walls_path and Path(walls_path).exists() and frames_path and Path(frames_path).is_file():
-        openings, facade = facade_grid.build(facade_grid.detections_from_file(dets_path),
-                                             facade_grid.load_frames(frames_path), facade_grid.load_walls(walls_path))
-        written = facade_grid.write_pair(Path(dets_path).parent, openings, facade, force_grid)
+        openings, facade = _grid().build(_grid().detections_from_file(dets_path),
+                                             _grid().load_frames(frames_path), _grid().load_walls(walls_path))
+        written = _grid().write_pair(Path(dets_path).parent, openings, facade, force_grid)
     return written
 
 
