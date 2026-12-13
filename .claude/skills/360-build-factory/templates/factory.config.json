@@ -55,6 +55,19 @@
     "visual_judge_min_frames": 3,
     "visual_judge_seed": 0
   },
+  "_judge_gpu": "Same loaded vision model as the gate, a different prompt, only while the gate is not calling. Priority: (1) judge gate calls, (2) facade scout of the whole remaining queue in worker order, (3) photo-index tagging in that same order, (4) rolling re-audit of saved buildings, oldest .blend first. Lower tiers yield as soon as a judge call is waiting. enabled false = the card is used only by the gate. url empty = gate.visual_judge_url. Each tier can be turned off.",
+  "judge_gpu": {
+    "enabled": false,
+    "scout": true,
+    "photo_tag": true,
+    "reaudit": true,
+    "url": "",
+    "model": "",
+    "timeout": 120,
+    "slot_dir": "",
+    "frames_path": "raw/frames.json",
+    "photo_index_path": "raw/photo_index.json"
+  },
   "command": [
     "claude",
     "-p",
