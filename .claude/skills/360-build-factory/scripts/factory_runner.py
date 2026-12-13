@@ -96,6 +96,7 @@ HOST = socket.gethostname()
 HELD = {}                      # token -> Lease, released at exit / on a signal
 HELD_LOCK = threading.Lock()
 ACTIVE_PROCS = set()           # running agent processes, killed on a signal before the leases are released
+GPU_LOOP = None                 # judge-card work loop (scout / photo tag / reaudit); stopped with the workers
 
 
 def now_iso():
@@ -356,6 +357,8 @@ def stop_agents():
 
 def _on_signal(signum, frame):
     log(f"signal {signum}: stopping agents and releasing building claims")
+    if GPU_LOOP is not None:
+        GPU_LOOP.stop.set()
     stop_agents()
     release_all()
     os._exit(128 + int(signum))
@@ -430,6 +433,8 @@ def gate_cmd(cfg, rel_dir):
     flags = [f"--min-blends {cfg['min_blends']}", f"--min-qa {cfg['min_qa_images']}"]
     flags += [f'{flag} "{judge_opt(cfg, key)}"' for key, flag in JUDGE_FLAGS if judge_opt(cfg, key) not in (None, "")
               and (key == "visual_judge_url" or judge_opt(cfg, "visual_judge_url"))]
+    if cfg.get("_vlm_slot") and judge_opt(cfg, "visual_judge_url"):
+        flags.append(f'--vlm-slot-dir "{cfg["_vlm_slot"]}"')
     if g.get("strict"):
         flags.append("--strict")
     if g.get("min_dim"):
@@ -482,7 +487,7 @@ def with_visual_judge(check):
                 blender=g.get("blender") or os.environ.get("BLENDER"),
                 n=4 if n is None else int(n), min_frames=3 if minimum is None else int(minimum),
                 seed=visual_judge.DEFAULT_SEED if seed is None else int(seed),
-                collection=g.get("collection"), **sanity)
+                collection=g.get("collection"), slot_dir=cfg.get("_vlm_slot") or "", **sanity)
         return rep
     return run
 
@@ -538,6 +543,12 @@ def load_config(path):
         m["cwd_path"] = Path(m["cwd"]).expanduser() if m["cwd"] else root
         workers.append(m)
     cfg["_workers"] = workers
+    block = cfg.get("judge_gpu") or {}
+    gate_url = (cfg.get("gate") or {}).get("visual_judge_url") or cfg.get("visual_judge_url") or ""
+    if block.get("enabled") and (block.get("url") or gate_url):
+        cfg["_vlm_slot"] = block.get("slot_dir") or str(cfg["_logs"] / "vlm_slot")
+    else:
+        cfg["_vlm_slot"] = ""
     return cfg
 
 
@@ -621,54 +632,74 @@ class Queue:
                     break
             self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def claim(self, worker, cfg, qualities, skip, pass2, only=None, dry=False):
-        """(row, Lease) for the next building this worker may take, or (None, None). The lease is taken before the
-        row is marked RUNNING and released after the final status is written, so a RUNNING row without a live lease
-        was left by a crashed runner and is recovered here."""
-        wid = worker["id"]
-        with self._lock():
-            lines, rows = self._read()
-            cands = []
-            for r in rows:
-                st = r.get("status", "")
-                su = st.upper()
-                if r["id"] in skip or r["id"] in cfg["locked_ids"] or (only and r["id"] != only):
-                    continue
-                if r["photos_n"] <= 0 or su.startswith("SKIP"):
-                    continue
-                if pass2 and su.startswith("NEEDS_REVIEW") and "PASS2" in su:
-                    continue                                # already had its pass-2 attempt: a human looks next
-                if "quality" in r and r["quality"] not in qualities:
-                    continue
-                bdir = cfg["_wiki"] / r["id"].lower()
-                if claim_state(bdir)[1] == "live":
-                    continue                                # another worker / runner / machine has it
-                r["recovered"] = su.startswith(("RUNNING", "PASS2"))
-                if pass2:
-                    if not bdir.is_dir():
-                        continue
-                    gate = gate_check(cfg, bdir)
-                    if not gate["ok"]:
-                        r["gate_before"] = gate
-                        cands.append(r)
-                elif r["recovered"] or su.startswith("IN PROGRESS") or st.lower() == "todo":
-                    cands.append(r)
-            if not pass2:
-                cands.sort(key=lambda r: 0 if r["recovered"] or r.get("status", "").upper().startswith("IN PROGRESS") else 1)
-            if dry:
-                return (cands[0] if cands else None), None
-            for pick in cands:
-                lease = try_claim(cfg["_wiki"] / pick["id"].lower(), f"W{wid}", cfg["claim_ttl_sec"],
-                                  mode="pass2" if pass2 else "queue", building=pick["id"])
-                if lease is None:
-                    continue
-                if pick["recovered"]:
-                    log(f"[W{wid}] {pick['id']} was '{pick.get('status', '')}' with no live claim (crashed run) -> recovering")
-                tag = "PASS2" if pass2 else "RUNNING"
-                self._set_status(lines, pick, f"{tag} (W{wid} {datetime.datetime.now().strftime('%Y-%m-%dT%H:%M')})")
-                self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                return pick, lease
-            return None, None
+def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
+    """The rows claim() would consider, in the order it would try them.
+
+    Live leases are skipped. In normal mode, a recovered RUNNING row and an IN PROGRESS row come
+    before todo, and each of those groups keeps queue order. That is the order the judge-card
+    scout and photo tagger walk, so the building a worker will take next is prepared first.
+    A NEEDS_REVIEW reaudit row is a pass-2 candidate even when the mechanical gate currently passes,
+    so a walk-around miss can be resent.
+    """
+    cands = []
+    for r in rows:
+        st = r.get("status", "")
+        su = st.upper()
+        if r["id"] in skip or r["id"] in cfg["locked_ids"] or (only and r["id"] != only):
+            continue
+        if r["photos_n"] <= 0 or su.startswith("SKIP"):
+            continue
+        if pass2 and su.startswith("NEEDS_REVIEW") and "PASS2" in su:
+            continue
+        if qualities is not None and "quality" in r and r["quality"] not in qualities:
+            continue
+        bdir = cfg["_wiki"] / r["id"].lower()
+        if claim_state(bdir)[1] == "live":
+            continue
+        r["recovered"] = su.startswith(("RUNNING", "PASS2"))
+        if pass2:
+            if not bdir.is_dir():
+                continue
+            if su.startswith("NEEDS_REVIEW") and "REAUDIT" in su:
+                r["gate_before"] = {"ok": False, "missing": ["reaudit failed (see reaudit_queue.md)"]}
+                cands.append(r)
+                continue
+            gate = gate_check(cfg, bdir)
+            if not gate["ok"]:
+                r["gate_before"] = gate
+                cands.append(r)
+        elif r["recovered"] or su.startswith("IN PROGRESS") or st.lower() == "todo":
+            cands.append(r)
+    if not pass2:
+        cands.sort(key=lambda r: 0 if r["recovered"] or r.get("status", "").upper().startswith("IN PROGRESS") else 1)
+    return cands
+
+
+def _queue_claim(self, worker, cfg, qualities, skip, pass2, only=None, dry=False):
+    """(row, Lease) for the next building this worker may take, or (None, None). The lease is taken before the
+    row is marked RUNNING and released after the final status is written, so a RUNNING row without a live lease
+    was left by a crashed runner and is recovered here. The candidate order is order_candidates()."""
+    wid = worker["id"]
+    with self._lock():
+        lines, rows = self._read()
+        cands = order_candidates(rows, cfg, qualities, skip, pass2, only)
+        if dry:
+            return (cands[0] if cands else None), None
+        for pick in cands:
+            lease = try_claim(cfg["_wiki"] / pick["id"].lower(), f"W{wid}", cfg["claim_ttl_sec"],
+                              mode="pass2" if pass2 else "queue", building=pick["id"])
+            if lease is None:
+                continue
+            if pick["recovered"]:
+                log(f"[W{wid}] {pick['id']} was '{pick.get('status', '')}' with no live claim (crashed run) -> recovering")
+            tag = "PASS2" if pass2 else "RUNNING"
+            self._set_status(lines, pick, f"{tag} (W{wid} {datetime.datetime.now().strftime('%Y-%m-%dT%H:%M')})")
+            self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return pick, lease
+        return None, None
+
+
+Queue.claim = _queue_claim
 
 
 # ----------------------------------------------------------------------------- infra
@@ -911,11 +942,11 @@ ISOLATION (strict):
 STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py). Adapt them; never skip grid.py and never accept whole-scene wide shots instead of tight-framed sbs overlays.
 
 PIPELINE (hard thresholds):
-{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. Read coordinates from the grid; never eyeball.
+{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. If scripts/openings.json exists, place those openings (u, v = bottom-left corner in wall metres; one parts_lib function per "part") and do not measure them again. Otherwise read the grid; never eyeball.
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
    <= {detail_levels.max_tris(cfg)} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
-   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
+   Colours = median of whole-area averages over the 5 best-aligned close original photos (scripts/best_frames.json lists them when the factory has tagged the frames; pass it to sample_materials.py --frame-list). That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
    {detail_levels.prompt_block(cfg)}
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.{walk_extra}
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
@@ -1250,6 +1281,10 @@ def main(argv=None):
                                      "worker_id": w["id"], "building_id": "<ID>", "building_dir": "<DIR>", "scene_root": cfg["_root"]})
             print(f"  worker {w['id']}: {' '.join(ex)} | llm={w.get('llm_endpoint')} blender={w.get('blender_port')} gpu={w.get('render_gpu')} tmp={w['tmp']}")
         write_report(cfg, queue)
+        import judge_gpu
+        qset = {q.strip() for q in a.quality.split(",")} if a.quality else None
+        for line in judge_gpu.plan_lines(cfg, queue, qset, a.only):
+            print(line)
         print("dry-run OK; report written to", cfg["_report"])
         return 0
 
@@ -1267,6 +1302,9 @@ def main(argv=None):
             return 1
     write_report(cfg, queue)
     log(f"QA report: file://{cfg['_report']}")
+    import judge_gpu
+    global GPU_LOOP
+    GPU_LOOP = judge_gpu.start(cfg, queue, qualities, a.only, log)
     threads = []
     for w in workers:
         q = qualities or set(w["qualities"])
@@ -1277,6 +1315,8 @@ def main(argv=None):
     for t in threads:
         while t.is_alive():                                 # short joins keep Ctrl-C / SIGTERM responsive
             t.join(0.5)
+    if GPU_LOOP is not None:
+        GPU_LOOP.stop.set()
     write_report(cfg, queue)
     log(f"all workers finished; report: file://{cfg['_report']}")
     return 0

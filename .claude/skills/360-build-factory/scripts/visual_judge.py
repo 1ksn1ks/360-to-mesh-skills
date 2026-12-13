@@ -133,11 +133,46 @@ def image_data_url(path):
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
-def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True):
+def _content(data):
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError(f"no choices[0].message.content in the reply: {str(data)[:200]}")
+    if isinstance(content, list):                            # some servers return content parts
+        content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+    return content or ""
+
+
+def _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, priority, model, path):
+    """Same reply parsing as ask(), but the HTTP call holds the shared slot and yields to a judge."""
+    import vlm_slot
+    try:
+        raw = vlm_slot.post(slot_dir, priority, url, json.dumps(body).encode("utf-8"), headers, timeout)
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except vlm_slot.Preempted:
+        raise
+    except vlm_slot.HttpStatus as exc:
+        if _retry_seed and seed is not None and exc.code in (400, 422) and b"seed" in exc.body.lower():
+            body = dict(body)
+            body.pop("seed", None)
+            return _ask_slotted(url, body, headers, timeout, None, False, slot_dir, priority, model, path)
+        raise RuntimeError(f"HTTP {exc.code} from the judge: {exc.body[:200].decode('utf-8', errors='replace')}")
+    except vlm_slot.Gone as exc:
+        raise Unreachable(str(exc))
+    except TimeoutError:
+        raise RuntimeError(f"no answer within {timeout} s")
+    except ValueError as exc:
+        raise RuntimeError(f"judge reply is not JSON ({exc})")
+    return _content(data)
+
+
+def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir="", priority=0):
     """one sheet -> the model's reply text. Raises Unreachable (no server) or RuntimeError (bad answer).
 
     temperature is 0. `seed` is the OpenAI Chat Completions seed (also accepted by vLLM); a 400/422 that
     mentions the field is retried once without it, so an endpoint that has no seed still answers.
+    slot_dir / priority only schedule the request against other users of the same endpoint (0 = the gate).
+    With no slot_dir the HTTP call is unchanged.
     """
     body = {"model": model, "temperature": 0, "max_tokens": 600,
             "messages": [{"role": "system", "content": SYSTEM},
@@ -148,7 +183,9 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True):
     headers = {"Content-Type": "application/json"}
     key = os.environ.get("VISUAL_JUDGE_API_KEY")
     if key:
-        headers["Authorization"] = f"Bearer {key}"
+        headers["Authorization"] = "Bearer " + key
+    if slot_dir:
+        return _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, priority, model, path)
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -168,13 +205,45 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True):
         raise Unreachable(str(exc))
     except ValueError as exc:
         raise RuntimeError(f"judge reply is not JSON ({exc})")
+    return _content(data)
+
+
+def complete(url, model, path, system, prompt, timeout, slot_dir="", priority=1, max_tokens=800, seed=DEFAULT_SEED):
+    """One original image, a different prompt, the same endpoint and the same slot. Used by the scout,
+    the photo tagger and the walk-around re-audit. The gate's ask() does not call this."""
+    body = {"model": model, "temperature": 0, "max_tokens": max_tokens,
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": [{"type": "text", "text": prompt},
+                                                      {"type": "image_url", "image_url": {"url": image_data_url(path)}}]}]}
+    if seed is not None:
+        body["seed"] = seed
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get("VISUAL_JUDGE_API_KEY")
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    if slot_dir:
+        return _ask_slotted(url, body, headers, timeout, seed, True, slot_dir, priority, model, path)
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
     try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        raise RuntimeError(f"no choices[0].message.content in the reply: {str(data)[:200]}")
-    if isinstance(content, list):                            # some servers return content parts
-        content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
-    return content or ""
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read()
+        if seed is not None and exc.code in (400, 422) and b"seed" in detail.lower():
+            return complete(url, model, path, system, prompt, timeout, slot_dir="", priority=priority,
+                            max_tokens=max_tokens, seed=None)
+        raise RuntimeError(f"HTTP {exc.code} from the judge: {detail[:200].decode('utf-8', errors='replace')}")
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (socket.timeout, TimeoutError)):
+            raise RuntimeError(f"no answer within {timeout} s")
+        raise Unreachable(str(exc.reason))
+    except (socket.timeout, TimeoutError):
+        raise RuntimeError(f"no answer within {timeout} s")
+    except (ConnectionError, OSError) as exc:
+        raise Unreachable(str(exc))
+    except ValueError as exc:
+        raise RuntimeError(f"judge reply is not JSON ({exc})")
+    return _content(data)
 
 
 def parse_reply(text):
@@ -238,7 +307,7 @@ def _finish(res, max_fail_ratio, model):
 
 
 def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120,
-                 seed=DEFAULT_SEED, min_frames=3, log=None):
+                 seed=DEFAULT_SEED, min_frames=3, log=None, slot_dir="", priority=0):
     """Judge gate-owned sheets only. `sheets` is judge_evidence.build_evidence()["sheets"].
 
     A sheet that fails the sanity check counts as FAIL and is not sent. qa/ is not read.
@@ -259,7 +328,8 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
                 log(f"  judge {rel}: FAIL {why}")
             continue
         try:
-            ok, why = frame_verdict(parse_reply(ask(url, model, sheet["path"], timeout, seed)))
+            ok, why = frame_verdict(parse_reply(ask(url, model, sheet["path"], timeout, seed,
+                                                          slot_dir=slot_dir, priority=priority)))
         except Unreachable as exc:
             res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
             res["total"] = len(sheets)
@@ -277,7 +347,8 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
 
 
 def judge_building(bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120, log=None,
-                   blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None, **sanity):
+                   blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None,
+                   slot_dir="", priority=0, **sanity):
     """Build gate-owned sheets, then judge them. qa/sbs_* is not the judged set."""
     import judge_evidence
     ev = judge_evidence.build_evidence(bdir, n=n, min_frames=min_frames, blender=blender,
@@ -287,17 +358,21 @@ def judge_building(bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
                "fails": 0, "total": 0, "ratio": 1.0, "error": ev["error"], "ok": False,
                "summary": f"visual judge: {ev['error']}", "evidence": ev.get("manifest")}
         return res
-    res = judge_sheets(url, ev["sheets"], model, max_fail_ratio, timeout, seed, min_frames, log)
+    res = judge_sheets(url, ev["sheets"], model, max_fail_ratio, timeout, seed, min_frames, log,
+                       slot_dir=slot_dir, priority=priority)
     res["evidence"] = ev.get("manifest")
     return res
 
 
 def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120,
-                    blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None, **sanity):
+                    blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None,
+                    slot_dir="", priority=0, **sanity):
     """run the judge and fold it into an artifact_gate report (in place): a FAIL adds one 'missing' line with every
-    failing frame's reason; failing frames below the ratio become a warning."""
+    failing frame's reason; failing frames below the ratio become a warning.
+    slot_dir puts the request on the shared endpoint queue at `priority` (0 = ahead of scout / photo / reaudit)."""
     res = judge_building(bdir, url, model, max_fail_ratio, timeout, blender=blender, n=n,
-                         min_frames=min_frames, seed=seed, collection=collection, **sanity)
+                         min_frames=min_frames, seed=seed, collection=collection,
+                         slot_dir=slot_dir, priority=priority, **sanity)
     rep["visual_judge"] = res
     if res.get("evidence"):
         rep["judge_evidence"] = res["evidence"]

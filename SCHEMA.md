@@ -76,6 +76,20 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 | `visual_judge_seed` | `0` | sent with temperature 0; a server that rejects `seed` is retried once without it |
 | `max_attempts` | `3` | build + repair attempts per building (top-level config, not under `gate`). The same part + SAW twice in a row stops earlier. Both stops are `needs-human` |
 
+The same endpoint can stay busy between gate calls. Top-level `"judge_gpu"` (off unless `"enabled": true`):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | run the judge-card loop (scout, photo tag, re-audit) while the factory runs |
+| `scout` / `photo_tag` / `reaudit` | `true` | turn one tier off without stopping the others |
+| `url` | `""` | vision endpoint; empty uses `gate.visual_judge_url` |
+| `model` / `timeout` | gate's model / `120` | sent with the scout, photo and re-audit prompts |
+| `slot_dir` | `factory_logs/vlm_slot` | cross-process queue; the gate is priority 0 |
+| `frames_path` | `raw/frames.json` | original cameras and frames (read only) |
+| `photo_index_path` | `raw/photo_index.json` | read only, to know which original frame shows which building |
+
+Scout and photo-tag walk the queue in the order workers claim buildings (nearest next first). Re-audit walks saved buildings oldest `.blend` first. Derived files go under `wiki/<id>/` (`opening_dets.json`, `opening_index.json`, `openings.json`, `facade.json`, `photo_index.json`, `best_frames.json`). `raw/` is not modified. Re-audit failures are `wiki/reaudit_queue.md` and a `NEEDS_REVIEW reaudit` cell.
+
 The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
 
 The runner passes the judge fields to the worker's `artifact_gate.py` command and to its own post-worker gate check.
