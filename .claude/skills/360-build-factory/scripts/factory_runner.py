@@ -359,6 +359,21 @@ def stop_agents():
             pass
 
 
+def install_stop_signals(handler):
+    """Stop on SIGINT and SIGTERM only. SIGHUP is ignored.
+
+    nohup sets SIGHUP to ignore, then Python installs whatever this function registers and
+    that replaces the ignore. Treating SIGHUP as a stop made `nohup ... &` die with exit 129
+    when the terminal closed. A detached run is stopped with SIGTERM (or Ctrl-C in the foreground).
+    """
+    signal.signal(signal.SIGINT, handler)
+    signal.signal(signal.SIGTERM, handler)
+    if hasattr(signal, "SIGBREAK"):                     # Windows console close
+        signal.signal(signal.SIGBREAK, handler)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+
+
 def _on_signal(signum, frame):
     log(f"signal {signum}: stopping agents and releasing building claims")
     if GPU_LOOP is not None:
@@ -1305,9 +1320,7 @@ def main(argv=None):
         print("dry-run OK; report written to", cfg["_report"])
         return 0
 
-    for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None), getattr(signal, "SIGBREAK", None)):
-        if sig is not None:
-            signal.signal(sig, _on_signal)
+    install_stop_signals(_on_signal)
     qualities = {q.strip() for q in a.quality.split(",")} if a.quality else None
     for w in workers:
         if w.get("llm_endpoint") and not a.no_health_check:

@@ -43,7 +43,21 @@ The same loaded model (no second model, no extra VRAM) also feeds the factory wh
 | 2 | photo | [photo_tag.py](scripts/photo_tag.py) writes `wiki/<id>/photo_index.json` and `scripts/best_frames.json` (top 5 per part for the later median colour). An outline model is measured with `photo_index.py`; otherwise the same vision model tags parts | the same worker order, and only after scout has nothing left |
 | 3 | reaudit | [reaudit.py](scripts/reaudit.py) re-judges saved buildings with the gate's own numbers. It re-renders `gate_judge/` when Blender is available, and renders a 24-view walk-around (exterior: one view every 15°; interior: the 24 room looks) into `factory_logs/reaudit/<id>/`, not into `qa/` | oldest `.blend` first, then whichever was audited longest ago |
 
-A failure is listed in `wiki/reaudit_queue.md` and the cell becomes `NEEDS_REVIEW reaudit`, which `--pass2` will resend. `raw/` is never written. Agents place openings from `openings.json` (one `parts_lib` function per type) and do not measure them again.
+A visual failure is listed in `wiki/reaudit_queue.md` and the cell becomes `NEEDS_REVIEW reaudit`, which `--pass2` will resend. A building with no outline-fit metrics is a `SKIP` in that file, logged once, and not retried in the same run (it is not sent back to the workers). The same rule applies to scout and photo-tag: a missing frames file or a pose-less index is logged once with the paths that were tried, then skipped. An unreachable endpoint is the retryable case. `raw/` is never written. Agents place openings from `openings.json` (one `parts_lib` function per type) and do not measure them again.
+
+Frames are resolved from `judge_gpu.frames_path` if that file exists, then `raw/frames.json`, `frames.json`, `raw/reconstruction/transforms.json`, then `wiki/<id>/frames.json` and `wiki/<id>/scripts/**/frames.json`. The loop logs how many eligible buildings, frames and poses it found. A live claim is not touched, and that is logged too.
+
+## Detached launch
+The runner stops on SIGINT and SIGTERM and **ignores SIGHUP**. A plain `nohup ... &` used to die with exit 129 when the terminal closed, because the process installed its own SIGHUP handler and undid `nohup`. Close the terminal only after the process is in its own session:
+
+```bash
+mkdir -p factory_logs
+setsid nohup python3 .claude/skills/360-build-factory/scripts/factory_runner.py \
+  --config factory.config.json > factory_logs/runner.log 2>&1 < /dev/null &
+disown
+```
+
+`tmux new -d -s factory -- python3 .claude/skills/360-build-factory/scripts/factory_runner.py --config factory.config.json` also works. So does `systemd-run --user --scope --unit=mesh-factory python3 ... --config factory.config.json`. Stop a detached run with `kill <pid>` (SIGTERM), not by closing the tab.
 
 The grid step follows Müller, Zeng, Wonka and Van Gool, *Image-based Procedural Modeling of Facades* (ACM TOG 2007) for the row/column regularity, and Xia et al., *Enriching LoD2 Building Models with Façade Openings Using Oblique Imagery* (ISPRS Annals X-4/W6-2025) for projecting boxes through the known cameras onto the wall. Neither paper's code is copied: the first has no reusable implementation here, and [YitongXia/LOD3-Model](https://github.com/YitongXia/LOD3-Model) publishes no licence. [eesd-epfl/LOD3_buildings](https://github.com/eesd-epfl/LOD3_buildings) is GPL-3.0 and is not used. The ray is the inverse of `frame.py`. The lattice (Korah and Rasmussen 2008, as surveyed in Musialski et al., Nottingham eprints 34763) is a median row and column, not an MCMC search.
 
