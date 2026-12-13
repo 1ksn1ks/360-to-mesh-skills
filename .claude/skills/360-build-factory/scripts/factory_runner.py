@@ -7,7 +7,8 @@ a few local GPUs, or a swarm of isolated workers. Python 3.8+, stdlib only.
 
 What it does
   1. Reads the queue (wiki/index.md), skips rows with 0 photos, locked ids and SKIP rows.
-  2. Each worker claims one building at a time (thread + cross-process file lock), marks it RUNNING.
+  2. Each worker claims one building at a time: an atomic lease file <building>/.claim.json (O_CREAT|O_EXCL,
+     Windows + POSIX, with heartbeat, stale-lease recovery and release on exit/crash) plus the queue lock; marks it RUNNING.
   3. Copies the Step-0 starter toolkit into <building>/scripts/ref/.
   4. Runs your agent command with a self-contained prompt (strict isolation: own BL_PORT, TEMP, TMPDIR).
   5. Runs artifact_gate.py; if anything is missing runs ONE targeted auto-repair round, then re-checks.
@@ -17,8 +18,12 @@ What it does
 Usage
   factory_runner.py --config factory.config.json [--quality sharp,soft] [--timeout 5400]
                     [--max-per-worker N] [--pass2] [--only ID] [--workers N] [--dry-run] [--no-health-check]
+  factory_runner.py --claim-status DIR                       exit 0 = free, 3 = live claim (prints it)
+  factory_runner.py --claim DIR --owner NAME [--ttl SEC]     manual lease for an agent outside the runner (renew = repeat)
+  factory_runner.py --release DIR --owner NAME
 """
 import argparse
+import atexit
 import datetime
 import html
 import json
@@ -32,13 +37,14 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
 
 try:
-    import fcntl  # POSIX only; falls back to the in-process lock elsewhere
+    import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
 except ImportError:  # pragma: no cover
     fcntl = None
 
@@ -60,6 +66,288 @@ def log(msg):
     print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+# ----------------------------------------------------------------------------- building leases
+# One building = one lease file <building>/.claim.json, created with O_CREAT|O_EXCL: the OS lets exactly one process
+# create it (Windows, Linux, macOS; also SMB and NFSv3+ shares, but NOT sync folders like Dropbox/OneDrive - use git
+# branch claims there, see references/execution-modes.md). Fields: building, worker, pid, host, started_at,
+# heartbeat_at, ttl_sec, mode, agent_pid, token. A lease is LIVE when
+#   same host:  the agent process is alive, or the runner pid is alive with a heartbeat younger than ttl_sec;
+#   other host: the heartbeat is younger than ttl_sec (keep the machines' clocks in sync).
+# Anything else is STALE and the next claimer removes it - under a short O_EXCL mutex (.claim.json.lock) and only if
+# the token is still the one judged stale, so two recoverers can never delete each other's fresh lease.
+CLAIM_FILE = ".claim.json"
+HOST = socket.gethostname()
+HELD = {}                      # token -> Lease, released at exit / on a signal
+HELD_LOCK = threading.Lock()
+ACTIVE_PROCS = set()           # running agent processes, killed on a signal before the leases are released
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_ts(s):
+    try:
+        return datetime.datetime.fromisoformat(str(s)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def pid_alive(pid):
+    """True if a process with this pid exists on this machine (Windows: OpenProcess; POSIX: kill 0)."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5             # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+        k32.CloseHandle(ctypes.c_void_p(h))
+        return bool(ok) and code.value == 259               # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _retry(fn, *args):
+    """Windows refuses to replace/delete a file another process has open for a moment: retry briefly."""
+    for i in range(100):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if i == 99:
+                raise
+            time.sleep(0.02)
+
+
+def _read_json(path):
+    """(dict or None, exists). None + exists = empty or half-written file."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+    except FileNotFoundError:
+        return None, False
+    except OSError:                                         # being replaced right now (Windows)
+        return None, True
+    try:
+        d = json.loads(raw)
+        return (d if isinstance(d, dict) else None), True
+    except ValueError:
+        return None, True
+
+
+def _age(path):
+    try:
+        return time.time() - os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+class ExclLock:
+    """Cross-process mutex from an O_CREAT|O_EXCL lock file (works where fcntl does not, e.g. Windows).
+    A lock left by a crashed holder is broken when its pid is dead (same host) or it is older than stale_sec."""
+
+    def __init__(self, path, timeout=60.0, stale_sec=120.0):
+        self.path, self.timeout, self.stale_sec = str(path), timeout, stale_sec
+
+    def __enter__(self):
+        t0 = time.time()
+        while True:
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                if self._stale():
+                    try:
+                        _retry(os.remove, self.path)
+                    except FileNotFoundError:
+                        pass
+                    continue
+                if time.time() - t0 > self.timeout:
+                    raise TimeoutError(f"lock {self.path} held for more than {self.timeout:.0f} s")
+                time.sleep(0.01 + 0.04 * (uuid.uuid4().int % 100) / 100)
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({"pid": os.getpid(), "host": HOST, "at": now_iso()}, fh)
+            return self
+
+    def _stale(self):
+        d, exists = _read_json(self.path)
+        if not exists:
+            return False
+        age = _age(self.path)
+        if d is None:
+            return age > 10
+        if d.get("host") == HOST and not pid_alive(d.get("pid")):
+            return True
+        return age > self.stale_sec
+
+    def __exit__(self, *exc):
+        try:
+            _retry(os.remove, self.path)
+        except FileNotFoundError:
+            pass
+
+
+def claim_live(info, now=None):
+    now = time.time() if now is None else now
+    beat = parse_ts(info.get("heartbeat_at") or info.get("started_at"))
+    try:
+        ttl = float(info.get("ttl_sec") or 0)
+    except (TypeError, ValueError):
+        ttl = 0.0
+    fresh = beat is not None and now - beat <= ttl
+    if info.get("host") == HOST:
+        if pid_alive(info.get("agent_pid")):                # an agent still works there, even if its runner died
+            return True
+        if info.get("pid") is None:                         # manual claim (--claim): heartbeat / ttl only
+            return fresh
+        return pid_alive(info.get("pid")) and fresh
+    return fresh
+
+
+def claim_state(bdir):
+    """(info or None, 'free' | 'live' | 'stale') for a building folder."""
+    path = Path(bdir) / CLAIM_FILE
+    info, exists = _read_json(path)
+    if not exists:
+        return None, "free"
+    if info is None:                                        # created a moment ago and not written yet, or garbage
+        return None, ("stale" if _age(path) > 30 else "live")
+    return info, ("live" if claim_live(info) else "stale")
+
+
+class Lease:
+    def __init__(self, path, info, heartbeat=True):
+        self.path, self.info, self.token = Path(path), dict(info), info["token"]
+        self.lost = False
+        self._stop = threading.Event()
+        with HELD_LOCK:
+            HELD[self.token] = self
+        if heartbeat:
+            every = max(1.0, min(60.0, float(info["ttl_sec"]) / 3.0))
+            threading.Thread(target=self._beat, args=(every,), daemon=True).start()
+
+    def _mutex(self):
+        return ExclLock(str(self.path) + ".lock", timeout=30, stale_sec=60)
+
+    def update(self, **fields):
+        """Rewrite the lease atomically (temp file + os.replace) if it is still ours; False = lost."""
+        with self._mutex():
+            cur, _ = _read_json(self.path)
+            if not cur or cur.get("token") != self.token:
+                self.lost = True
+                return False
+            self.info.update(fields)
+            tmp = self.path.with_name(f".claim.{self.token}.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.info, fh, indent=1)
+            _retry(os.replace, tmp, self.path)
+            return True
+
+    def _beat(self, every):
+        while not self._stop.wait(every):
+            try:
+                ok = self.update(heartbeat_at=now_iso())
+            except Exception as exc:                        # a missed beat is not fatal; ttl_sec covers a few
+                log(f"heartbeat on {self.path} failed: {exc}")
+                continue
+            if not ok:
+                log(f"WARNING: lease {self.path} was taken over (heartbeat stalled past ttl?)")
+                return
+
+    def release(self):
+        self._stop.set()
+        with HELD_LOCK:
+            HELD.pop(self.token, None)
+        try:
+            with self._mutex():
+                cur, _ = _read_json(self.path)
+                if cur and cur.get("token") == self.token:
+                    _retry(os.remove, self.path)
+        except FileNotFoundError:
+            pass
+
+
+def try_claim(bdir, worker, ttl_sec, mode="queue", building=None, pid="self", heartbeat=True):
+    """Atomically take the lease on a building folder. Returns a Lease, or None if someone else holds it."""
+    bdir = Path(bdir)
+    bdir.mkdir(parents=True, exist_ok=True)
+    path = bdir / CLAIM_FILE
+    for _ in range(3):
+        info = {"building": building or bdir.name, "worker": str(worker), "pid": os.getpid() if pid == "self" else pid,
+                "host": HOST, "started_at": now_iso(), "heartbeat_at": now_iso(), "ttl_sec": int(ttl_sec),
+                "mode": mode, "agent_pid": None, "token": uuid.uuid4().hex}
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            old, state = claim_state(bdir)
+            if state != "stale":
+                return None
+            with ExclLock(str(path) + ".lock", timeout=30, stale_sec=60):
+                cur, st2 = claim_state(bdir)
+                if st2 == "stale" and (cur or {}).get("token") == (old or {}).get("token"):
+                    try:
+                        _retry(os.remove, path)
+                    except FileNotFoundError:
+                        pass
+                    who = f"{old.get('worker')}@{old.get('host')} pid {old.get('pid')}" if old else "unreadable"
+                    log(f"recovered stale claim on {bdir.name} ({who})")
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(info, fh, indent=1)
+            fh.flush()
+            os.fsync(fh.fileno())
+        return Lease(path, info, heartbeat=heartbeat)
+    return None
+
+
+def release_all():
+    with HELD_LOCK:
+        leases = list(HELD.values())
+    for lease in leases:
+        try:
+            lease.release()
+        except Exception:
+            pass
+
+
+def stop_agents():
+    for p in list(ACTIVE_PROCS):
+        try:
+            if os.name == "nt":
+                p.kill()
+            else:
+                os.killpg(p.pid, signal.SIGTERM)
+        except Exception:
+            pass
+
+
+def _on_signal(signum, frame):
+    log(f"signal {signum}: stopping agents and releasing building claims")
+    stop_agents()
+    release_all()
+    os._exit(128 + int(signum))
+
+
+atexit.register(release_all)
+
+
 # ----------------------------------------------------------------------------- config
 DEFAULTS = {
     "scene_root": ".", "wiki_dir": "wiki", "queue_path": "wiki/index.md", "report_path": "qa_report.html",
@@ -68,6 +356,7 @@ DEFAULTS = {
     "min_blends": 3, "min_qa_images": 12, "command": [], "prompt_via_stdin": False,
     "llm_health_path": "/health", "blender_command": [], "workers": [],
     "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
+    "claim_ttl_sec": 900,   # a lease whose heartbeat is older than this is stale (heartbeat every min(60, ttl/3) s)
 }
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection")
 
@@ -207,17 +496,27 @@ class Queue:
         class _L:
             def __enter__(self_inner):
                 THREAD_LOCK.acquire()
-                self_inner.fh = None
-                if fcntl is not None:
-                    self_inner.fh = open(str(q.path) + ".lock", "w")
-                    fcntl.flock(self_inner.fh, fcntl.LOCK_EX)
+                self_inner.fh = self_inner.xl = None
+                try:
+                    if fcntl is not None:
+                        self_inner.fh = open(str(q.path) + ".lock", "w")
+                        fcntl.flock(self_inner.fh, fcntl.LOCK_EX)
+                    else:                                   # Windows: atomic lock file instead of flock
+                        self_inner.xl = ExclLock(str(q.path) + ".xlock", timeout=900, stale_sec=900).__enter__()
+                except BaseException:
+                    THREAD_LOCK.release()
+                    raise
                 return self_inner
 
             def __exit__(self_inner, *exc):
-                if self_inner.fh is not None:
-                    fcntl.flock(self_inner.fh, fcntl.LOCK_UN)
-                    self_inner.fh.close()
-                THREAD_LOCK.release()
+                try:
+                    if self_inner.fh is not None:
+                        fcntl.flock(self_inner.fh, fcntl.LOCK_UN)
+                        self_inner.fh.close()
+                    if self_inner.xl is not None:
+                        self_inner.xl.__exit__()
+                finally:
+                    THREAD_LOCK.release()
 
         return _L()
 
@@ -236,6 +535,9 @@ class Queue:
             self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def claim(self, worker, cfg, qualities, skip, pass2, only=None, dry=False):
+        """(row, Lease) for the next building this worker may take, or (None, None). The lease is taken before the
+        row is marked RUNNING and released after the final status is written, so a RUNNING row without a live lease
+        was left by a crashed runner and is recovered here."""
         wid = worker["id"]
         with self._lock():
             lines, rows = self._read()
@@ -245,30 +547,41 @@ class Queue:
                 su = st.upper()
                 if r["id"] in skip or r["id"] in cfg["locked_ids"] or (only and r["id"] != only):
                     continue
-                if r["photos_n"] <= 0 or su.startswith(("SKIP", "RUNNING", "PASS2")):
+                if r["photos_n"] <= 0 or su.startswith("SKIP"):
                     continue
+                if pass2 and su.startswith("NEEDS_REVIEW") and "PASS2" in su:
+                    continue                                # already had its pass-2 attempt: a human looks next
                 if "quality" in r and r["quality"] not in qualities:
                     continue
+                bdir = cfg["_wiki"] / r["id"].lower()
+                if claim_state(bdir)[1] == "live":
+                    continue                                # another worker / runner / machine has it
+                r["recovered"] = su.startswith(("RUNNING", "PASS2"))
                 if pass2:
-                    bdir = cfg["_wiki"] / r["id"].lower()
                     if not bdir.is_dir():
                         continue
                     gate = gate_check(cfg, bdir)
                     if not gate["ok"]:
                         r["gate_before"] = gate
                         cands.append(r)
-                elif su.startswith("IN PROGRESS") or st.lower() == "todo":
+                elif r["recovered"] or su.startswith("IN PROGRESS") or st.lower() == "todo":
                     cands.append(r)
             if not pass2:
-                cands.sort(key=lambda r: 0 if r.get("status", "").upper().startswith("IN PROGRESS") else 1)
-            if not cands:
-                return None
-            pick = cands[0]
-            if not dry:
+                cands.sort(key=lambda r: 0 if r["recovered"] or r.get("status", "").upper().startswith("IN PROGRESS") else 1)
+            if dry:
+                return (cands[0] if cands else None), None
+            for pick in cands:
+                lease = try_claim(cfg["_wiki"] / pick["id"].lower(), f"W{wid}", cfg["claim_ttl_sec"],
+                                  mode="pass2" if pass2 else "queue", building=pick["id"])
+                if lease is None:
+                    continue
+                if pick["recovered"]:
+                    log(f"[W{wid}] {pick['id']} was '{pick.get('status', '')}' with no live claim (crashed run) -> recovering")
                 tag = "PASS2" if pass2 else "RUNNING"
                 self._set_status(lines, pick, f"{tag} (W{wid} {datetime.datetime.now().strftime('%Y-%m-%dT%H:%M')})")
                 self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return pick
+                return pick, lease
+            return None, None
 
 
 # ----------------------------------------------------------------------------- infra
@@ -354,7 +667,7 @@ def scaffold_toolkit(cfg, bid):
     return copied
 
 
-def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row):
+def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row, lease=None):
     bid = row["id"]
     bdir = cfg["_wiki"] / bid.lower()
     worker["tmp"].mkdir(parents=True, exist_ok=True)
@@ -375,6 +688,9 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row):
             proc = subprocess.Popen(cmd, cwd=str(worker["cwd_path"]), env=worker_env(worker),
                                     stdin=subprocess.PIPE if cfg["prompt_via_stdin"] else subprocess.DEVNULL,
                                     stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+            ACTIVE_PROCS.add(proc)
+            if lease is not None:
+                lease.update(agent_pid=proc.pid)
             try:
                 proc.communicate(prompt.encode("utf-8") if cfg["prompt_via_stdin"] else None, timeout=timeout_sec)
                 return proc.returncode, False
@@ -388,6 +704,10 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row):
                 except Exception:
                     pass
                 return -1, True
+            finally:
+                ACTIVE_PROCS.discard(proc)
+                if lease is not None and not lease.lost:
+                    lease.update(agent_pid=None)
     except Exception as exc:  # command not found, etc.
         with open(log_file, "a", encoding="utf-8") as lf:
             lf.write(f"\n[FACTORY EXCEPTION] {exc}\n")
@@ -399,7 +719,8 @@ def build_prompt(cfg, worker, row, pass2):
     bid, low = row["id"], row["id"].lower()
     wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
     bl = worker.get("blender_port")
-    iso = [f"- Work only inside {wiki}/{low}/ (scripts/, qa/, HANDOFF.md). Never edit another building's folder or the queue file."]
+    iso = [f"- Work only inside {wiki}/{low}/ (scripts/, qa/, HANDOFF.md). Never edit another building's folder or the queue file.",
+           f"- {wiki}/{low}/{CLAIM_FILE} is this worker's lease on the building: never edit or delete it. Never touch a building folder that holds a live {CLAIM_FILE} of someone else."]
     if bl:
         iso.append(f"- Blender bridge: BL_PORT={bl}. Always pass BL_PORT={bl} TEMP={worker['tmp']} TMPDIR={worker['tmp']} to anything that talks to Blender. Never use another Blender port.")
     else:
@@ -545,54 +866,66 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
     wid, done_n, skip = worker["id"], 0, set()
     worker["tmp"].mkdir(parents=True, exist_ok=True)
     while max_n <= 0 or done_n < max_n:
-        row = queue.claim(worker, cfg, qualities, skip, pass2, only)
+        row, lease = queue.claim(worker, cfg, qualities, skip, pass2, only)
         if not row:
             log(f"[W{wid}] no more matching buildings; exiting")
             return
         bid = row["id"]
         skip.add(bid)
-        copied = scaffold_toolkit(cfg, bid)
-        (cfg["_wiki"] / bid.lower() / "qa").mkdir(parents=True, exist_ok=True)
-        tag = "P2" if pass2 else "P1"
-        cfg["_logs"].mkdir(parents=True, exist_ok=True)
-        lf = cfg["_logs"] / f"W{wid}_{tag}_{bid}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-        log(f"[W{wid}] starting {tag} {bid} (toolkit copied: {copied or 'none'}) -> {lf.name}")
-        with STATE_LOCK:
-            RECORDS[bid] = {"id": bid, "name": row.get("name", ""), "worker": wid, "state": "RUNNING", "minutes": None,
-                            "mode": "pass2" if pass2 else "queue", "log_rel": os.path.relpath(lf, cfg["_root"])}
-        write_report(cfg, queue)
-        if worker.get("blender_port") and not port_open(worker["blender_port"]):
-            ensure_blender(cfg, worker)
-        t0 = time.time()
-        rc, timed_out = run_agent(cfg, worker, build_prompt(cfg, worker, row, pass2), lf, timeout_sec, False, row)
-        gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
-        if not timed_out and not gate["ok"]:
-            log(f"[W{wid}] {bid} missed the gate ({len(gate['missing'])} items) -> 1 auto-repair round")
-            with STATE_LOCK:
-                RECORDS[bid]["state"] = "REPAIRING"
-            write_report(cfg, queue)
-            rc2, to2 = run_agent(cfg, worker, build_repair_prompt(cfg, worker, row, gate["missing"]), lf,
-                                 min(cfg["repair_timeout_sec"], timeout_sec), True, row)
-            timed_out = timed_out or to2
-            gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
-        mins = (time.time() - t0) / 60.0
-        if gate["ok"] and not timed_out:
-            state, status = "DONE", f"DONE gated (W{wid}, {mins:.0f}m)"
-        elif timed_out:
-            state, status = "TIMEOUT", f"NEEDS_REVIEW timeout (W{wid}, {mins:.0f}m)"
-        else:
-            state, status = f"PARTIAL ({len(gate['missing'])} missing)", f"NEEDS_REVIEW gate-miss={len(gate['missing'])} (W{wid}, {mins:.0f}m)"
-        queue.set_status(bid, status)
-        with STATE_LOCK:
-            RECORDS[bid].update(state=state, minutes=mins)
-        write_report(cfg, queue)
-        log(f"[W{wid}] finished {bid} -> {state} in {mins:.1f} min (blends={gate['checks']['blends']}, qa={gate['checks']['qa_images']})")
+        try:
+            build_one(cfg, queue, worker, row, lease, timeout_sec, pass2)
+        finally:
+            lease.release()
         done_n += 1
+
+
+def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
+    wid, bid = worker["id"], row["id"]
+    copied = scaffold_toolkit(cfg, bid)
+    (cfg["_wiki"] / bid.lower() / "qa").mkdir(parents=True, exist_ok=True)
+    tag = "P2" if pass2 else "P1"
+    cfg["_logs"].mkdir(parents=True, exist_ok=True)
+    lf = cfg["_logs"] / f"W{wid}_{tag}_{bid}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    log(f"[W{wid}] starting {tag} {bid} (toolkit copied: {copied or 'none'}) -> {lf.name}")
+    with STATE_LOCK:
+        RECORDS[bid] = {"id": bid, "name": row.get("name", ""), "worker": wid, "state": "RUNNING", "minutes": None,
+                        "mode": "pass2" if pass2 else "queue", "log_rel": os.path.relpath(lf, cfg["_root"])}
+    write_report(cfg, queue)
+    if worker.get("blender_port") and not port_open(worker["blender_port"]):
+        ensure_blender(cfg, worker)
+    t0 = time.time()
+    rc, timed_out = run_agent(cfg, worker, build_prompt(cfg, worker, row, pass2), lf, timeout_sec, False, row, lease)
+    gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
+    if not timed_out and not gate["ok"]:
+        log(f"[W{wid}] {bid} missed the gate ({len(gate['missing'])} items) -> 1 auto-repair round")
+        with STATE_LOCK:
+            RECORDS[bid]["state"] = "REPAIRING"
+        write_report(cfg, queue)
+        rc2, to2 = run_agent(cfg, worker, build_repair_prompt(cfg, worker, row, gate["missing"]), lf,
+                             min(cfg["repair_timeout_sec"], timeout_sec), True, row, lease)
+        timed_out = timed_out or to2
+        gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
+    mins = (time.time() - t0) / 60.0
+    p2 = "pass2 " if pass2 else ""
+    if gate["ok"] and not timed_out:
+        state, status = "DONE", f"DONE gated {p2}(W{wid}, {mins:.0f}m)"
+    elif timed_out:
+        state, status = "TIMEOUT", f"NEEDS_REVIEW {p2}timeout (W{wid}, {mins:.0f}m)"
+    else:
+        state, status = f"PARTIAL ({len(gate['missing'])} missing)", f"NEEDS_REVIEW {p2}gate-miss={len(gate['missing'])} (W{wid}, {mins:.0f}m)"
+    if lease.lost:
+        log(f"[W{wid}] WARNING: lost the lease on {bid} during the run; leaving its queue row to the new holder")
+    else:
+        queue.set_status(bid, status)
+    with STATE_LOCK:
+        RECORDS[bid].update(state=state, minutes=mins)
+    write_report(cfg, queue)
+    log(f"[W{wid}] finished {bid} -> {state} in {mins:.1f} min (blends={gate['checks']['blends']}, qa={gate['checks']['qa_images']})")
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Universal 360-to-mesh queue runner (any agent CLI, any hardware).")
-    ap.add_argument("--config", required=True, help="path to factory.config.json")
+    ap.add_argument("--config", help="path to factory.config.json")
     ap.add_argument("--quality", help="comma-separated qualities to process (overrides config)")
     ap.add_argument("--timeout", type=int, help="seconds per building (overrides config)")
     ap.add_argument("--max-per-worker", type=int, default=0, help="stop a worker after N buildings (0 = unlimited)")
@@ -601,7 +934,16 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")
     ap.add_argument("--no-health-check", action="store_true", help="skip LLM endpoint health checks")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and write the report; run nothing")
+    ap.add_argument("--claim-status", metavar="DIR", help="show the lease on a building folder; exit 0 free/stale, 3 live")
+    ap.add_argument("--claim", metavar="DIR", help="take (or renew) a manual lease on a building folder for --owner")
+    ap.add_argument("--release", metavar="DIR", help="release the manual lease of --owner on a building folder")
+    ap.add_argument("--owner", help="who holds a manual lease (agent / session name)")
+    ap.add_argument("--ttl", type=int, default=4 * 3600, help="manual lease lifetime in seconds; renew by claiming again")
     a = ap.parse_args(argv)
+    if a.claim_status or a.claim or a.release:
+        return manual_claim(a)
+    if not a.config:
+        ap.error("--config is required")
 
     cfg = load_config(a.config)
     queue = Queue(cfg["_queue"])
@@ -630,8 +972,11 @@ def main(argv=None):
                 why = "0 photos -> skipped"
             elif su.startswith("SKIP"):
                 why = "SKIP row"
+            elif claim_state(cfg["_wiki"] / r["id"].lower())[1] == "live":
+                info = claim_state(cfg["_wiki"] / r["id"].lower())[0] or {}
+                why = f"claimed by {info.get('worker')}@{info.get('host')} pid {info.get('pid')}"
             elif su.startswith(("RUNNING", "PASS2")):
-                why = "already running"
+                why = "RUNNING with no live claim -> would be recovered"
             elif su.startswith("DONE"):
                 why = "done"
             print(f"  {r['id']:<8} photos={r['photos_n']:<4} status={r.get('status', ''):<24} {'-> ' + why if why else '-> eligible'}")
@@ -644,6 +989,9 @@ def main(argv=None):
         print("dry-run OK; report written to", cfg["_report"])
         return 0
 
+    for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None), getattr(signal, "SIGBREAK", None)):
+        if sig is not None:
+            signal.signal(sig, _on_signal)
     qualities = {q.strip() for q in a.quality.split(",")} if a.quality else None
     for w in workers:
         if w.get("llm_endpoint") and not a.no_health_check:
@@ -663,9 +1011,48 @@ def main(argv=None):
         threads.append(t)
         time.sleep(1)
     for t in threads:
-        t.join()
+        while t.is_alive():                                 # short joins keep Ctrl-C / SIGTERM responsive
+            t.join(0.5)
     write_report(cfg, queue)
     log(f"all workers finished; report: file://{cfg['_report']}")
+    return 0
+
+
+def manual_claim(a):
+    """--claim-status / --claim / --release: the lease protocol for agents that do not run under the factory."""
+    bdir = Path(a.claim_status or a.claim or a.release)
+    info, state = claim_state(bdir)
+    if a.claim_status:
+        print(json.dumps({"dir": str(bdir), "state": state, "claim": info}, indent=1))
+        return 3 if state == "live" else 0
+    if not a.owner:
+        print("error: --owner is required", file=sys.stderr)
+        return 2
+    mine = state == "live" and info is not None and info.get("worker") == a.owner and info.get("pid") is None
+    if a.release:
+        if state != "live":
+            return 0
+        if not mine:
+            print(f"error: {bdir} is claimed by {info and info.get('worker')}, not {a.owner}", file=sys.stderr)
+            return 3
+        Lease(bdir / CLAIM_FILE, info, heartbeat=False).release()
+        print(f"released {bdir}")
+        return 0
+    if mine:                                                # renew
+        lease = Lease(bdir / CLAIM_FILE, info, heartbeat=False)
+        ok = lease.update(heartbeat_at=now_iso(), ttl_sec=int(a.ttl))
+        with HELD_LOCK:
+            HELD.pop(lease.token, None)                     # keep it after this process exits
+        print(f"renewed {bdir} for {a.owner}" if ok else f"lost {bdir}")
+        return 0 if ok else 3
+    lease = try_claim(bdir, a.owner, a.ttl, mode="manual", pid=None, heartbeat=False)
+    if lease is None:
+        info, _ = claim_state(bdir)
+        print(f"error: {bdir} is claimed by {info and info.get('worker')}@{info and info.get('host')}", file=sys.stderr)
+        return 3
+    with HELD_LOCK:
+        HELD.pop(lease.token, None)                         # a manual lease outlives this process
+    print(f"claimed {bdir} for {a.owner} (ttl {a.ttl} s; claim again to renew, --release when done)")
     return 0
 
 

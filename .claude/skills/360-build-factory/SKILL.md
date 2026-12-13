@@ -34,10 +34,19 @@ If a worker exits with anything missing, the runner starts **one** targeted repa
 1. Copy [templates/factory.config.json](templates/factory.config.json) next to the scene; edit workers. Placeholders in `command`: `{prompt}` `{prompt_file}` `{building_id}` `{building_dir}` `{scene_root}` `{worker_id}` `{llm_endpoint}` `{llm_base_url}` `{model}` `{blender_port}` `{skills_dir}`. `blender_command` starts the shipped Blender bridge on a worker's port when nothing listens there (see `360-staged-modelling/references/blender-bridge.md`).
 2. Dry run (no agent, no health check): `python3 scripts/factory_runner.py --config factory.config.json --dry-run` — shows which rows are eligible and why others are skipped, writes `qa_report.html`.
 3. Real run: `python3 scripts/factory_runner.py --config factory.config.json` (add `--quality sharp,soft`, `--only b05`, `--workers 1` as needed). Open `qa_report.html` (auto-refreshes every 60 s).
-4. **Pass 2**: `--pass2` revisits already-started buildings that fail the gate (never new ones, never `locked_ids`) and asks the agent to upgrade them with the grid, tight sbs, critic, real openings and measured materials.
+4. **Pass 2**: `--pass2` revisits already-started buildings that fail the gate (never new ones, never `locked_ids`) and asks the agent to upgrade them with the grid, tight sbs, critic, real openings and measured materials. Each building gets one pass-2 attempt: a row that ends `NEEDS_REVIEW pass2 ...` is left for a human (reset the row to retry).
+
+## Building leases (swarm-safe)
+**Never touch a building folder that holds a live `.claim.json`.** It is the lease of whoever is working there.
+- The runner takes `<building>/.claim.json` with an atomic `O_CREAT|O_EXCL` create before marking a row RUNNING, and removes it after the final status is written. Only one process can create the file, on Windows and Linux alike, so two workers, runners or machines that share the folder can never get the same building, in normal or `--pass2` mode.
+- Fields: `building, worker, pid, host, started_at, heartbeat_at, ttl_sec, mode, agent_pid, token`. The runner refreshes `heartbeat_at` every `min(60, ttl/3)` s (`claim_ttl_sec`, default 900).
+- **Live** = on the same host the agent process is alive, or the runner pid is alive with a fresh heartbeat; on another host, the heartbeat is younger than `ttl_sec`. Anything else is **stale**: the next claimer removes it (under a short `.claim.json.lock` mutex, and only if it is still the same lease) and takes the building over. A RUNNING row with no live lease was left by a crashed run and is recovered the same way.
+- Released on normal exit, on exceptions, and on SIGINT/SIGTERM/SIGHUP (the runner stops its agents first). A `kill -9` or a power cut leaves the lease behind until it goes stale.
+- Agents outside the runner use the same protocol: `factory_runner.py --claim-status wiki/b05` (exit 3 = live; don't touch), `--claim wiki/b05 --owner NAME [--ttl 14400]` (repeat to renew), `--release wiki/b05 --owner NAME`.
+- `.claim.json` only works on a folder all workers really share (local disk, SMB, NFS). Sync folders (Dropbox, OneDrive, Google Drive) are not atomic: use git branch claims there (see [execution-modes.md](references/execution-modes.md#3-parallel-agent-swarm)).
 
 ## Rules the runner enforces
-- Skips rows with **0 photos**, `SKIP` rows, `locked_ids` and rows already RUNNING.
+- Skips rows with **0 photos**, `SKIP` rows, `locked_ids` and buildings with a live `.claim.json`.
 - 1 building per worker at a time; **own folder, temp dir (`TEMP`/`TMPDIR`), Blender port (`BL_PORT`)** per worker; paths always passed as arguments.
 - Copies the Step-0 toolkit (`frame/grid/sbs/views/pick_sides`) into `<building>/scripts/ref/`. `toolkit_dir` empty = the toolkit shipped with the runner; a path that can't be found (or a missing file) stops the run, also in `--dry-run`.
 - Per-building timeout (default 90 min) kills the whole process group.

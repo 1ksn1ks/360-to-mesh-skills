@@ -21,7 +21,7 @@ jobs:
       - name: Install requirements + ruff
         run: python -m pip install -r requirements.txt ruff
       - name: Compile every script
-        run: python -m compileall -q .claude examples
+        run: python -m compileall -q .claude examples tests
       - name: Lint (pyflakes + syntax)
         run: ruff check --select F,E9 --target-version py38 .
       - name: Plugin manifests are valid JSON
@@ -35,11 +35,24 @@ jobs:
         run: python examples/synthetic_scene/run_example.py
       - name: Gate must FAIL on broken copies
         run: python examples/synthetic_scene/run_example.py --negative
+      - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
+        run: python tests/test_claims.py
       - name: Factory dry-run on the example
         run: |
           cp -r examples/synthetic_scene/scene "$RUNNER_TEMP/scene"
           cp .claude/skills/360-build-factory/templates/factory.config.json "$RUNNER_TEMP/scene/"
           python .claude/skills/360-build-factory/scripts/factory_runner.py --config "$RUNNER_TEMP/scene/factory.config.json" --dry-run
+
+  claims-windows:
+    name: swarm safety on Windows (leases, races, two runners, crash recovery)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Swarm safety
+        run: python tests/test_claims.py
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)

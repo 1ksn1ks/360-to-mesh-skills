@@ -52,12 +52,25 @@ Smoke-test each endpoint with a one-word prompt before the long run.
 
 ## 3. Parallel agent swarm
 Rules that prevent corruption:
-1. **One building per worker**, never two workers on one folder.
+1. **One building per worker**, never two workers on one folder. **Never touch a building folder that holds a live `.claim.json`**: that is another worker's lease (see the SKILL, "Building leases"). The runner takes and releases leases itself; an agent working outside the runner checks with `factory_runner.py --claim-status <dir>` and claims with `--claim <dir> --owner NAME`.
 2. **Own temp dir, Blender port and (optionally) git worktree** per worker: set `tmp_dir`, `blender_port`, and `cwd` (e.g. a `git worktree add` path) per worker.
 3. Workers never edit the queue (only the runner does, under a file lock), `tools/` or other buildings' folders.
 4. Commit only files belonging to your own task; merge worktrees back building by building.
-5. Several runner processes (even on several machines sharing a folder) are safe on POSIX because the queue is protected by a file lock (`<queue>.lock`); on network filesystems without flock support run a single runner.
+5. Several runner processes on one machine, or on several machines that share the scene folder (SMB/NFS), are safe: each building is taken with an atomic `O_CREAT|O_EXCL` lease (`<building>/.claim.json`), and the queue file is rewritten under a lock (`flock` on POSIX, an `O_EXCL` lock file on Windows). Keep the machines' clocks in sync (NTP): leases from another host expire by heartbeat age.
 6. Prefer extra workers with **different** buildings over several agents "reviewing" one building (no multi-bot review swarms).
+
+### Multi-machine swarms without a shared folder: git branch claims
+When each machine has its own clone (or the folder is synced by Dropbox/OneDrive/Google Drive, which are not atomic), claim a building by **creating a branch `bld/<id>` on the shared remote**. Creating a branch that already exists fails without `--force`, so the remote decides who wins:
+```bash
+git fetch origin
+git push origin HEAD:refs/heads/bld/b05     # rejected ("already exists") = someone else has b05 -> pick another
+git switch -c bld/b05 origin/bld/b05        # work on the branch; push it at least every hour (the heartbeat)
+# done: open a PR / merge bld/b05 into main, then release the claim
+git push origin --delete bld/b05
+```
+- Never `push --force` to a `bld/*` branch you did not create, and never work on a building whose `bld/<id>` exists on the remote.
+- Stale claim: the branch's last commit is older than the TTL you agreed (for example 4 h). Only then may another machine delete it (`git push origin --delete bld/b05`, and merge or archive its commits first) and claim it again.
+- Inside one machine, the runner's `.claim.json` leases still apply; the branch claim is the cross-machine layer.
 
 Hidden objects do **not** stay hidden when `.blend` files are merged — cutters/helpers need `hide_render = True` so the merge step can filter them.
 
