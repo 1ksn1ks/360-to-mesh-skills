@@ -128,7 +128,8 @@ def look_c2w(loc, target):
     return M
 
 
-def sample_points(objs, n, rng):
+def sample_points(objs, n, rng, up_only=False):
+    """area-weighted surface samples; up_only keeps upward faces (the visible top of the ground slab)."""
     tris = []
     dg = bpy.context.evaluated_depsgraph_get()
     for o in objs:
@@ -136,7 +137,10 @@ def sample_points(objs, n, rng):
         mw = o.matrix_world
         V = np.array([tuple(mw @ v.co) for v in me.vertices])
         for t in me.loop_triangles:
-            tris.append(V[list(t.vertices)])
+            T3 = V[list(t.vertices)]
+            if up_only and np.cross(T3[1] - T3[0], T3[2] - T3[0])[2] <= 1e-9:
+                continue
+            tris.append(T3)
         ev.to_mesh_clear()
     tris = np.array(tris)
     area = 0.5 * np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
@@ -193,7 +197,7 @@ def main():
         json.dump({"frames": frames, "note": "synthetic: camera->world, OpenCV (x right, y down, z forward), metres"}, fh, indent=1)
     rng = np.random.default_rng(7)
     bobjs = [o for o in b01.objects if o.type == "MESH"]
-    P = np.vstack([sample_points(bobjs, 12000, rng), sample_points([ground], 4000, rng)]).astype(np.float32)
+    P = np.vstack([sample_points(bobjs, 12000, rng), sample_points([ground], 4000, rng, up_only=True)]).astype(np.float32)
     np.savez_compressed(os.path.join(raw, "reconstruction", "points.npz"), xyz=P)
     dg = bpy.context.evaluated_depsgraph_get(); verts = []
     for o in bobjs:

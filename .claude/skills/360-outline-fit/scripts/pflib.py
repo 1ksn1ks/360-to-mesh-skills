@@ -1,0 +1,183 @@
+"""pflib.py - shared helpers for the outline-fit scripts (ground.py, bld_sections.py, pf_fit.py, pf_critic.py,
+photo_index.py). Library only. numpy (+ the starter toolkit's frame.py for cameras).
+
+Conventions (same as the toolkit): world = Z up, metres; frames.json c2w = camera->world, OpenCV (x right, y down,
+z forward); nerfstudio transforms.json is converted by frame.py.
+"""
+import importlib.util
+import json
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLKIT = os.path.normpath(os.path.join(HERE, "..", "..", "360-metric-grid", "scripts"))
+if TOOLKIT not in sys.path:
+    sys.path.insert(0, TOOLKIT)
+from frame import load_frames as _load_frames  # noqa: E402
+
+
+# ----------------------------------------------------------------------------- cameras
+def load_frames(path):
+    """{name: frame} with w2c and the image size/intrinsics as plain floats."""
+    out = _load_frames(path)
+    for f in out.values():
+        f["w2c"] = np.linalg.inv(f["c2w"])
+        f["W"], f["H"] = int(f["width"]), int(f["height"])
+    return out
+
+
+def proj(f, X):
+    """World points (..., 3) -> pixels (..., 2) and depth (...). Pinhole, OpenCV, no distortion."""
+    X = np.asarray(X, float)
+    pc = X @ f["w2c"][:3, :3].T + f["w2c"][:3, 3]
+    z = pc[..., 2]
+    zs = np.maximum(z, 1e-6)
+    return np.stack([f["fx"] * pc[..., 0] / zs + f["cx"], f["fy"] * pc[..., 1] / zs + f["cy"]], -1), z
+
+
+# ----------------------------------------------------------------------------- point clouds
+def read_ply(path):
+    """x, y, z of a PLY point cloud (ascii or binary, any extra vertex properties)."""
+    types = {"char": "i1", "uchar": "u1", "int8": "i1", "uint8": "u1", "short": "i2", "ushort": "u2", "int16": "i2",
+             "uint16": "u2", "int": "i4", "uint": "u4", "int32": "i4", "uint32": "u4", "float": "f4", "float32": "f4",
+             "double": "f8", "float64": "f8"}
+    with open(path, "rb") as fh:
+        if fh.readline().strip() != b"ply":
+            raise ValueError(f"{path}: not a PLY file")
+        fmt, n, props, in_vertex = None, 0, [], False
+        while True:
+            ln = fh.readline().decode("ascii", "replace").strip()
+            if ln.startswith("format"):
+                fmt = ln.split()[1]
+            elif ln.startswith("element"):
+                _, name, cnt = ln.split()
+                in_vertex = name == "vertex"
+                if in_vertex:
+                    n = int(cnt)
+            elif ln.startswith("property") and in_vertex:
+                t = ln.split()
+                if t[1] == "list":
+                    raise ValueError(f"{path}: list properties in the vertex element are not supported")
+                props.append((t[2], types[t[1]]))
+            elif ln == "end_header":
+                break
+        if fmt == "ascii":
+            a = np.loadtxt(fh, max_rows=n, ndmin=2)
+            idx = [p[0] for p in props]
+            return np.stack([a[:, idx.index(k)] for k in "xyz"], 1).astype(float)
+        end = "<" if fmt == "binary_little_endian" else ">"
+        dt = np.dtype([(nm, end + t) for nm, t in props])
+        a = np.frombuffer(fh.read(dt.itemsize * n), dtype=dt, count=n)
+        return np.stack([a["x"], a["y"], a["z"]], 1).astype(float)
+
+
+def load_points(path):
+    """N x 3 world points from .npz (xyz / points / first array), .npy (N x >=3), .ply, or .xyz/.txt/.csv."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".npz":
+        d = np.load(path)
+        key = next((k for k in ("xyz", "points", "pts") if k in d.files), d.files[0])
+        a = d[key]
+    elif ext == ".npy":
+        a = np.load(path, mmap_mode="r")
+    elif ext == ".ply":
+        a = read_ply(path)
+    else:
+        a = np.loadtxt(path, delimiter="," if ext == ".csv" else None, usecols=(0, 1, 2), ndmin=2)
+    a = np.asarray(a[:, :3], dtype=float)
+    return a[np.isfinite(a).all(1)]
+
+
+# ----------------------------------------------------------------------------- ground
+def load_ground(path):
+    if not path:
+        return None
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def ground_z(G, x, y):
+    """Local ground plane from ground.json (ground.py): z = a + bx (x - cx) + by (y - cy). G None -> 0."""
+    if G is None:
+        return np.zeros(np.broadcast(np.asarray(x), np.asarray(y)).shape) if np.ndim(x) else 0.0
+    cx, cy = G["center"]
+    return G["a"] + G["bx"] * (np.asarray(x) - cx) + G["by"] * (np.asarray(y) - cy)
+
+
+# ----------------------------------------------------------------------------- parametric models
+def load_model(path):
+    """Import a parametric outline model (see 360-outline-fit/references/model-format.md) and fill optional defaults."""
+    spec = importlib.util.spec_from_file_location("pf_model", os.path.abspath(path))
+    M = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(M)
+    if hasattr(M, "PARAMS") and not hasattr(M, "NAMES"):
+        M.NAMES = [p[0] for p in M.PARAMS]
+        M.X0 = np.array([p[1] for p in M.PARAMS], float)
+        M.LO = np.array([p[2] for p in M.PARAMS], float)
+        M.HI = np.array([p[3] for p in M.PARAMS], float)
+    for k in ("NAMES", "X0", "LO", "HI", "build", "pose"):
+        if not hasattr(M, k):
+            raise SystemExit(f"{path}: the model must define {k} (or PARAMS = [(name, init, lo, hi), ...])")
+    if not hasattr(M, "todict"):
+        M.todict = lambda x: dict(zip(M.NAMES, x))
+    if not hasattr(M, "part_of"):
+        M.part_of = lambda name: name.split("_")[0]
+    defaults = {"GROUP_W": {}, "NO_SCORE_GROUPS": {"ground"}, "EVIDENCE_ONLY": (), "PRIORS": [], "VIEW_PREFIXES": (),
+                "OCCLUDERS": []}
+    for k, v in defaults.items():
+        if not hasattr(M, k):
+            setattr(M, k, v)
+    M.EVIDENCE_ONLY = tuple(M.EVIDENCE_ONLY)
+    return M
+
+
+def model_world(M, P):
+    """faces [(name, Nx3 world)], edges {name: (group, A world, B world)}, R, T."""
+    F, E = M.build(P)
+    R, T = M.pose(P)
+    Fw = [(nm, np.asarray(v, float) @ R.T + T) for nm, v in F]
+    Ew = {nm: (g, np.asarray(A, float) @ R.T + T, np.asarray(B, float) @ R.T + T) for nm, g, A, B in E}
+    return Fw, Ew, R, T
+
+
+def load_params(M, path):
+    """params.json written by pf_fit.py -> full parameter dict (model defaults for missing names)."""
+    P = M.todict(M.X0)
+    if path:
+        with open(path, "r", encoding="utf-8") as fh:
+            P.update(json.load(fh)["P"])
+    return P
+
+
+def convex_hull_2d(pts):
+    """Counter-clockwise convex hull (monotone chain) of N x 2 points."""
+    p = sorted(set(map(tuple, np.round(np.asarray(pts, float), 6))))
+    if len(p) < 3:
+        return np.array(p)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for q in p:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], q) <= 0:
+            lo.pop()
+        lo.append(q)
+    for q in reversed(p):
+        while len(hi) >= 2 and cross(hi[-2], hi[-1], q) <= 0:
+            hi.pop()
+        hi.append(q)
+    return np.array(lo[:-1] + hi[:-1])
+
+
+def in_convex(hull, xy, grow=0.0):
+    """points xy (N x 2) inside the CCW convex polygon hull, grown outward by `grow` metres."""
+    xy = np.asarray(xy, float)
+    ok = np.ones(len(xy), bool)
+    for i in range(len(hull)):
+        a, b = hull[i], hull[(i + 1) % len(hull)]
+        e = b - a
+        n = np.array([e[1], -e[0]]) / (np.linalg.norm(e) + 1e-12)          # outward normal of a CCW polygon
+        ok &= (xy - a) @ n <= grow
+    return ok

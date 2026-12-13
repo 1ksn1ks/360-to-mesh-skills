@@ -76,7 +76,7 @@ cp $S/360-build-factory/templates/factory.config.json my_scene/factory.config.js
 python3 $S/360-build-factory/scripts/factory_runner.py --config my_scene/factory.config.json --dry-run
 ```
 
-The optional starter toolkit in `360-metric-grid/scripts/` needs `numpy` and `Pillow`.
+The optional starter toolkit in `360-metric-grid/scripts/` needs `numpy` and `Pillow`; the outline-fit scripts also need `scipy` and `opencv-python-headless` (`pip install -r requirements.txt`).
 
 ## Try it on the example scene
 

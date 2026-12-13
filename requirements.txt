@@ -1,0 +1,6 @@
+# Python helpers of the skills (the agents and Blender bring their own runtimes).
+# wiki_lint.py, artifact_gate.py, factory_runner.py: stdlib only (Pillow makes the gate's image check stricter).
+numpy>=1.21
+Pillow>=9.0                    # metric-grid toolkit, contact sheets, gate image decode, sections
+scipy>=1.8                     # outline fit (least squares, distance transforms)
+opencv-python-headless>=4.6    # outline fit (gradients, Canny), critic sheets

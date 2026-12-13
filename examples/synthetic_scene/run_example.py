@@ -11,14 +11,15 @@ Options: --scene DIR (default: scene/ next to this file), --keep (do not regener
 --tol PX (render accuracy tolerance, default 1.5).
 Steps (each prints one line; any failure exits 1):
   1  [Blender] make_scene.py: 3 staged .blend versions, 3 photos, frames.json, point cloud, truth.json
-  2  section_plan / section_cross from the point cloud; local ground = densest z bin around the building
+  2  ground.py (densest height per cell -> local ground plane) + bld_sections.py (top / across / along sections)
   3  pick_sides.py ranks cameras per wall; grid.py draws the numbered 1 m grid on the best photo of each wall
-  4  fit_* overlays: the reference outline projected with frame.py (a real scene uses the outline-fit tools here)
+  4  pf_fit.py from a deliberately wrong start (must reach the truth, every frame edge <= 4 px and IoU >= 0.9),
+     pf_critic.py sheet of the worst + a random frame, photo_index.py -> raw/photo_index.json
   5  [Blender] render_cams.py from the EXACT photo cameras (B01 only, transparent) -> sbs.py photo|model|blend
   6  [Blender] render accuracy: alpha box of each render vs frame.py projection of the true vertices (<= --tol px)
   7  [Blender] views.py walk + closeup rigs -> render_cams.py -> contact_sheet.py / close-up JPGs
   8  wiki pages (index, log, materials, neighbors, HANDOFF), wiki_lint.py, artifact_gate.py [--mesh-check]
-Needs numpy + Pillow. Paths are arguments; nothing outside --scene is written.
+Needs numpy, Pillow, scipy, opencv-python-headless. Paths are arguments; nothing outside --scene is written.
 """
 import argparse
 import json
@@ -30,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -39,6 +40,7 @@ TK = S / "360-metric-grid" / "scripts"
 QA_TOOLS = S / "360-visual-qa" / "scripts"
 GATE = S / "360-build-factory" / "scripts" / "artifact_gate.py"
 LINT = S / "360-scene-wiki" / "scripts" / "wiki_lint.py"
+OF = S / "360-outline-fit" / "scripts"
 sys.path.insert(0, str(TK))
 from frame import load_frames, project  # noqa: E402
 
@@ -69,69 +71,53 @@ def blender_run(a, blend, script, args, step):
     return run(cmd, step)
 
 
-# ----------------------------------------------------------------------------- 2 sections + ground
-def sections(scene, qa, truth):
-    P = np.load(scene / "raw" / "reconstruction" / "points.npz")["xyz"].astype(float)
+# ----------------------------------------------------------------------------- 2 + 4 outline-fit tools
+TRUTH_P = {"yaw": 0.0, "ox": 10.0, "oy": 5.0, "hu": 4.0, "hv": 2.5, "ze": 3.0, "zr": 4.6, "ov": 0.3, "og": 0.3}
+TOL_P = {"yaw": 0.3, "ox": 0.05, "oy": 0.05, "hu": 0.05, "hv": 0.05, "ze": 0.05, "zr": 0.05, "ov": 0.08, "og": 0.08}
+
+
+def ground_and_sections(scene, b, qa, truth):
+    pts, pf = scene / "raw" / "reconstruction" / "points.npz", b / "scripts" / "planefit"
     ox, oy = truth["origin"]
-    near = P[(np.abs(P[:, 0] - ox) < 9) & (np.abs(P[:, 1] - oy) < 7)]
-    hist, edges = np.histogram(near[:, 2], bins=np.arange(-1.0, 6.0, 0.05))
-    z0 = edges[hist.argmax()] + 0.025                         # densest z bin = the local ground ...
-    ground = round(float(np.median(near[np.abs(near[:, 2] - z0) < 0.05, 2])), 3) + 0.0   # ... refined by the median
-    bld = near[near[:, 2] > ground + 0.3]
-
-    def canvas(xr, yr, px):
-        w, h = int((xr[1] - xr[0]) * px) + 120, int((yr[1] - yr[0]) * px) + 100
-        im = Image.new("RGB", (w, h), (24, 24, 28)); d = ImageDraw.Draw(im)
-        to = lambda x, y: (60 + (x - xr[0]) * px, h - 50 - (y - yr[0]) * px)
-        for gx in np.arange(np.ceil(xr[0]), xr[1] + 1e-6, 1.0):
-            d.line([to(gx, yr[0]), to(gx, yr[1])], fill=(50, 50, 58)); d.text(to(gx, yr[0]), f"{gx:.0f}", fill=(150, 150, 150))
-        for gy in np.arange(np.ceil(yr[0]), yr[1] + 1e-6, 1.0):
-            d.line([to(xr[0], gy), to(xr[1], gy)], fill=(50, 50, 58)); d.text((8, to(xr[0], gy)[1] - 6), f"{gy:.0f}", fill=(150, 150, 150))
-        return im, d, to
-
-    im, d, to = canvas((ox - 6, ox + 6), (oy - 4.5, oy + 4.5), 60)
-    for x, y in bld[:, :2]:
-        d.point(to(x, y), fill=(240, 200, 90))
-    d.text((60, 10), f"section_plan: points above ground+0.3 m (ground z = {ground:+.2f} m, densest bin); 1 m grid, world x/y",
-           fill=(230, 230, 230))
-    im.save(qa / "section_plan.jpg", quality=90)
-    sl = near[np.abs(near[:, 0] - ox) < 0.25]
-    im, d, to = canvas((oy - 4.5, oy + 4.5), (ground - 0.5, ground + 5.5), 70)
-    for y, z in sl[:, 1:]:
-        d.point(to(y, z), fill=(120, 200, 250))
-    d.line([to(oy - 4.5, ground), to(oy + 4.5, ground)], fill=(90, 220, 120), width=2)
-    d.text((60, 10), f"section_cross x={ox:.1f}+-0.25 m: y (horizontal) vs z; green = local ground {ground:+.2f} m",
-           fill=(230, 230, 230))
-    im.save(qa / "section_cross_x.jpg", quality=90)
-    zmax = float(np.percentile(bld[:, 2], 99.5))
-    return ground, zmax
+    out = run([sys.executable, OF / "ground.py", "--points", pts, "--center", f"{ox},{oy}", "--radius", "14",
+               "--exclude", f"{ox - 5},{oy - 3.5},{ox + 5},{oy + 3.5}", "--out", pf / "ground.json"], "2")
+    G = json.loads((pf / "ground.json").read_text(encoding="utf-8"))
+    run([sys.executable, OF / "bld_sections.py", "--points", pts, "--center", f"{ox},{oy}", "--yaw", "0", "--half-u", "6",
+         "--half-v", "4.5", "--ground", pf / "ground.json", "--scale", "2", "--out", qa / "section_b01.jpg"], "2")
+    return G, out.strip()
 
 
-# ----------------------------------------------------------------------------- 4 reference outline overlays
-def outline_edges(truth):
-    ox, oy = truth["origin"]; x0, x1, y0, y1 = truth["footprint_local"]
-    e, r = truth["eave_z"], truth["ridge_z"]; yc = (y0 + y1) / 2
-    P = lambda x, y, z: (ox + x, oy + y, z)
-    segs = []
-    for z in (0.0, e):
-        c = [P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z)]
-        segs += [(c[i], c[(i + 1) % 4]) for i in range(4)]
-    for x in (x0, x1):
-        segs += [(P(x, y0, 0), P(x, y0, e)), (P(x, y1, 0), P(x, y1, e)), (P(x, y0, e), P(x, yc, r)), (P(x, y1, e), P(x, yc, r))]
-    segs.append((P(x0, yc, r), P(x1, yc, r)))
-    return segs
-
-
-def fit_overlays(scene, qa, frames, truth):
-    for name, f in frames.items():
-        im = Image.open(f["file"]).convert("RGB"); d = ImageDraw.Draw(im)
-        for a, b in outline_edges(truth):
-            uv, z = project(f, np.array([a, b]))
-            if (z > 0).all():
-                d.line([tuple(uv[0]), tuple(uv[1])], fill=(255, 220, 0), width=2)
-        d.text((10, 10), f"fit_{name}: reference outline projected with frame.py (edge/IoU check: outline-fit skill)",
-               fill=(255, 255, 255))
-        im.save(qa / f"fit_{name}.jpg", quality=90)
+def outline_fit(scene, b, qa, work):
+    pf, wd = b / "scripts" / "planefit", work / "planefit" / "b01"
+    shutil.rmtree(wd, ignore_errors=True)
+    common = ["--model", pf / "model.py", "--frames", scene / "raw" / "frames.json",
+              "--points", scene / "raw" / "reconstruction" / "points.npz", "--ground", pf / "ground.json",
+              "--out-dir", wd, "--min-sharp", "0"]
+    r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--overlay-dir", str(qa)],
+                       capture_output=True, text=True)
+    log = (r.stdout + r.stderr).strip().splitlines()
+    for ln in log:
+        if ln.startswith(("[fit]", "   f0", "   BOUND", "it ")):
+            say(4, ln.strip())
+    if r.returncode not in (0, 1) or not (wd / "params.json").exists():
+        print("\n".join(log[-30:]))
+        raise SystemExit(f"[4] FAILED: pf_fit exit {r.returncode}")
+    P = json.loads((wd / "params.json").read_text(encoding="utf-8"))["P"]
+    off = {k: abs(P[k] - v) for k, v in TRUTH_P.items()}
+    bad = {k: round(d, 3) for k, d in off.items() if d > TOL_P[k]}
+    if r.returncode != 0 or bad:
+        raise SystemExit(f"[4] FAILED: frames failing (exit {r.returncode}) or params off truth {bad}")
+    say(4, "pf_fit converged to the truth: " + ", ".join(f"{k} {P[k]:.3f}" for k in TRUTH_P))
+    run([sys.executable, OF / "pf_critic.py", "--model", pf / "model.py", "--params", wd / "params.json",
+         "--frames", scene / "raw" / "frames.json", "--worst", wd / "metrics.json", "--n-worst", "2", "--n-random", "1",
+         "--out", qa / "fit_critic_1.jpg"], "4")
+    out = run([sys.executable, OF / "photo_index.py", "--frames", scene / "raw" / "frames.json", "--model", pf / "model.py",
+               "--params", wd / "params.json", "--points", scene / "raw" / "reconstruction" / "points.npz",
+               "--prefix", "b01/", "--out", scene / "raw" / "photo_index.json"], "4")
+    photos = int(out.split("photos=")[1].split()[0])
+    say(4, f"pf_critic sheet + photo_index.json written (b01 photos = {photos})")
+    metrics = json.loads((wd / "metrics.json").read_text(encoding="utf-8"))
+    return P, metrics, photos
 
 
 # ----------------------------------------------------------------------------- 6 render accuracy
@@ -149,11 +135,11 @@ def render_accuracy(frames, truth, renders, tol):
 
 
 # ----------------------------------------------------------------------------- 8 wiki pages
-def write_wiki(scene, ground, zmax, worst, blender_used):
+def write_wiki(scene, G, P, metrics, photos, worst):
     wiki = scene / "wiki"; b = wiki / "b01"
     (wiki / "index.md").write_text(
         "# Queue\n\n| # | id | name | kind | quality | photos | status |\n|---|----|------|------|---------|--------|--------|\n"
-        "| 1 | b01 | gable house | house | synthetic | 3 | DONE |\n", encoding="utf-8")
+        f"| 1 | b01 | gable house | house | synthetic | {photos} | DONE |\n", encoding="utf-8")
     (wiki / "log.md").write_text(
         "# Log\n\n## [2026-12-13] ingest | b01 | synthetic scene from make_scene.py (3 photos, point cloud)\n\n"
         "## [2026-12-13] build | b01 | v1 shell, v2 infill, v3 roof; QA by run_example.py; gate PASS\n", encoding="utf-8")
@@ -167,6 +153,8 @@ def write_wiki(scene, ground, zmax, worst, blender_used):
         "# Neighbors\n\n| id | position (x, y) | height | touches |\n|---|---|---|---|\n| b01 | 10, 5 | 4.75 m | none |\n",
         encoding="utf-8")
     qa = sorted(p.relative_to(b).as_posix() for p in (b / "qa").glob("*") if p.is_file())
+    worst_edge = max(r["edge_med"] for r in metrics.values())
+    min_iou = min(r["iou"] for r in metrics.values())
     acc = f"{worst:.2f} px (max box error over 3 photos)" if worst is not None else "not run (no Blender)"
     old = (b / "HANDOFF.md").read_text(encoding="utf-8") if (b / "HANDOFF.md").exists() else ""
     if worst is None and "render accuracy: " in old:            # keep the last Blender run's figure
@@ -176,9 +164,12 @@ def write_wiki(scene, ground, zmax, worst, blender_used):
         "## 1. Current version .blend\n\nwiki/b01/b01_v3.blend (v1 shell, v2 infill, v3 roof; collection B01)\n\n"
         "## 2. Script rebuild order\n\nexamples/synthetic_scene/make_scene.py builds v1 -> v2 -> v3 and the photos; "
         "run_example.py renders the QA set.\n\n"
-        "## 3. Locked parameters\n\n- footprint 8.0 x 5.0 m, eave 3.0 m, ridge 4.6 m, overhang 0.30 m, roof slab 0.15 m: "
-        "locked = ground truth of the synthetic scene\n"
-        f"- local ground z = {ground:+.2f} m (densest z bin of the point cloud), point-cloud top {zmax:.2f} m\n"
+        "## 3. Locked parameters\n\n"
+        f"- outline (pf_fit.py, all {len(metrics)} frames PASS, worst edge {worst_edge:.2f} px, min IoU {min_iou:.3f}): "
+        + ", ".join(f"{k} {v:.3f}" for k, v in P.items()) + "\n"
+        "- ov (eave overhang) pinned 0.30 m and rt (roof slab) pinned 0.15 m: measured in qa/section_b01.jpg; the photos "
+        "barely show the eave line, and the free fit drifted ov to 0.45 m (fit log)\n"
+        f"- local ground z = {G['a']:+.3f} m (ground.py: densest height per 2 m cell, robust plane, MAD {G['mad']:.3f})\n"
         f"- exact-camera render accuracy: {acc}\n\n"
         "## 4. Exact next step\n\nNone: b01 is DONE (artifact_gate.py exit 0). To try the pipeline on it, delete "
         "b01_v2/v3 and rebuild from the photos with the skills.\n\n"
@@ -220,8 +211,10 @@ def main():
     if a.negative:
         return 1 if negative(scene) else 0
     if a.blender and not (a.keep and (b / "b01_v3.blend").exists()):
-        for d in (scene / "raw", b, work):
-            shutil.rmtree(d, ignore_errors=True)
+        for d in (scene / "raw", b / "qa", work):                # generated data only: wiki/b01/scripts (the
+            shutil.rmtree(d, ignore_errors=True)                 # hand-written outline model) stays
+        for p in b.glob("*.blend"):
+            p.unlink()
         blender_run(a, None, HERE / "make_scene.py", ["--out", scene, "--engine", a.engine], "1")
         say(1, "scene regenerated")
     if not (scene / "raw" / "frames.json").exists():
@@ -230,10 +223,12 @@ def main():
     frames = load_frames(scene / "raw" / "frames.json")
     truth = json.loads((scene / "raw" / "truth.json").read_text(encoding="utf-8"))
 
-    ground, zmax = sections(scene, qa, truth)
-    say(2, f"sections written; ground z {ground:+.3f} (truth 0.000), top {zmax:.2f} m (truth ridge+slab 4.75)")
-    if abs(ground) > 0.05:
-        raise SystemExit("[2] FAILED: densest-bin ground is off by more than 5 cm")
+    for p in list(qa.glob("section*")) + list(qa.glob("fit_*")) + list(qa.glob("grid_*")):
+        p.unlink()                                             # regenerated below
+    G, msg = ground_and_sections(scene, b, qa, truth)
+    say(2, msg)
+    if abs(G["a"]) > 0.03:
+        raise SystemExit(f"[2] FAILED: local ground {G['a']:+.3f} is off the truth (0.000) by more than 3 cm")
 
     wdir = b / "scripts" / "walls"; wdir.mkdir(parents=True, exist_ok=True)
     for wname, wall in WALLS.items():
@@ -247,8 +242,7 @@ def main():
              "--wall", wp, "--out", qa / f"grid_{wname}_{best}.jpg"], "3")
         say(3, f"wall {wname}: best camera {best} -> grid_{wname}_{best}.jpg")
 
-    fit_overlays(scene, qa, frames, truth)
-    say(4, "fit_* reference outline overlays written")
+    P, metrics, photos = outline_fit(scene, b, qa, work)
 
     worst = None
     if a.blender:
@@ -283,7 +277,7 @@ def main():
             Image.open(p).convert("RGB").save(qa / f"{p.stem}_v3.jpg", quality=90)
         say(7, f"walk sheet ({len(walks)} views) + {len(list((work / 'closeup').glob('*.png')))} close-ups written")
 
-    write_wiki(scene, ground, zmax, worst, bool(a.blender))
+    write_wiki(scene, G, P, metrics, photos, worst)
     out = run([sys.executable, LINT, scene], "8"); say(8, "wiki_lint: " + (out.strip().splitlines() or ["clean"])[-1])
     gate = [sys.executable, GATE, b, "--strict"]
     if a.blender:

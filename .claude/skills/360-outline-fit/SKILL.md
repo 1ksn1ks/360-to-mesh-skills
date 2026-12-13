@@ -7,10 +7,33 @@ description: Reconstruct and fit a building's outline from drone data only (GPS-
 
 Goal: an accurate **shell** (walls, footprint, roof pitch) before a single detail is modelled. Tolerance target ~10–20 cm / 1–2 %.
 
+## Scripts (site-agnostic: every path is an argument)
+| script | does | needs |
+|---|---|---|
+| [`ground.py`](scripts/ground.py) | local ground plane from the **densest** height per cell (robust plane) → `ground.json` | numpy |
+| [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
+| [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
+| [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
+| [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
+
+Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS that matches the truth within 1 cm.
+
+```bash
+O=.claude/skills/360-outline-fit/scripts
+python3 $O/ground.py --points raw/reconstruction/points.ply --center 10,5 --exclude 5,1.5,15,8.5 --out wiki/b01/scripts/planefit/ground.json
+python3 $O/bld_sections.py --points raw/reconstruction/points.ply --center 10,5 --yaw 0 --ground wiki/b01/scripts/planefit/ground.json --out wiki/b01/qa/section_b01.jpg
+python3 $O/pf_fit.py --model wiki/b01/scripts/planefit/model.py --frames raw/frames.json --points raw/reconstruction/points.ply \
+        --ground wiki/b01/scripts/planefit/ground.json --out-dir work/planefit/b01 --overlay-dir wiki/b01/qa      # exit 0 = all frames PASS
+python3 $O/pf_critic.py --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json --frames raw/frames.json \
+        --worst work/planefit/b01/metrics.json --out wiki/b01/qa/fit_critic_1.jpg
+python3 $O/photo_index.py --frames raw/frames.json --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json \
+        --points raw/reconstruction/points.ply --prefix b01/ --merge --out raw/photo_index.json
+```
+
 ## 0. Inputs — drone data only
 - Scale and georeference come **only** from the drone's own GPS telemetry (SRT/EXIF/flight log). **Never** use city, cadastral, GIS or 3D-city data — many places have none, and the pipeline must work anywhere.
 - Poses and clouds: COLMAP or GLOMAP → dense depth → point cloud. Wall planes: RANSAC. Edges: LIMAP 3D lines. Prefer these existing tools over home-made solvers; search for newer ones first and cite what you use.
-- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md)). Never use cropped/re-rendered images as source evidence.
+- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `photo_index.py` once a first outline exists, and use its photo count in the queue). Never use cropped/re-rendered images as source evidence.
 - 360 (equirectangular) footage: cut perspective frames first (cube-map or pinhole views), keep the originals untouched.
 
 ## 1. Point-cloud cross-sections FIRST
@@ -18,12 +41,13 @@ Before trusting any fit, slice the cloud for the building (plan view + 2–3 ele
 - wall positions (not eave lines), wall thickness cues
 - roof pitch and ridge height
 - footprint corners and any steps
-This prevents walls snapping to eave lines and wrong roof angles.
+This prevents walls snapping to eave lines and wrong roof angles. Tool: `bld_sections.py` (pass `--ground` so colours are height above the local ground). These readings become the model's initial values and bounds.
 
 ## 2. Per-building local ground plane
 - Every building gets its **own** ground plane. Terrain can vary > 1 m across one footprint; raw terrain meshes include buildings and sit ~0.5 m low around footprints.
 - Compute ground per grid cell from the **densest** point-cloud height (histogram mode), **not** the lowest points (stray noise lies below true ground), and not from a terrain mesh.
 - Set height cut-offs for silhouettes relative to this local ground.
+- Tool: `ground.py` (per-cell histogram mode refined by the median, then a robust plane; `--exclude` the footprint box so roof cells never vote).
 
 ## 3. Compass & neighbor check (before building)
 - Work out which face each photo shows from its **known 3D camera position** (COLMAP/GPS) relative to the building. **Never infer orientation from sunlight or shadows.**
@@ -33,12 +57,13 @@ This prevents walls snapping to eave lines and wrong roof angles.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, tilt, offsets).
 - Fit **jointly** to photo edges across all frames at once.
 - **Pass threshold, per frame: edge error ≤ 4 px AND silhouette IoU ≥ 0.9.**
+- Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = model silhouette, magenta = cloud silhouette. Without a dense cloud, give your own masks with `--sil-dir`.
 - **Bound-hit warning:** if any parameter (overhang, tilt, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
 - **Stale cache:** whenever the outline changes or grows, **delete the cached scoring silhouette** and recompute it with the height cut-off relative to the building's local ground. Otherwise scores lie.
 - Ignore shadows, stains and lighting; they never become geometry or asymmetry. If the building looks symmetric, tie symmetrical parameters together.
 
 ## 5. Critic pass (after the numbers pass)
-Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). A visual defect fails the round even if the numbers pass.
+Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.
 
 ## 6. Hand off
 Update `HANDOFF.md`: locked parameters and why, current outline file, exact next step (`360-metric-grid`). Save sections, fit and critic images in `qa/`.
