@@ -11,6 +11,22 @@ The same skills and the same gate work everywhere; only the **worker definition*
 | Reasoning | high; cap photo reads (~8/part) to save cost | high/xhigh; **no** read cap | local workers: no cap |
 | Gate | `artifact_gate.py` | + auto-repair | + auto-repair + `--pass2` |
 
+## Unattended runs: sandbox first
+The factory runs agents for hours with nobody watching. Flags such as `--dangerously-skip-permissions` (Claude Code), `--yolo` (Qwen Code, Gemini CLI), `--full-auto` / `--dangerously-bypass-approvals-and-sandbox` (Codex) switch off every confirmation: the agent can run any shell command as the user that started it. The runner prints a warning whenever a worker command contains one of them. A `chmod a-w` on the repo is **not** a guard: the agent runs as the same user and can undo it.
+
+Run unattended workers only in one of these:
+- **Container / VM** that mounts just the scene folder read-write and the skills repo read-only, for example
+  ```bash
+  docker run --rm -it --gpus all --network host \
+    -v "$PWD/my_scene:/work/my_scene" -v "$PWD/360-to-mesh-skills:/skills:ro" \
+    -w /work/my_scene my-agent-image \
+    python3 /skills/.claude/skills/360-build-factory/scripts/factory_runner.py --config factory.config.json
+  ```
+  (`--network host` only if the LLM servers or Blender bridges run on the host; otherwise publish just their ports.)
+- **Dedicated OS user** (`useradd -m mesh-agent` on Linux, a separate standard account on Windows/macOS) that owns only the scene folder and can read the skills repo.
+
+In either case: no SSH keys, git push credentials, cloud tokens, password managers or browser profiles in that environment or home folder, and API keys scoped to the agent only. Commit and push from your own account after reviewing the result.
+
 ## 1. Solo cloud agent
 Simplest: open the repo in your agent, say "read AGENTS.md and build the next building in wiki/index.md", then run `artifact_gate.py` yourself. To automate several buildings sequentially:
 

@@ -3,3 +3,4 @@ __pycache__/
 *.blend1
 factory_logs/
 qa_report.html
+/HANDOFF.md

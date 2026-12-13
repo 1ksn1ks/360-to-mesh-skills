@@ -46,8 +46,9 @@ def hood(x, y, z, width, depth, tile_mat): ...            # every small roof is 
 
 Check with [scripts/mesh_check.py](scripts/mesh_check.py):
 ```bash
-blender -b wiki/b01/b01_v3.blend --python .claude/skills/360-staged-modelling/scripts/mesh_check.py -- --max-tris 15000
+blender -b wiki/b01/b01_v3.blend --python .claude/skills/360-staged-modelling/scripts/mesh_check.py -- --max-tris 15000 [--collection B01] [--json out.json]
 ```
+It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendered) and, with `--collection`, checks only that building's collection (and its children) in a merged scene. `artifact_gate.py --mesh-check` runs it for you.
 
 ## Safe versioned saves
 - Before saving, verify the open file and scene really hold **this** building (right objects present, right file name prefix).

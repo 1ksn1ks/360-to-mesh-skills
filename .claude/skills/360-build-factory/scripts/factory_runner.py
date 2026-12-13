@@ -43,6 +43,14 @@ except ImportError:  # pragma: no cover
     fcntl = None
 
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
+HERE = Path(__file__).resolve().parent              # .../.claude/skills/360-build-factory/scripts
+SKILLS = HERE.parents[1]                            # .../.claude/skills  (also inside an installed plugin)
+REPO = SKILLS.parents[1]                            # repo / plugin root (AGENTS.md, SCHEMA.md)
+GATE = HERE / "artifact_gate.py"
+DEFAULT_TOOLKIT = SKILLS / "360-metric-grid" / "scripts"
+# flags that let an agent CLI act without asking: the factory runs them unattended for hours
+UNATTENDED_FLAGS = ("--dangerously-skip-permissions", "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox",
+                    "--allow-all-tools", "--auto-approve", "--trust-all-tools", "--force")
 THREAD_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 RECORDS = {}
@@ -59,7 +67,78 @@ DEFAULTS = {
     "locked_ids": [], "qualities": ["sharp"], "timeout_sec": 5400, "repair_timeout_sec": 2400,
     "min_blends": 3, "min_qa_images": 12, "command": [], "prompt_via_stdin": False,
     "llm_health_path": "/health", "blender_command": [], "workers": [],
+    "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
 }
+GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection")
+
+
+def resolve_toolkit(td, root, base):
+    """Toolkit folder: absolute path, else relative to the scene root, the config file, or this repo/plugin.
+    Empty -> the toolkit that ships next to this runner. Returns (path or None, list of places tried)."""
+    if not td:
+        return (DEFAULT_TOOLKIT if DEFAULT_TOOLKIT.is_dir() else None), [str(DEFAULT_TOOLKIT)]
+    p = Path(td).expanduser()
+    cands = [p] if p.is_absolute() else [root / p, base / p, REPO / p, SKILLS / p]
+    for c in cands:
+        if c.resolve().is_dir():
+            return c.resolve(), [str(c) for c in cands]
+    return None, [str(c.resolve()) for c in cands]
+
+
+def toolkit_problems(cfg):
+    if cfg["_toolkit"] is None:
+        return [f"toolkit_dir '{cfg['toolkit_dir']}' not found; tried: " + "; ".join(cfg["_toolkit_tried"])
+                + "  (leave toolkit_dir empty to use the toolkit that ships with this runner)"]
+    miss = [fn for fn in cfg["toolkit_files"] if not (cfg["_toolkit"] / fn).is_file()]
+    return [f"toolkit {cfg['_toolkit']} lacks: {', '.join(miss)}"] if miss else []
+
+
+def unattended(cmd):
+    return [t for t in cmd if str(t) in UNATTENDED_FLAGS]
+
+
+def in_container():
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv") or bool(os.environ.get("container"))
+
+
+def warn_unattended(workers):
+    flagged = {w["id"]: unattended(w["command"]) for w in workers if unattended(w["command"])}
+    if not flagged:
+        return
+    where = "a container was detected" if in_container() else "NO container detected"
+    print("\n" + "!" * 100)
+    print("WARNING: unattended agents with permission checks switched off: "
+          + "; ".join(f"worker {k}: {' '.join(v)}" for k, v in flagged.items()))
+    print(f"  ({where}.) These agents run shell commands for hours without asking anyone. Run the factory only")
+    print("  * inside a container or VM that mounts just the scene folder (and this repo read-only), or")
+    print("  * as a dedicated OS user that can write only the scene folder,")
+    print("  with no SSH keys, cloud credentials, browser profiles or tokens in its environment or home folder.")
+    print("  See .claude/skills/360-build-factory/references/execution-modes.md -> 'Unattended runs: sandbox first'.")
+    print("!" * 100 + "\n", flush=True)
+
+
+def gate_cmd(cfg, rel_dir):
+    """The exact gate command the agent must run (absolute script path, same options as the factory uses)."""
+    g = cfg.get("gate") or {}
+    flags = [f"--min-blends {cfg['min_blends']}", f"--min-qa {cfg['min_qa_images']}"]
+    if g.get("strict"):
+        flags.append("--strict")
+    if g.get("min_dim"):
+        flags.append(f"--min-dim {g['min_dim']}")
+    if g.get("mesh_check"):
+        flags.append("--mesh-check")
+        if g.get("blender"):
+            flags.append(f'--blender "{g["blender"]}"')
+        if g.get("max_tris"):
+            flags.append(f"--max-tris {g['max_tris']}")
+        if g.get("collection"):
+            flags.append(f'--collection "{g["collection"]}"')
+    return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
+
+
+def gate_check(cfg, bdir):
+    opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
+    return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], **opts)
 
 
 def load_config(path):
@@ -75,11 +154,7 @@ def load_config(path):
     cfg["_queue"] = (root / cfg["queue_path"]).resolve()
     cfg["_report"] = (root / cfg["report_path"]).resolve()
     cfg["_logs"] = (root / cfg["log_dir"]).resolve()
-    cfg["_toolkit"] = (root / cfg["toolkit_dir"]).resolve() if cfg["toolkit_dir"] else None
-    if cfg["_toolkit"] is not None and not cfg["_toolkit"].exists():
-        alt = (base / cfg["toolkit_dir"]).resolve()
-        if alt.exists():
-            cfg["_toolkit"] = alt
+    cfg["_toolkit"], cfg["_toolkit_tried"] = resolve_toolkit(cfg["toolkit_dir"], root, base)
     workers = []
     for i, w in enumerate(cfg["workers"] or [{}]):
         m = {"id": i, "command": cfg["command"], "model": "", "llm_endpoint": None, "blender_port": None,
@@ -178,7 +253,7 @@ class Queue:
                     bdir = cfg["_wiki"] / r["id"].lower()
                     if not bdir.is_dir():
                         continue
-                    gate = check_building(bdir, cfg["min_blends"], cfg["min_qa_images"])
+                    gate = gate_check(cfg, bdir)
                     if not gate["ok"]:
                         r["gate_before"] = gate
                         cands.append(r)
@@ -341,7 +416,7 @@ def build_prompt(cfg, worker, row, pass2):
     return f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
 Your ONLY assigned building is {bid} ({desc}). Never ask which building is next; never stop to ask questions.
 
-Read AGENTS.md and SCHEMA.md, then follow the skills in .claude/skills/ (360-scene-wiki, 360-outline-fit, 360-metric-grid, 360-staged-modelling, 360-visual-qa, 360-build-factory).
+Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/ (360-scene-wiki, 360-outline-fit, 360-metric-grid, 360-staged-modelling, 360-visual-qa, 360-build-factory).
 
 ISOLATION (strict):
 {chr(10).join(iso)}
@@ -362,7 +437,7 @@ PIPELINE (hard thresholds):
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
-   python3 .claude/skills/360-build-factory/scripts/artifact_gate.py {wiki}/{low}
+   {gate_cmd(cfg, wiki + '/' + low)}
    and fix everything it lists until it exits 0.
 """
 
@@ -381,7 +456,7 @@ Fix ALL of it now:
 2. If grid images were missing, project the 1 m wall grid on every facade, check the current model against it and fix misplaced or missing doors, windows, roof details and attachments.
 3. Render tight sbs overlays, straight-on eye-level close-ups of every part and the walk-around into {wiki}/{low}/qa/.
 4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields).
-5. Re-run: python3 .claude/skills/360-build-factory/scripts/artifact_gate.py {wiki}/{low}
+5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
 """
 
 
@@ -401,7 +476,7 @@ def write_report(cfg, queue):
     for r in recs:
         bid = r["id"]
         bdir = cfg["_wiki"] / bid.lower()
-        gate = check_building(bdir, cfg["min_blends"], cfg["min_qa_images"])
+        gate = gate_check(cfg, bdir)
         c = gate["checks"]
         qa = bdir / "qa"
         imgs = sorted(p for p in qa.rglob("*") if p.suffix.lower() in IMG_EXT) if qa.is_dir() else []
@@ -416,6 +491,8 @@ def write_report(cfg, queue):
                          pill("SBS", c["sbs"]), pill("WALK", c["walk"]), pill("CLOSEUPS", c["closeup"]),
                          pill(f"BLENDS:{c['blends']}", c["blends"] >= cfg["min_blends"]),
                          pill(f"QA:{c['qa_images']}", c["qa_images"] >= cfg["min_qa_images"]),
+                         pill("FRESH QA", c["fresh_sbs"] and c["fresh_walk"]),
+                         pill(f"INVALID:{c['invalid_files']}", c["invalid_files"] == 0),
                          pill("HANDOFF", c["handoff"])])
         thumbs = "".join(
             f'<a class="thumb" target="_blank" href="{html.escape(os.path.relpath(p, rep_dir))}">'
@@ -487,7 +564,7 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
             ensure_blender(cfg, worker)
         t0 = time.time()
         rc, timed_out = run_agent(cfg, worker, build_prompt(cfg, worker, row, pass2), lf, timeout_sec, False, row)
-        gate = check_building(cfg["_wiki"] / bid.lower(), cfg["min_blends"], cfg["min_qa_images"])
+        gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
         if not timed_out and not gate["ok"]:
             log(f"[W{wid}] {bid} missed the gate ({len(gate['missing'])} items) -> 1 auto-repair round")
             with STATE_LOCK:
@@ -496,7 +573,7 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
             rc2, to2 = run_agent(cfg, worker, build_repair_prompt(cfg, worker, row, gate["missing"]), lf,
                                  min(cfg["repair_timeout_sec"], timeout_sec), True, row)
             timed_out = timed_out or to2
-            gate = check_building(cfg["_wiki"] / bid.lower(), cfg["min_blends"], cfg["min_qa_images"])
+            gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
         mins = (time.time() - t0) / 60.0
         if gate["ok"] and not timed_out:
             state, status = "DONE", f"DONE gated (W{wid}, {mins:.0f}m)"
@@ -532,6 +609,14 @@ def main(argv=None):
         return 1
     workers = cfg["_workers"][: a.workers] if a.workers else cfg["_workers"]
     log(f"scene={cfg['_root']} queue={queue.path.name} workers={len(workers)} mode={'PASS-2' if a.pass2 else 'QUEUE'}")
+    tk = toolkit_problems(cfg)
+    if tk:
+        for m in tk:
+            log("ERROR: " + m)
+        log("ERROR: workers would start without the Step-0 toolkit (grid/sbs/views/pick_sides) -> refusing to run")
+        return 1
+    log(f"toolkit: {cfg['_toolkit']} ({len(cfg['toolkit_files'])} files OK)")
+    warn_unattended(workers)
 
     if a.dry_run:
         rows = queue.rows()

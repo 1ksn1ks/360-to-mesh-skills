@@ -1,11 +1,11 @@
 {
-  "_comment": "Paths are relative to this file. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port}. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket.",
+  "_comment": "Paths are relative to this file (scene_root) or absolute. toolkit_dir: leave empty to use the toolkit that ships with this runner (.claude/skills/360-metric-grid/scripts); a relative path is looked up in the scene root, next to this file, then in the skills repo, and the runner refuses to start if it is missing. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port}. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket. Commands with --yolo / --dangerously-skip-permissions run UNATTENDED: only inside a container/VM or as a dedicated OS user (see execution-modes.md).",
   "scene_root": ".",
   "wiki_dir": "wiki",
   "queue_path": "wiki/index.md",
   "report_path": "qa_report.html",
   "log_dir": "factory_logs",
-  "toolkit_dir": ".claude/skills/360-metric-grid/scripts",
+  "toolkit_dir": "",
   "toolkit_files": [
     "frame.py",
     "grid.py",
@@ -21,6 +21,15 @@
   "repair_timeout_sec": 2400,
   "min_blends": 3,
   "min_qa_images": 12,
+  "gate": {
+    "min_dim": 200,
+    "strict": false,
+    "fresh_slack": 5,
+    "mesh_check": false,
+    "blender": null,
+    "max_tris": 15000,
+    "collection": null
+  },
   "command": [
     "claude",
     "-p",

@@ -16,13 +16,21 @@ Thin deterministic glue (0 LLM tokens, 0 VRAM) around your agent. It never model
 | [`references/execution-modes.md`](references/execution-modes.md) | solo cloud / local multi-GPU / swarm recipes |
 
 ## The gate (before DONE)
-A building with photos > 0 **cannot** be DONE unless its folder holds: `section*`, `grid*`, `critic*` or `fit*`, `sbs*`, `walk*`, **≥ 3** `.blend`, **≥ 12** QA images, and a complete 5-field `HANDOFF.md` (closeups are a warning; `--strict` requires them).
+A building with photos > 0 **cannot** be DONE unless its folder holds: `section*`, `grid*`, `critic*` or `fit*`, `sbs*`, `walk*`, **≥ 3** `.blend`, **≥ 12** QA images, and a complete 5-field `HANDOFF.md` (closeups are a warning; `--strict` requires them). Every file must be **real**, so names alone never pass:
+- no 0-byte files; `.blend` files start with the Blender header (or gzip/zstd for compressed saves) and the 3 versions differ;
+- images fully decode (Pillow; header check without it) and are ≥ `--min-dim` px (200) on the shorter side; byte-identical copies don't count;
+- at least one `sbs*` and one `walk*` image are **newer than the newest `.blend`** (final QA shows the version handed in);
+- the `.blend` named in HANDOFF field 1 exists;
+- optional `--mesh-check`: runs `360-staged-modelling/scripts/mesh_check.py` headless on the newest `.blend` (`--blender PATH`, `--max-tris`, `--collection`).
 ```bash
-python3 scripts/artifact_gate.py my_scene/wiki/b01 [--json] [--strict] [--min-blends 3] [--min-qa 12]
+python3 scripts/artifact_gate.py my_scene/wiki/b01 [--json] [--strict] [--min-blends 3] [--min-qa 12] [--min-dim 200] \
+        [--mesh-check --blender /path/to/blender --collection B01]
 ```
+In `factory.config.json` the same options live under `"gate": {...}`; the runner gates with them and gives the agent the exact command.
 If a worker exits with anything missing, the runner starts **one** targeted repair round naming the exact missing artifacts, then re-checks. Still failing → `NEEDS_REVIEW` (never silently DONE).
 
 ## Run
+0. **Unattended = sandboxed.** Worker commands with `--yolo` / `--dangerously-skip-permissions` / `--full-auto` let the agent run anything without asking; the runner warns about them. Run the factory only in a container/VM or as a dedicated OS user (see [execution-modes.md](references/execution-modes.md#unattended-runs-sandbox-first)).
 1. Copy [templates/factory.config.json](templates/factory.config.json) next to the scene; edit workers. Placeholders in `command`: `{prompt}` `{prompt_file}` `{building_id}` `{building_dir}` `{scene_root}` `{worker_id}` `{llm_endpoint}` `{llm_base_url}` `{model}` `{blender_port}`.
 2. Dry run (no agent, no health check): `python3 scripts/factory_runner.py --config factory.config.json --dry-run` — shows which rows are eligible and why others are skipped, writes `qa_report.html`.
 3. Real run: `python3 scripts/factory_runner.py --config factory.config.json` (add `--quality sharp,soft`, `--only b05`, `--workers 1` as needed). Open `qa_report.html` (auto-refreshes every 60 s).
@@ -31,7 +39,7 @@ If a worker exits with anything missing, the runner starts **one** targeted repa
 ## Rules the runner enforces
 - Skips rows with **0 photos**, `SKIP` rows, `locked_ids` and rows already RUNNING.
 - 1 building per worker at a time; **own folder, temp dir (`TEMP`/`TMPDIR`), Blender port (`BL_PORT`)** per worker; paths always passed as arguments.
-- Copies the Step-0 toolkit (`frame/grid/sbs/views/pick_sides`) into `<building>/scripts/ref/`.
+- Copies the Step-0 toolkit (`frame/grid/sbs/views/pick_sides`) into `<building>/scripts/ref/`. `toolkit_dir` empty = the toolkit shipped with the runner; a path that can't be found (or a missing file) stops the run, also in `--dry-run`.
 - Per-building timeout (default 90 min) kills the whole process group.
 - Server context size must match the agent CLI's configured context window so auto-compaction triggers instead of an HTTP 400.
 - High/xhigh reasoning for judgement and QA; no photo-read cap on local agents.

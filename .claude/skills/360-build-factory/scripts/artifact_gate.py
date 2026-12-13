@@ -1,29 +1,53 @@
 #!/usr/bin/env python3
-"""artifact_gate.py - mechanical "is this building really done?" gate (stdlib only).
+"""artifact_gate.py - mechanical "is this building really done?" gate.
 
-A building may only be marked DONE when its folder holds ALL required artifacts:
+A building may only be marked DONE when its folder holds ALL required artifacts, and every one of them is REAL:
   section*          point-cloud cross-sections
   grid*             numbered 1 m metric wall grids
   critic* or fit*   outline-fit / critic pass
   sbs*              tight-framed side-by-side overlays (photo | model | blend)
   walk*             full walk-around sheets
-  >= 3 versioned .blend files
-  >= 12 QA images (jpg/jpeg/png/webp) in qa/
-  HANDOFF.md with all 5 fields, each non-empty
+  >= 3 versioned .blend files with DIFFERENT content
+  >= 12 QA images (jpg/jpeg/png/webp) in qa/ with DIFFERENT content
+  HANDOFF.md with all 5 fields, each non-empty; the .blend named in field 1 must exist
 (closeup*/parts* images are reported as a warning; --strict makes them required.)
-Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively)
-and the building folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
 
-Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--photos N] [--strict] [--json]
+"Real" means (a file that fails does not count, and is listed under "invalid"):
+  * size > 0
+  * .blend: starts with the Blender header "BLENDER", or is a compressed .blend (gzip or zstd magic)
+  * image: decodes with Pillow (full decode) and is at least --min-dim px on its shorter side. Without Pillow the
+    gate falls back to a header check (JPEG/PNG/WebP magic + size from the header) and says so in the warnings.
+  * freshness: at least one sbs* and one walk* image must be NEWER than the newest .blend (re-render the final QA
+    after the last save, so the evidence shows the version that is handed in). --fresh-slack allows clock jitter.
+Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless on the newest .blend
+(--blender PATH, --max-tris, --collection); its exit code must be 0.
+
+Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
+folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
+
+Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 200] [--photos N] [--strict]
+                         [--mesh-check [--blender PATH] [--max-tris 15000] [--collection NAME]] [--json]
 Exit:   0 pass, 1 fail (report lists exactly what is missing), 2 usage error
+Python 3.8+, stdlib only; Pillow is optional but recommended (real image decode).
 """
 import argparse
+import hashlib
 import json
+import os
 import re
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
+try:
+    from PIL import Image  # optional: full decode
+except Exception:  # pragma: no cover
+    Image = None
+
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+BLEND_MAGIC = (b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd")      # plain, gzip (<= 2.9x), zstd (3.0+)
+MESH_CHECK = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts" / "mesh_check.py"
 HANDOFF_FIELDS = [
     ("current_blend", "current .blend path", re.compile(r"\.blend|current\s+version|current\s+\.?blend", re.I)),
     ("rebuild_order", "script rebuild order", re.compile(r"rebuild|script\s+order|script\s+rebuild", re.I)),
@@ -31,11 +55,10 @@ HANDOFF_FIELDS = [
     ("next_step", "exact next step", re.compile(r"next\s+step", re.I)),
     ("qa_images", "QA image list", re.compile(r"qa\s+image|qa\s+list|qa\s+images", re.I)),
 ]
-
-
 PLACEHOLDER_RE = re.compile(r"<(?!=)[^<>\n]*>")
 
 
+# ----------------------------------------------------------------------------- HANDOFF
 def has_content(body):
     """True if the field has real content after removing <placeholders> and a 'Status:' label."""
     b = PLACEHOLDER_RE.sub("", body)
@@ -44,10 +67,8 @@ def has_content(body):
     return len(re.sub(r"[^A-Za-z0-9]", "", b)) >= 3
 
 
-def handoff_missing(path):
-    """Return list of human-readable problems with HANDOFF.md ([] = complete)."""
-    if not path.exists():
-        return ["HANDOFF.md is missing (5 fields: current .blend, script rebuild order, locked params + why, exact next step, QA image list)"]
+def handoff_fields(path):
+    """{field_key: body text} of HANDOFF.md (missing fields absent)."""
     lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     marks = []
     for i, line in enumerate(lines):
@@ -65,6 +86,14 @@ def handoff_missing(path):
         body = re.sub(r"<!--.*?-->", "", "\n".join(lines[i + 1:end]), flags=re.S)
         tail = lines[i].split(":", 1)[1] if ":" in lines[i] else ""
         bodies[key] = body + " " + tail
+    return bodies
+
+
+def handoff_missing(path):
+    """Return list of human-readable problems with HANDOFF.md ([] = complete)."""
+    if not path.exists():
+        return ["HANDOFF.md is missing (5 fields: current .blend, script rebuild order, locked params + why, exact next step, QA image list)"]
+    bodies = handoff_fields(path)
     problems = []
     for key, label, _rx in HANDOFF_FIELDS:
         if key not in bodies:
@@ -74,17 +103,147 @@ def handoff_missing(path):
     return problems
 
 
-def check_building(bdir, min_blends=3, min_qa=12, strict=False):
+# ----------------------------------------------------------------------------- file validity
+def _sha1(p):
+    h = hashlib.sha1()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def blend_problem(p):
+    """None if p looks like a real .blend, else the reason."""
+    try:
+        if p.stat().st_size == 0:
+            return "empty file (0 bytes)"
+        with open(p, "rb") as fh:
+            head = fh.read(8)
+    except OSError as exc:
+        return f"unreadable ({exc})"
+    if not head.startswith(BLEND_MAGIC):
+        return "not a .blend (no BLENDER / gzip / zstd header)"
+    return None
+
+
+def _header_size(p):
+    """(w, h) from the JPEG/PNG/WebP header, stdlib only; raises ValueError if it is not such an image."""
+    with open(p, "rb") as fh:
+        d = fh.read(64)
+        if d.startswith(b"\x89PNG\r\n\x1a\n") and d[12:16] == b"IHDR":
+            return struct.unpack(">II", d[16:24])
+        if d[:4] == b"RIFF" and d[8:12] == b"WEBP":
+            kind = d[12:16]
+            if kind == b"VP8 ":
+                w, h = struct.unpack("<HH", d[26:30]); return w & 0x3FFF, h & 0x3FFF
+            if kind == b"VP8L":
+                b = d[21:25]; v = int.from_bytes(b, "little"); return (v & 0x3FFF) + 1, ((v >> 14) & 0x3FFF) + 1
+            if kind == b"VP8X":
+                return int.from_bytes(d[24:27], "little") + 1, int.from_bytes(d[27:30], "little") + 1
+            raise ValueError("unknown WebP chunk")
+        if d[:3] == b"\xff\xd8\xff":
+            fh.seek(2)
+            while True:
+                m = fh.read(2)
+                if len(m) < 2 or m[0] != 0xFF:
+                    raise ValueError("broken JPEG marker stream")
+                code = m[1]
+                if code in (0xD8, 0x01) or 0xD0 <= code <= 0xD7:
+                    continue
+                ln = struct.unpack(">H", fh.read(2))[0]
+                if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):
+                    _prec, h, w = struct.unpack(">BHH", fh.read(5)); return w, h
+                fh.seek(ln - 2, 1)
+    raise ValueError("not a JPEG/PNG/WebP image")
+
+
+def image_problem(p, min_dim):
+    """(problem or None, (w, h) or None)."""
+    try:
+        if p.stat().st_size == 0:
+            return "empty file (0 bytes)", None
+        if Image is not None:
+            with Image.open(p) as im:
+                im.load()                      # full decode: truncated / fake files raise here
+                w, h = im.size
+        else:
+            w, h = _header_size(p)
+    except Exception as exc:
+        return f"not a decodable image ({exc.__class__.__name__}: {str(exc)[:80]})", None
+    if min(w, h) < min_dim:
+        return f"too small ({w}x{h} px, shorter side must be >= {min_dim})", (w, h)
+    return None, (w, h)
+
+
+# ----------------------------------------------------------------------------- optional mesh_check
+def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900):
+    exe = blender or os.environ.get("BLENDER") or "blender"
+    cmd = [exe, "-b", str(blend), "--python", str(MESH_CHECK), "--", "--max-tris", str(max_tris)]
+    if collection:
+        cmd += ["--collection", collection]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return False, f"Blender not found ({exe}); pass --blender PATH or set BLENDER"
+    except subprocess.TimeoutExpired:
+        return False, f"mesh_check timed out after {timeout} s"
+    lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.startswith(("mesh_check", "FAIL"))]
+    return r.returncode == 0, " | ".join(lines[-8:]) or f"exit {r.returncode}"
+
+
+# ----------------------------------------------------------------------------- gate
+def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
+                   mesh_check=False, blender=None, max_tris=15000, collection=None):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
     top_files = [p for p in bdir.glob("*") if p.is_file()] if bdir.is_dir() else []
-    names = [p.name.lower() for p in qa_files + top_files]
-    imgs = [p for p in qa_files if p.suffix.lower() in IMG_EXT]
-    blends = sorted(set(bdir.glob("*.blend")) | set(bdir.glob("blends/*.blend")))
+    blends_all = sorted(set(bdir.glob("*.blend")) | set(bdir.glob("blends/*.blend")))
+    invalid, warnings = [], []
+
+    blends = []
+    for p in blends_all:
+        why = blend_problem(p)
+        if why:
+            invalid.append(f"{p.relative_to(bdir)}: {why}")
+        else:
+            blends.append(p)
+    blend_hashes = {}
+    for p in blends:
+        blend_hashes.setdefault(_sha1(p), p)
+    distinct_blends = len(blend_hashes)
+    if distinct_blends < len(blends):
+        warnings.append(f"{len(blends) - distinct_blends} .blend file(s) are byte-identical copies of another version (not counted)")
+    newest = max(blends, key=lambda q: q.stat().st_mtime) if blends else None
+
+    imgs, img_hashes = [], {}
+    for p in sorted(set(qa_files + top_files)):
+        if p.suffix.lower() not in IMG_EXT:
+            continue
+        why, _wh = image_problem(p, min_dim)
+        if why:
+            invalid.append(f"{p.relative_to(bdir)}: {why}")
+            continue
+        h = _sha1(p)
+        if h in img_hashes:
+            invalid.append(f"{p.relative_to(bdir)}: byte-identical copy of {img_hashes[h].relative_to(bdir)}")
+            continue
+        img_hashes[h] = p
+        imgs.append(p)
+    qa_imgs = [p for p in imgs if qa in p.parents]
+    if Image is None:
+        warnings.append("Pillow not installed: images were checked by header only (pip install Pillow for a full decode)")
+
+    names = [p.name.lower() for p in imgs]
 
     def has(*subs):
         return any(any(s in n for s in subs) for n in names)
+
+    def fresh(*subs):
+        if newest is None:
+            return False
+        t = newest.stat().st_mtime - fresh_slack
+        return any(any(s in p.name.lower() for s in subs) and p.stat().st_mtime >= t for p in imgs)
 
     checks = {
         "section": has("section"),
@@ -93,10 +252,23 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False):
         "sbs": has("sbs"),
         "walk": has("walk"),
         "closeup": has("closeup", "close_up", "parts"),
-        "blends": len(blends),
-        "qa_images": len(imgs),
+        "fresh_sbs": fresh("sbs"),
+        "fresh_walk": fresh("walk"),
+        "blends": distinct_blends,
+        "qa_images": len(qa_imgs),
+        "invalid_files": len(invalid),
+        "pillow": Image is not None,
     }
-    hand_problems = handoff_missing(bdir / "HANDOFF.md")
+    hand = bdir / "HANDOFF.md"
+    hand_problems = handoff_missing(hand)
+    if not hand_problems:
+        named = re.findall(r"[\w.\-]+\.blend\b", handoff_fields(hand).get("current_blend", ""))
+        if named:
+            have = {p.name.lower(): p for p in blends}
+            if named[-1].lower() not in have:
+                hand_problems.append(f"HANDOFF.md field 1 names {named[-1]}, which is not a valid .blend in this folder")
+            elif newest is not None and have[named[-1].lower()] != newest:
+                warnings.append(f"HANDOFF.md field 1 names {named[-1]} but the newest .blend is {newest.name}")
     checks["handoff"] = not hand_problems
 
     missing = []
@@ -108,18 +280,36 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False):
         missing.append("outline-fit critic pass (qa/*critic*.jpg or qa/*fit*.jpg)")
     if not checks["sbs"]:
         missing.append("tight-framed side-by-side overlays (qa/sbs_*.jpg via sbs.py)")
+    elif not checks["fresh_sbs"] and newest is not None:
+        missing.append(f"an sbs* overlay rendered AFTER the newest .blend ({newest.name}): re-render the final sbs")
     if not checks["walk"]:
         missing.append("full walk-around sheet (qa/walk_*.jpg via views.py)")
-    if len(blends) < min_blends:
-        missing.append(f"at least {min_blends} versioned .blend files via save_new.py (currently {len(blends)})")
-    if len(imgs) < min_qa:
-        missing.append(f"at least {min_qa} QA images in qa/ (currently {len(imgs)})")
+    elif not checks["fresh_walk"] and newest is not None:
+        missing.append(f"a walk* sheet rendered AFTER the newest .blend ({newest.name}): re-render the final walk-around")
+    if distinct_blends < min_blends:
+        missing.append(f"at least {min_blends} distinct versioned .blend files via save_new.py (currently {distinct_blends} valid + distinct)")
+    if len(qa_imgs) < min_qa:
+        missing.append(f"at least {min_qa} distinct, decodable QA images (>= {min_dim} px) in qa/ (currently {len(qa_imgs)})")
     missing.extend(hand_problems)
-    warnings = []
+    if invalid:
+        missing.append(f"{len(invalid)} invalid file(s) (empty, fake, broken, too small or duplicated): fix or delete them")
     if not checks["closeup"]:
         msg = "straight-on eye-level close-ups of every part (qa/closeup_*.jpg)"
         (missing if strict else warnings).append(msg)
-    return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings, "checks": checks}
+
+    checks["mesh_check"] = None
+    mesh_report = None
+    if mesh_check:
+        if newest is None:
+            missing.append("mesh_check: no valid .blend to check")
+            checks["mesh_check"] = False
+        else:
+            ok, mesh_report = run_mesh_check(newest, blender, max_tris, collection)
+            checks["mesh_check"] = ok
+            if not ok:
+                missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
+            "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report}
 
 
 def main(argv=None):
@@ -127,15 +317,22 @@ def main(argv=None):
     ap.add_argument("building_dir", help="building folder, e.g. my_scene/wiki/b01")
     ap.add_argument("--min-blends", type=int, default=3)
     ap.add_argument("--min-qa", type=int, default=12)
+    ap.add_argument("--min-dim", type=int, default=200, help="shorter side of a QA image, px (default 200)")
+    ap.add_argument("--fresh-slack", type=float, default=5.0, help="seconds of clock slack for the freshness check")
     ap.add_argument("--photos", type=int, help="photo count from the queue; 0 fails (nothing to build from)")
     ap.add_argument("--strict", action="store_true", help="also require closeup*/parts* images")
+    ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
+    ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
+    ap.add_argument("--max-tris", type=int, default=15000)
+    ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
     ap.add_argument("--json", action="store_true", help="print a JSON report")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
         print(f"error: {bdir} is not a directory", file=sys.stderr)
         return 2
-    rep = check_building(bdir, a.min_blends, a.min_qa, a.strict)
+    rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
+                         a.mesh_check, a.blender, a.max_tris, a.collection)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -144,11 +341,16 @@ def main(argv=None):
     else:
         c = rep["checks"]
         print(f"artifact_gate: {bdir}")
-        for k in ("section", "grid", "critic", "sbs", "walk", "closeup", "handoff"):
+        for k in ("section", "grid", "critic", "sbs", "walk", "closeup", "fresh_sbs", "fresh_walk", "handoff"):
             print(f"  [{'x' if c[k] else ' '}] {k}")
-        print(f"  blends={c['blends']} (min {a.min_blends})  qa_images={c['qa_images']} (min {a.min_qa})")
+        if c["mesh_check"] is not None:
+            print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        print(f"  blends={c['blends']} (min {a.min_blends})  qa_images={c['qa_images']} (min {a.min_qa})  "
+              f"invalid={c['invalid_files']}  newest={rep['newest_blend']}")
         for m in rep["missing"]:
             print("  MISSING:", m)
+        for m in rep["invalid"]:
+            print("  invalid:", m)
         for m in rep["warnings"]:
             print("  warn:", m)
         print("result:", "PASS" if rep["ok"] else "FAIL")
