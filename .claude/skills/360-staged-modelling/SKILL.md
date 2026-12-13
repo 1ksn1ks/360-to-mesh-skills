@@ -37,6 +37,14 @@ def downpipe(x, y, z_top, z_bottom, radius=0.045): ...   # every downpipe on the
 def hood(x, y, z, width, depth, tile_mat): ...            # every small roof is tiled the same way
 ```
 
+Before writing a new repeated part, search the scene's local library and adapt the closest entry (measured proportions, roughness, metallic, median colour — never a photo texture):
+
+```bash
+python3 .claude/skills/360-build-factory/scripts/parts_library.py --search downpipe --lib wiki/parts_lib
+```
+
+Record the numbers you measured in `scripts/part_params.json`. The factory copies a part into `wiki/parts_lib` only after the judge passes it. Publishing that library is a manual export (`parts_library.py --export`); the factory does not upload it.
+
 ## Game-ready geometry (hard limits)
 | rule | limit |
 |---|---|

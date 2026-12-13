@@ -170,6 +170,8 @@ Cloud, one GPU, and multi-machine recipes: [execution-modes.md](.claude/skills/3
 
 An optional blind judge (`artifact_gate.py --visual-judge-url`, an OpenAI-compatible vision endpoint) is off unless that URL is set under `"gate"` in `factory.config.json`. The gate itself picks the best-aligned fit frames, renders them into `gate_judge/`, and scores those sheets. Files in `qa/` are not the judged set. Fewer than 3 frames fails, and the default fail ratio is 0.34. Details are in [360-build-factory](.claude/skills/360-build-factory/SKILL.md).
 
+The same config's `"learn"` block is on by default and is plain text, so a local Qwen worker and a Claude worker see the same notes. A judge miss that a later attempt clears becomes a lesson in `wiki/lessons.jsonl` (readable copy: `wiki/lessons.md`). A part that passes is stored in the local `wiki/parts_lib` (builder, proportions, roughness, metallic, median colour, thumbnail). An accepted step is appended to `wiki/training_examples.jsonl` for a later LoRA; this repo does not train one. Set `lessons`, `parts_library` or `training_log` to `false` to turn a level off. Lessons and library hits never override a judge FAIL. `parts_library.py --export` writes a scrubbed local folder and does not upload to `github.com/1ksn1ks/realworld-parts`.
+
 Set `"judge_gpu": {"enabled": true}` in that same config to keep the judge card busy on the same model: facade openings for the whole remaining queue (worker order, nearest building first), then photo-part tags and the best-aligned frames for the later colour median, then a rolling re-audit of saved buildings (oldest first), including a 24-view walk-around the factory renders itself. Gate calls still go first. Each tier has its own on/off flag.
 
 ## How long

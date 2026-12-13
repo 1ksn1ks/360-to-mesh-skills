@@ -20,6 +20,9 @@ What it does
      (or at top level) is passed to the worker's gate command AND to the runner's own gate checks.
      The gate renders the judged sheets itself from the outline-fit metrics; qa/sbs_* is not the judged set.
   6. Marks the row DONE / NEEDS_REVIEW (needs-human on a repeat or a spent budget) and rewrites qa_report.html.
+     "learn" in the config (default on) stores a cleared judge miss in wiki/lessons.jsonl, copies a part that
+     passed into the local wiki/parts_lib, and appends an accepted step to wiki/training_examples.jsonl.
+     Those are prompt text only. They do not change the gate. --export on parts_library.py does not upload.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
   Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
   "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
@@ -56,6 +59,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
 import repair_loop  # noqa: E402
 import visual_judge  # noqa: E402
+import learn  # noqa: E402  lessons, local parts library, training-example log (never a gate input)
 
 try:
     import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
@@ -929,7 +933,7 @@ def build_prompt(cfg, worker, row, pass2):
             "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg).\n")
         walk_extra = ""
         light_extra = ""
-    return f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
+    text = f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
 Your ONLY assigned building is {bid} ({desc}). Never ask which building is next; never stop to ask questions.
 
 Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/ ({skill_line}).
@@ -960,6 +964,7 @@ PIPELINE (hard thresholds):
    Unlock explicitly with: python3 factory_runner.py --unlock {wiki}/{low} [--part OBJECT].
 {repair_loop.for_prompt(cfg['_wiki'] / low).replace('{', '{{').replace('}', '}}')}
 """
+    return text + learn.prompt_block(cfg, row, repair=False)
 
 
 def build_repair_prompt(cfg, worker, row, missing):
@@ -971,7 +976,7 @@ def build_repair_prompt(cfg, worker, row, missing):
     note = repair_loop.for_prompt(bdir).rstrip().replace("{", "{{").replace("}", "}}")
     locked = sorted((repair_loop.load_state(bdir).get("locked") or {}))
     locked_line = ("Locked parts, already passed, do not modify: " + ", ".join(locked)) if locked else "No parts are locked yet."
-    return f"""REPAIR ROUND for {bid} in {wiki}/{low}/ (worker {worker['id']}; use {bl}TEMP={worker['tmp']} only).
+    text = f"""REPAIR ROUND for {bid} in {wiki}/{low}/ (worker {worker['id']}; use {bl}TEMP={worker['tmp']} only).
 Read this failure note and touch only the FENCE on this attempt.
 {note if note else "(no FAILURE.md yet)"}
 {locked_line}
@@ -987,6 +992,7 @@ Fix it inside the FENCE:
 4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields). Leave FAILURE.md and repair_state.json to the factory.
 5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
 """
+    return text + learn.prompt_block(cfg, row, repair=True)
 
 
 # ----------------------------------------------------------------------------- report
@@ -1096,6 +1102,7 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     wid, bid = worker["id"], row["id"]
     import detail_levels                                    # this building's detail level: limits, gate, prompt, time
     cfg = detail_levels.row_config(cfg, row)
+    cfg["_credit_learn"] = True
     timeout_sec = detail_levels.timeout(cfg, timeout_sec)
     log(f"[W{wid}] {bid}: detail level {cfg['_detail_level']} (<= {detail_levels.max_tris(cfg)} tris, "
         f"timeout {timeout_sec // 60} min){' - ' + cfg['_detail_note'] if cfg['_detail_note'] else ''}")
@@ -1169,6 +1176,14 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             gate["ok"] = False
         decision = repair_loop.record(bdir, gate, max_attempts=max_attempts, extra=extra,
                                       snapshot=observed.get("snapshot") or None)
+        gate_ok = bool(gate.get("ok"))
+        try:
+            learn.after_attempt(cfg, row, bdir, prompt, gate, decision, observed)
+        except Exception as exc:
+            log(f"[W{wid}] {bid} learn step failed; the gate result is unchanged: {exc}")
+        if bool(gate.get("ok")) != gate_ok:
+            gate["ok"] = gate_ok
+            log(f"[W{wid}] {bid} learn step tried to change the gate result; restored")
         if gate["ok"]:
             break
         if decision.get("stop"):
@@ -1250,6 +1265,8 @@ def main(argv=None):
         log("ERROR: workers would start without the Step-0 toolkit (grid/sbs/views/pick_sides) -> refusing to run")
         return 1
     log(f"toolkit: {cfg['_toolkit']} ({len(cfg['toolkit_files'])} files OK)")
+    lc = learn.settings(cfg)
+    log("learn: lessons=%s parts_library=%s training_log=%s" % (lc["lessons"], lc["parts_library"], lc["training_log"]))
     warn_unattended(workers)
 
     if a.dry_run:

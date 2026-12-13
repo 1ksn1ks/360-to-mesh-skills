@@ -23,7 +23,7 @@ The compounding memory of the whole pipeline. Layout and rules: [SCHEMA.md](../.
    4. exact next step
    5. QA image list
 4. When finished run `360-build-factory/scripts/artifact_gate.py`. Only exit code 0 allows `DONE`.
-5. Append a `build` entry to `log.md` with anything the next building should know (new material colour, recurring defect, tool tip). Put colours in `materials.md`.
+5. Append a `build` entry to `log.md` with anything the next building should know (new material colour, recurring defect, tool tip). Put colours in `materials.md`. The factory also keeps `wiki/lessons.md` when a judge miss is later cleared, and `wiki/parts_lib/` when a part passes. Those are generic notes, not a second copy of this building.
 
 ## Rows that must never be DONE
 - `photos` = 0 → mark `SKIP no photos`. There is no evidence to build from.
