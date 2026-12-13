@@ -8,6 +8,10 @@ description: Build a building live in Blender (MCP or script) in the exact 6-sta
 Prerequisites: a fitted shell ([`360-outline-fit`](../360-outline-fit/SKILL.md)) and wall-grid coordinates for openings ([`360-metric-grid`](../360-metric-grid/SKILL.md)). **The photos win over the brief** — never model what no photo shows.
 
 ## Build live, one piece at a time
+**Start every building from an empty, unsaved scene**: `blender_client.py --reset` (the factory does it before each
+building), then open only this building's own `.blend`. A session reused from the previous building leaks its meshes
+into the next file. Name every object `<id>_<part>` (`b04_wall_n`); a mesh named after another building fails
+`mesh_check.py` (scene bleed).
 Work in the open Blender scene (via Blender MCP or a scripted session). Add **one piece**, take a small viewport screenshot, check it, continue.
 No MCP in your agent? Start Blender with [scripts/blender_bridge_startup.py](scripts/blender_bridge_startup.py) (GUI or headless, one port per worker) and run scripts in it with [scripts/blender_client.py](scripts/blender_client.py) (`blender_client.py stage1_shell.py -- --args`). The same client also talks to the blender-mcp add-on. Setup, ports and security: [references/blender-bridge.md](references/blender-bridge.md). Each stage is a script in `scripts/` so the model can be rebuilt from scratch in order (record the order in HANDOFF field 2).
 
@@ -43,13 +47,39 @@ def hood(x, y, z, width, depth, tile_mat): ...            # every small roof is 
 | Walls under slopes | trim wall tops under the roof slope — nothing taller than the eave pokes through |
 | Posts | cut post tops cleanly at the roof underside |
 | Cutters/helpers | `hide_render = True` on every cutter/helper (hidden objects do **not** stay hidden when .blend files are merged) |
-| Materials | never leave clay grey; colours per `360-visual-qa` |
+| Materials | never leave clay grey; colours per `360-visual-qa`; viewport colour synced from the shader (below) |
+| Textures | image files packed or inside the scene folder; a missing external image fails `mesh_check.py` |
 
 Check with [scripts/mesh_check.py](scripts/mesh_check.py):
 ```bash
 blender -b wiki/b01/b01_v3.blend --python .claude/skills/360-staged-modelling/scripts/mesh_check.py -- --max-tris 15000 [--collection B01] [--json out.json]
 ```
-It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendered) and, with `--collection`, checks only that building's collection (and its children) in a merged scene. `artifact_gate.py --mesh-check` runs it for you.
+It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendered) and, with `--collection`, checks only that building's collection (and its children) in a merged scene. Helpers are skipped: `hide_render` objects, render-hidden or excluded collections and temporary QA meshes (`_qa_ground`, `*_qa_*`). It also fails, loosely enough that a FAIL is a real error:
+- **scene bleed** (`--building-id b04 --other-ids b01,b02,...`): a mesh named after another building;
+- **outliers** (`--outlier-m 15`): a mesh lying entirely that far from the building's median mesh centre;
+- **floating parts**: lowest point > 0.15 m above the ground and not connected, through meshes within 0.10 m of each
+  other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
+- **gutters on the wrong edge**: a `*gutter*` object nearer the top edge of the sloped roof face next to it than its
+  low eave edge (roof = `*roof*` object or material);
+- **missing textures**: an external image that is neither packed nor on disk.
+`--no-logic` skips the floating and gutter checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
+the other building ids from the queue.
+
+## Materials: sync the viewport colour
+Solid shading shows `mat.diffuse_color`, not the shader, so every material is created (or changed) with both set from
+the same numbers, or a building looks clay-grey in Solid mode while it is coloured in Material Preview:
+```python
+def set_material(mat, rgb_linear, metallic=0.0, roughness=0.7):
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*rgb_linear, 1.0)
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    mat.diffuse_color = (*rgb_linear, 1.0)      # Solid-mode colour = the same linear values
+    mat.metallic, mat.roughness = metallic, roughness
+```
+Put it in `parts_lib.py` and never set a Base Color anywhere else.
 
 ## Safe versioned saves
 - Before saving, verify the open file and scene really hold **this** building (right objects present, right file name prefix).

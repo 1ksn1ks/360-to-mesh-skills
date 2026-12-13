@@ -357,8 +357,9 @@ DEFAULTS = {
     "llm_health_path": "/health", "blender_command": [], "workers": [],
     "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
     "claim_ttl_sec": 900,   # a lease whose heartbeat is older than this is stale (heartbeat every min(60, ttl/3) s)
+    "reset_blender": True,  # wipe the worker's Blender to an empty, unsaved scene before every building (no scene bleed)
 }
-GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection")
+GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m")
 
 
 def resolve_toolkit(td, root, base):
@@ -422,12 +423,15 @@ def gate_cmd(cfg, rel_dir):
             flags.append(f"--max-tris {g['max_tris']}")
         if g.get("collection"):
             flags.append(f'--collection "{g["collection"]}"')
+        if g.get("outlier_m") is not None:
+            flags.append(f"--outlier-m {g['outlier_m']}")
+        flags.append(f'--queue "{cfg["_queue"]}"')
     return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
 
 
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
-    return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], **opts)
+    return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
 
 
 def load_config(path):
@@ -656,6 +660,29 @@ def ensure_blender(cfg, worker):
     return False
 
 
+def reset_blender(cfg, worker):
+    """-> (ok, message). Before every building: the worker's Blender is wiped to an empty, unsaved scene (see
+    blender_client.RESET_CODE), so meshes of the previous building cannot leak into the next .blend. Starts the bridge
+    if nothing listens yet; one retry. Off with "reset_blender": false (or no blender_port)."""
+    port = worker.get("blender_port")
+    if not port or not cfg.get("reset_blender", True):
+        return True, "no reset (no blender_port or reset_blender off)"
+    sys.path.insert(0, str(SKILLS / "360-staged-modelling" / "scripts"))
+    import blender_client
+    token = (worker.get("env") or {}).get("BLENDER_BRIDGE_TOKEN") or os.environ.get("BLENDER_BRIDGE_TOKEN")
+    msg = "not tried"
+    for attempt in (1, 2):
+        if not port_open(port) and not ensure_blender(cfg, worker):
+            msg = f"no Blender on :{port}"
+            continue
+        ok, msg = blender_client.reset(port, 120, token)
+        if ok:
+            return True, msg
+        log(f"[W{worker['id']}] Blender reset on :{port} failed (attempt {attempt}): {msg}")
+        time.sleep(2)
+    return False, msg
+
+
 def scaffold_toolkit(cfg, bid):
     src = cfg.get("_toolkit")
     dst = cfg["_wiki"] / bid.lower() / "scripts" / "ref"
@@ -726,6 +753,7 @@ def build_prompt(cfg, worker, row, pass2):
            f"- {wiki}/{low}/{CLAIM_FILE} is this worker's lease on the building: never edit or delete it. Never touch a building folder that holds a live {CLAIM_FILE} of someone else."]
     if bl:
         iso.append(f"- Blender bridge: BL_PORT={bl}. Always pass BL_PORT={bl} TEMP={worker['tmp']} TMPDIR={worker['tmp']} to anything that talks to Blender. Never use another Blender port.")
+        iso.append(f"- That Blender was wiped to an empty, unsaved scene for {bid}. Open or build only {bid}'s own files; never append, link or import another building's .blend or objects. Name every object {bid}_<part> and always save with save_new.py.")
     else:
         iso.append(f"- Use TEMP={worker['tmp']} for scratch files. Never touch other workers' folders.")
     if pass2:
@@ -894,8 +922,20 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         RECORDS[bid] = {"id": bid, "name": row.get("name", ""), "worker": wid, "state": "RUNNING", "minutes": None,
                         "mode": "pass2" if pass2 else "queue", "log_rel": os.path.relpath(lf, cfg["_root"])}
     write_report(cfg, queue)
-    if worker.get("blender_port") and not port_open(worker["blender_port"]):
-        ensure_blender(cfg, worker)
+    ok, msg = reset_blender(cfg, worker)
+    if not ok:                                              # never build on top of another building's scene
+        log(f"[W{wid}] {bid} NOT started: Blender on :{worker['blender_port']} could not be reset ({msg})")
+        if not lease.lost:
+            queue.set_status(bid, f"NEEDS_REVIEW blender-reset-failed (W{wid})")
+        with STATE_LOCK:
+            RECORDS[bid].update(state="BLENDER RESET FAILED", minutes=0.0)
+        write_report(cfg, queue)
+        return
+    if "RESET_OK" in msg:
+        log(f"[W{wid}] Blender :{worker['blender_port']} reset to an empty scene")
+    elif worker.get("blender_port"):
+        log(f"[W{wid}] WARNING: Blender :{worker['blender_port']} NOT reset (reset_blender is off): {bid} may start "
+            f"inside the previous building's scene")
     t0 = time.time()
     rc, timed_out = run_agent(cfg, worker, build_prompt(cfg, worker, row, pass2), lf, timeout_sec, False, row, lease)
     gate = gate_check(cfg, cfg["_wiki"] / bid.lower())

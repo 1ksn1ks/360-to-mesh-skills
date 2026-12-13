@@ -62,6 +62,16 @@ def _read_json(conn, limit=64 << 20):
     return json.loads(buf.decode("utf-8")) if buf else None
 
 
+def _window_context():
+    """Run agent code with a window in the context (bpy.context.active_object, operators that need a screen):
+    GUI timers have none, and headless Blender loses it after a file load (e.g. blender_client.py --reset)."""
+    wm = bpy.context.window_manager
+    if bpy.context.window is None and wm is not None and len(wm.windows):
+        win = wm.windows[0]
+        return bpy.context.temp_override(window=win, screen=win.screen)
+    return contextlib.nullcontext()
+
+
 def _execute(req):
     if TOKEN and req.get("token") != TOKEN:
         return {"status": "error", "message": "bad or missing token (BLENDER_BRIDGE_TOKEN is set)"}
@@ -76,7 +86,7 @@ def _execute(req):
     out = io.StringIO()
     exit_code = 0
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), _window_context():
             try:
                 exec(compile(code, "<bridge>", "exec"), {"__name__": "__main__", "bpy": bpy})
             except SystemExit as se:

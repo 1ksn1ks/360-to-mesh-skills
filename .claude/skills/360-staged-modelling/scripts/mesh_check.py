@@ -1,26 +1,52 @@
 #!/usr/bin/env python3
-"""mesh_check.py - game-ready geometry check, run INSIDE Blender:
+"""mesh_check.py - game-ready geometry + builder-logic check, run INSIDE Blender:
 
     blender -b FILE.blend --python mesh_check.py -- [--max-tris 15000] [--collection NAME]
                                                      [--open-prefix card_,leaf,decal,plane_] [--json OUT.json]
+                                                     [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
+                                                     [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
+                                                     [--helper-pattern '(^|_)qa(_|$)']
 
-Rules
+Which objects count
   * meshes are checked AFTER modifiers (evaluated depsgraph): booleans, arrays, mirrors, bevels count as rendered
+  * helpers are ignored everywhere: hide_render objects (cutters), objects in render-hidden or view-layer-excluded
+    collections, and temporary QA meshes whose object or collection name matches --helper-pattern (_qa_ground ...)
+  * --collection NAME: check only objects in that collection and its child collections (one building of a merged
+    scene); without it every renderable mesh in the file is checked
+
+Geometry rules
   * total triangles of the checked objects <= --max-tris (default 15000)
   * solid meshes: zero non-manifold edges (nm 0) and closed
   * open card/plane meshes (name starts with one of --open-prefix, or custom property "open_card" = 1):
     boundary edges are allowed, but no stray (wire) edges, no edges shared by > 2 faces, no loose verts
-  * objects with hide_render = True (cutters/helpers) are ignored
-  * --collection NAME: check only objects in that collection and its child collections (one building of a merged
-    scene); without it every renderable mesh in the file is checked
+
+Scene bleed (one building per file)
+  * --other-ids: FAIL if a mesh anywhere in the file is named after ANOTHER building (b02_wall, B02.roof, b02 ... in
+    b04's file; the id must be followed by a non-alphanumeric character or the end of the name)
+  * --outlier-m M (0 = off): FAIL if a checked mesh lies entirely more than M metres from the median centre of the
+    checked meshes (a part left over from another building or dropped far away); needs >= 3 meshes
+
+Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real modelling error)
+  * floating parts: a mesh whose lowest point is more than --float-m (0.15 m) above the ground (--ground-z, else the
+    lowest checked point) and that is not connected, through meshes within --touch-m (0.10 m) of each other, to
+    anything that reaches the ground
+  * gutters on the wrong edge: an object named *gutter* must hang at the LOW edge (eave) of the sloped roof face
+    nearest to it (objects named *roof* or using a *roof* material; faces up to 60 deg steep), not at its top edge
+    or ridge. Flat roofs (< 0.3 m rise over the face) are skipped.
+  * missing textures: an image used in the file that is an external file, not packed, and not on disk
 Exit code 0 = pass, 1 = fail, 2 = usage error (unknown collection). Usable in scripts and CI.
 """
 import json
+import os
+import re
+import statistics
 import sys
 
 
 def parse(argv):
-    args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None}
+    args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
+            "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
+            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)"}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -35,6 +61,22 @@ def parse(argv):
                 args["collection"] = val; i += 2
             elif key == "--json":
                 args["json"] = val; i += 2
+            elif key == "--building-id":
+                args["building_id"] = val; i += 2
+            elif key == "--other-ids":
+                args["other_ids"] = [p.strip() for p in val.split(",") if p.strip()]; i += 2
+            elif key == "--outlier-m":
+                args["outlier_m"] = float(val); i += 2
+            elif key == "--ground-z":
+                args["ground_z"] = float(val); i += 2
+            elif key == "--float-m":
+                args["float_m"] = float(val); i += 2
+            elif key == "--touch-m":
+                args["touch_m"] = float(val); i += 2
+            elif key == "--helper-pattern":
+                args["helper_pattern"] = val; i += 2
+            elif key == "--no-logic":
+                args["logic"] = False; i += 1
             else:
                 i += 1
     return args
@@ -52,11 +94,170 @@ def objects_in(coll):
     return out
 
 
+def named_after(name, bid):
+    """True if `name` starts with building id `bid` followed by a non-alphanumeric char or the end (b1 != b10_x)."""
+    n, b = name.lower(), bid.lower()
+    return n.startswith(b) and (len(n) == len(b) or not n[len(b)].isalnum())
+
+
+def helper_set(bpy, qa_rx):
+    """objects that never render or are temporary QA meshes (by object or collection name)."""
+    def is_qa(name):
+        return bool(qa_rx.search(re.sub(r"\.\d{3}$", "", name)))
+
+    off = set()
+
+    def walk(lc, hidden):
+        hidden = hidden or lc.exclude or lc.collection.hide_render or is_qa(lc.collection.name)
+        if hidden:
+            off.add(lc.collection.name)
+        for ch in lc.children:
+            walk(ch, hidden)
+    sc = bpy.context.scene
+    if sc is not None and len(sc.view_layers):
+        walk(sc.view_layers[0].layer_collection, False)
+    return {ob.name for ob in bpy.data.objects
+            if ob.hide_render or is_qa(ob.name) or any(c.name in off for c in ob.users_collection)}
+
+
+def missing_images(bpy):
+    out = []
+    for img in bpy.data.images:
+        if img.users == 0 or img.source not in ("FILE", "SEQUENCE", "MOVIE", "TILED"):
+            continue
+        if img.packed_file is not None or len(getattr(img, "packed_files", [])):
+            continue
+        raw = img.filepath_raw or img.filepath
+        if not raw:
+            continue
+        path = bpy.path.abspath(raw, library=img.library).replace("<UDIM>", "1001").replace("<UVTILE>", "u1_v1")
+        if not os.path.exists(os.path.normpath(path)):
+            out.append((img.name, raw))
+    return out
+
+
+class Geo:
+    """world-space triangles of one evaluated mesh object."""
+
+    def __init__(self, name, verts, tris):
+        from mathutils.bvhtree import BVHTree
+        self.name, self.verts, self.tris = name, verts, tris
+        self.lo = [min(v[k] for v in verts) for k in range(3)]
+        self.hi = [max(v[k] for v in verts) for k in range(3)]
+        self.tree = BVHTree.FromPolygons(verts, tris, epsilon=0.0)
+
+    def center(self):
+        return [(a + b) / 2 for a, b in zip(self.lo, self.hi)]
+
+    def gap(self, other):
+        """distance between the two bounding boxes (0 if they overlap)."""
+        d = [max(0.0, other.lo[k] - self.hi[k], self.lo[k] - other.hi[k]) for k in range(3)]
+        return sum(x * x for x in d) ** 0.5
+
+
+def touching(a, b, tol, cap=4000):
+    if a.gap(b) > tol:
+        return False
+    if a.tree.overlap(b.tree):
+        return True
+    for p, q in ((a, b), (b, a)):
+        step = max(1, len(p.verts) // cap)
+        for v in p.verts[::step]:
+            hit = q.tree.find_nearest(v, tol)
+            if hit[0] is not None:
+                return True
+    return False
+
+
+def floating_parts(geos, ground, float_m, touch_m):
+    """names of meshes that are neither near the ground nor connected (via touching meshes) to one that is."""
+    grounded = [g for g in geos if g.lo[2] <= ground + float_m]
+    reached = {g.name for g in grounded}
+    todo = list(grounded)
+    rest = [g for g in geos if g.name not in reached]
+    while todo and rest:
+        cur = todo.pop()
+        nxt = []
+        for g in rest:
+            if touching(cur, g, touch_m):
+                reached.add(g.name)
+                todo.append(g)
+            else:
+                nxt.append(g)
+        rest = nxt
+    return [(g.name, g.lo[2] - ground) for g in rest]
+
+
+def roof_region(roof, tri_index, max_angle_deg=10.0):
+    """z-range of the planar region (normals within max_angle) around one upward-facing roof triangle."""
+    import math
+    from mathutils import Vector
+    vs, ts = roof.verts, roof.up_tris
+    normals = [(Vector(vs[t[1]]) - Vector(vs[t[0]])).cross(Vector(vs[t[2]]) - Vector(vs[t[0]])).normalized() for t in ts]
+    edge_map = {}
+    for i, t in enumerate(ts):
+        for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            edge_map.setdefault(tuple(sorted(e)), []).append(i)
+    cos_max = math.cos(math.radians(max_angle_deg))
+    seen, stack = {tri_index}, [tri_index]
+    while stack:
+        i = stack.pop()
+        t = ts[i]
+        for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            for j in edge_map.get(tuple(sorted(e)), []):
+                if j not in seen and normals[j].dot(normals[tri_index]) >= cos_max:
+                    seen.add(j)
+                    stack.append(j)
+    zs = [vs[k][2] for i in seen for k in ts[i]]
+    return min(zs), max(zs)
+
+
+def gutter_problems(bpy, geos):
+    """gutters that sit nearer the top edge of their roof face than its low (eave) edge."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    roofs = []
+    for g in geos:
+        ob = bpy.data.objects[g.name]
+        mats = " ".join(s.material.name for s in ob.material_slots if s.material).lower()
+        if "roof" in g.name.lower() or "roof" in mats:
+            up = []
+            for t in g.tris:
+                n = (Vector(g.verts[t[1]]) - Vector(g.verts[t[0]])).cross(Vector(g.verts[t[2]]) - Vector(g.verts[t[0]]))
+                if n.length > 1e-12 and n.normalized().z > 0.5:       # roof surface (slope <= 60 deg), not the
+                    up.append(t)                                       # near-vertical edge faces of a thick slab
+            if up:
+                g.up_tris = up
+                g.up_tree = BVHTree.FromPolygons(g.verts, up, epsilon=0.0)
+                roofs.append(g)
+    out = []
+    for g in geos:
+        if "gutter" not in g.name.lower() or g in roofs or not roofs:
+            continue
+        c = Vector(g.center())
+        best = None
+        for r in roofs:
+            loc, _n, idx, dist = r.up_tree.find_nearest(c)
+            if loc is not None and (best is None or dist < best[2]):
+                best = (r, idx, dist)
+        if best is None or best[2] > 3.0:
+            continue
+        zlo, zhi = roof_region(best[0], best[1])
+        if zhi - zlo < 0.3:                                   # flat roof: no "low edge" to test
+            continue
+        if abs(c.z - zhi) < abs(c.z - zlo):
+            out.append(f"{g.name}: gutter at z {c.z:.2f} sits at the TOP edge of roof face '{best[0].name}' "
+                       f"(face rises {zlo:.2f} -> {zhi:.2f}); gutters hang at the low eave edge")
+    return out
+
+
 def main():
     import bmesh
     import bpy
 
     args = parse(sys.argv)
+    qa_rx = re.compile(args["helper_pattern"], re.I)
+    helpers = helper_set(bpy, qa_rx)
     if args["collection"]:
         coll = bpy.data.collections.get(args["collection"])
         if coll is None:
@@ -66,23 +267,29 @@ def main():
     else:
         objs = list(bpy.data.objects)
     dg = bpy.context.evaluated_depsgraph_get()
-    total_tris, failures, per = 0, [], {}
+    total_tris, failures, per, geos = 0, [], {}, []
     for ob in objs:
-        if ob.type != "MESH" or ob.hide_render:
+        if ob.type != "MESH" or ob.name in helpers:
             continue
         ev = ob.evaluated_get(dg)
         me = ev.to_mesh()
         bm = bmesh.new()
         bm.from_mesh(me)
+        me.calc_loop_triangles()
+        mw = ev.matrix_world
+        verts = [tuple(mw @ v.co) for v in me.vertices]
+        tris = [tuple(t.vertices) for t in me.loop_triangles]
         ev.to_mesh_clear()
-        tris = sum(len(f.verts) - 2 for f in bm.faces)
-        total_tris += tris
+        if tris:
+            geos.append(Geo(ob.name, verts, tris))
+        tris_n = sum(len(f.verts) - 2 for f in bm.faces)
+        total_tris += tris_n
         is_open = ob.name.lower().startswith(tuple(args["open"])) or bool(ob.get("open_card"))
         stray = [e for e in bm.edges if len(e.link_faces) == 0]
         over = [e for e in bm.edges if len(e.link_faces) > 2]
         boundary = [e for e in bm.edges if len(e.link_faces) == 1]
         loose = [v for v in bm.verts if not v.link_edges]
-        rec = {"tris": tris, "open_card": is_open, "stray": len(stray), "over2": len(over), "boundary": len(boundary), "loose": len(loose)}
+        rec = {"tris": tris_n, "open_card": is_open, "stray": len(stray), "over2": len(over), "boundary": len(boundary), "loose": len(loose)}
         if is_open:
             if stray or over or loose:
                 failures.append(f"{ob.name}: open card has stray={len(stray)} >2-face={len(over)} loose_verts={len(loose)}")
@@ -96,12 +303,53 @@ def main():
     print(f"mesh_check: {scope}, {len(per)} meshes, triangles={total_tris} (max {args['max_tris']}, after modifiers)")
     if total_tris > args["max_tris"]:
         failures.append(f"triangle budget exceeded: {total_tris} > {args['max_tris']}")
+
+    # ---- scene bleed: another building's objects (whole file), outliers (checked meshes)
+    own = (args["building_id"] or "").lower()
+    others = [i for i in args["other_ids"] if i.lower() != own]
+    bleed = []
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or ob.name in helpers or (own and named_after(ob.name, own)):
+            continue
+        hit = next((i for i in others if named_after(ob.name, i)), None)
+        if hit:
+            bleed.append(ob.name)
+            failures.append(f"scene bleed: '{ob.name}' is named after building {hit}, not {args['building_id'] or 'this one'}"
+                            f" (left over from another building's session?)")
+    outliers = []
+    if args["outlier_m"] > 0 and len(geos) >= 3:
+        med = [statistics.median(g.center()[k] for g in geos) for k in range(3)]
+        for g in geos:
+            d = [max(0.0, g.lo[k] - med[k], med[k] - g.hi[k]) for k in range(3)]
+            dist = sum(x * x for x in d) ** 0.5
+            if dist > args["outlier_m"]:
+                outliers.append(g.name)
+                failures.append(f"outlier: '{g.name}' lies {dist:.1f} m from the building's median centre "
+                                f"(> --outlier-m {args['outlier_m']:g}): another building's part, or dropped far away?")
+
+    # ---- builder logic
+    logic = {"floating": [], "gutters": [], "missing_images": []}
+    if args["logic"] and geos:
+        ground = args["ground_z"] if args["ground_z"] is not None else min(g.lo[2] for g in geos)
+        for name, h in floating_parts(geos, ground, args["float_m"], args["touch_m"]):
+            logic["floating"].append(name)
+            failures.append(f"floating: '{name}' starts {h:.2f} m above the ground (z {ground:.2f}) and touches nothing "
+                            f"that reaches the ground (within {args['touch_m']:g} m)")
+        for msg in gutter_problems(bpy, geos):
+            logic["gutters"].append(msg.split(":", 1)[0])
+            failures.append("gutter: " + msg)
+    for name, raw in missing_images(bpy):
+        logic["missing_images"].append({"image": name, "filepath": raw})
+        failures.append(f"missing texture: image '{name}' is not packed and not on disk ({raw})")
+
     for f in failures:
         print("FAIL", f)
     print("mesh_check:", "FAIL" if failures else "PASS")
     if args["json"]:
         with open(args["json"], "w", encoding="utf-8") as fh:
-            json.dump({"scope": scope, "triangles": total_tris, "max_tris": args["max_tris"], "failures": failures, "objects": per}, fh, indent=1)
+            json.dump({"scope": scope, "triangles": total_tris, "max_tris": args["max_tris"], "failures": failures,
+                       "scene_bleed": bleed, "outliers": outliers, "logic": logic, "helpers": sorted(helpers),
+                       "objects": per}, fh, indent=1)
     sys.exit(1 if failures else 0)
 
 

@@ -20,13 +20,18 @@ A building may only be marked DONE when its folder holds ALL required artifacts,
   * freshness: at least one sbs* and one walk* image must be NEWER than the newest .blend (re-render the final QA
     after the last save, so the evidence shows the version that is handed in). --fresh-slack allows clock jitter.
 Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless on the newest .blend
-(--blender PATH, --max-tris, --collection); its exit code must be 0.
+(--blender PATH, --max-tris, --collection); its exit code must be 0. Besides nm/closed/triangles it then also fails
+  * scene bleed: a mesh named after ANOTHER building of the scene (ids from the queue, --queue, default
+    <building_dir>/../index.md, plus sibling building folders), e.g. b02_* meshes inside b04's file;
+  * outliers: a mesh lying entirely more than --outlier-m (default 15 m; 0 = off) from the median mesh centre;
+  * builder logic: floating parts, gutters at the top edge of a sloped roof, missing (unpacked) image textures.
 
 Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
 folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
 
 Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 200] [--photos N] [--strict]
-                         [--mesh-check [--blender PATH] [--max-tris 15000] [--collection NAME]] [--json]
+                         [--mesh-check [--blender PATH] [--max-tris 15000] [--collection NAME] [--queue FILE]
+                                       [--outlier-m 15]] [--json]
 Exit:   0 pass, 1 fail (report lists exactly what is missing), 2 usage error
 Python 3.8+, stdlib only; Pillow is optional but recommended (real image decode).
 """
@@ -176,11 +181,43 @@ def image_problem(p, min_dim):
 
 
 # ----------------------------------------------------------------------------- optional mesh_check
-def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900):
+def known_building_ids(bdir, queue=None):
+    """ids of the OTHER buildings of the scene: the queue's id column plus sibling folders that hold a HANDOFF.md
+    or a .blend."""
+    bdir = Path(bdir)
+    ids = set()
+    q = Path(queue) if queue else bdir.parent / "index.md"
+    if q.is_file():
+        col = None
+        for line in q.read_text(encoding="utf-8", errors="ignore").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.strip().startswith("|") else []
+            if not cells:
+                col = None if not line.strip() else col
+                continue
+            low = [c.lower() for c in cells]
+            if "id" in low:
+                col = low.index("id")
+            elif col is not None and col < len(cells) and cells[col] and not set(cells[col]) <= set("-: "):
+                ids.add(cells[col])
+    if bdir.parent.is_dir():
+        for d in bdir.parent.iterdir():
+            if d.is_dir() and ((d / "HANDOFF.md").is_file() or any(d.glob("*.blend"))):
+                ids.add(d.name)
+    return sorted(i for i in ids if i.lower() != bdir.name.lower() and re.match(r"^[\w\-]+$", i))
+
+
+def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
+                   other_ids=(), outlier_m=15.0):
     exe = blender or os.environ.get("BLENDER") or "blender"
     cmd = [exe, "-b", str(blend), "--python", str(MESH_CHECK), "--", "--max-tris", str(max_tris)]
     if collection:
         cmd += ["--collection", collection]
+    if building_id:
+        cmd += ["--building-id", building_id]
+    if other_ids:
+        cmd += ["--other-ids", ",".join(other_ids)]
+    if outlier_m:
+        cmd += ["--outlier-m", str(outlier_m)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
@@ -188,12 +225,12 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
     except subprocess.TimeoutExpired:
         return False, f"mesh_check timed out after {timeout} s"
     lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.startswith(("mesh_check", "FAIL"))]
-    return r.returncode == 0, " | ".join(lines[-8:]) or f"exit {r.returncode}"
+    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}"
 
 
 # ----------------------------------------------------------------------------- gate
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
-                   mesh_check=False, blender=None, max_tris=15000, collection=None):
+                   mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -304,7 +341,8 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             missing.append("mesh_check: no valid .blend to check")
             checks["mesh_check"] = False
         else:
-            ok, mesh_report = run_mesh_check(newest, blender, max_tris, collection)
+            ok, mesh_report = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
+                                             other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m)
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
@@ -325,6 +363,9 @@ def main(argv=None):
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
     ap.add_argument("--max-tris", type=int, default=15000)
     ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
+    ap.add_argument("--queue", help="queue file listing the scene's building ids (default <building_dir>/../index.md)")
+    ap.add_argument("--outlier-m", type=float, default=15.0,
+                    help="--mesh-check: fail a mesh lying entirely this far from the median mesh centre (0 = off)")
     ap.add_argument("--json", action="store_true", help="print a JSON report")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
@@ -332,7 +373,7 @@ def main(argv=None):
         print(f"error: {bdir} is not a directory", file=sys.stderr)
         return 2
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
-                         a.mesh_check, a.blender, a.max_tris, a.collection)
+                         a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")

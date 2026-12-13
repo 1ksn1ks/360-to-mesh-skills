@@ -1,5 +1,5 @@
 {
-  "_comment": "Paths are relative to this file (scene_root) or absolute. toolkit_dir: leave empty to use the toolkit that ships with this runner (.claude/skills/360-metric-grid/scripts); a relative path is looked up in the scene root, next to this file, then in the skills repo, and the runner refuses to start if it is missing. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port} {skills_dir}. blender_command (also {skills_dir}) starts the bridge that ships with the skills; it is only launched when nothing listens on the worker's blender_port. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket. Commands with --yolo / --dangerously-skip-permissions run UNATTENDED: only inside a container/VM or as a dedicated OS user (see execution-modes.md).",
+  "_comment": "Paths are relative to this file (scene_root) or absolute. toolkit_dir: leave empty to use the toolkit that ships with this runner (.claude/skills/360-metric-grid/scripts); a relative path is looked up in the scene root, next to this file, then in the skills repo, and the runner refuses to start if it is missing. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port} {skills_dir}. blender_command (also {skills_dir}) starts the bridge that ships with the skills; it is only launched when nothing listens on the worker's blender_port. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket. Commands with --yolo / --dangerously-skip-permissions run UNATTENDED: only inside a container/VM or as a dedicated OS user (see execution-modes.md). gate.mesh_check runs mesh_check.py in Blender (gate.blender, else $BLENDER, else blender on PATH): geometry, scene bleed (another building's meshes), outliers beyond gate.outlier_m metres, floating parts, gutters on the wrong roof edge, missing textures; set it to false only on a machine without Blender. reset_blender wipes each worker's Blender to an empty, unsaved scene before every building.",
   "scene_root": ".",
   "wiki_dir": "wiki",
   "queue_path": "wiki/index.md",
@@ -25,8 +25,9 @@
     "min_dim": 200,
     "strict": false,
     "fresh_slack": 5,
-    "mesh_check": false,
+    "mesh_check": true,
     "blender": null,
+    "outlier_m": 15,
     "max_tris": 15000,
     "collection": null
   },
@@ -37,6 +38,7 @@
     "--dangerously-skip-permissions"
   ],
   "prompt_via_stdin": false,
+  "reset_blender": true,
   "llm_health_path": "/health",
   "blender_command": [
     "blender",

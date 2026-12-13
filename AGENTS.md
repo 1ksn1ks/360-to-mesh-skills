@@ -17,6 +17,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame.
 - 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
 - ≤ 15k triangles per building; solid meshes `nm 0` and closed (open cards/planes excepted).
+- Every building starts from an empty Blender scene (`blender_client.py --reset`); never append another building's objects; name objects `<id>_<part>`.
 - Two-question QA on every part; a defect visible from even one angle fails the building.
 - A building is only DONE when `360-build-factory/scripts/artifact_gate.py` exits 0.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
