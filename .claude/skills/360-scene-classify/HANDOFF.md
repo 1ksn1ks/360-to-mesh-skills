@@ -24,6 +24,13 @@ No building blend. The code is `360-scene-classify` and `360-interior`. The synt
 
 Local tests passed (`tests/test_scene_classify.py` plus the exterior queue, detail, judge and repair tests). Next: PR, CI, squash-merge. Real footage is still untested. Running without `--vlm-url` prints the cue-backend warning and abstains unless the sky or ceiling cue is strong. Status: tests green locally.
 
+Second review (2026-12-13), fixed on main: cues no longer route interior (an overcast sky read as a 0.92 interior);
+frames carry sharpness / blurry / dark; room_planes levels (`--up`), orients walls to the cameras, merges split
+slabs, closes L / U rooms with a corner test (the old polygon gave 12792 m2 for an 18 m2 L room and called it
+closed) and checks ceiling height; scale_ref takes several references (spread check) and `--expect-factor`;
+`views.py --mode room --planes`. Still untested on real footage: alignment through doorways and plain-wall
+dense depth (see references/sources.md, "Real indoor footage").
+
 ## 5. QA images
 
 None. The synthetic frames are painted PNGs in `examples/synthetic_interior/scene/raw/frames/`. The room walk rig is `views.py --mode room` (24 looks plus ceiling and floor), checked as JSON, not rendered.

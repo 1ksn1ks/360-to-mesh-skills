@@ -24,6 +24,9 @@ Backends
 
 A frame whose confidence is below --min-confidence (0.70), or whose label is not one of the three,
 is stored as scene_type mixed, label mixed/needs-review. The model's preference is kept on `guess`.
+The cue backend never routes interior by itself (an overcast sky looks like a white ceiling): it
+abstains with guess interior. Each frame also gets sharpness, luma and quality flags (blurry relative
+to the batch median, dark below a mean luma). Flags do not change the label.
 numpy + Pillow. Exit 0 ok, 1 endpoint/classification error, 2 usage.
 """
 import argparse
@@ -47,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scene_route  # noqa: E402
 
 MIN_CONFIDENCE = 0.70
+CUE_INTERIOR_CAP = 0.65   # cues alone never route a frame interior (overcast sky looks like a ceiling)
 CANON = {
     "interior": "interior", "indoor": "interior", "inside": "interior",
     "exterior": "exterior", "outdoor": "exterior", "outside": "exterior",
@@ -145,12 +149,46 @@ def classify_cues(image, min_confidence):
         return decide("mixed", conf, min_confidence,
                       "ceiling plus a sky opening (door or window)", "local-cues")
     if ceil_top >= 0.45 and s["sky_all"] < 0.05 and s["floor_drop"] > 25:
-        conf = min(0.97, 0.62 + 0.30 * ceil_top)
-        return decide("interior", conf, min_confidence,
-                      "bright ceiling, darker floor, no sky", "local-cues")
+        # A bright neutral top over darker ground is also an overcast sky over a yard. Pixels alone
+        # cannot tell the two apart, so this cue never routes interior by itself: it abstains with
+        # guess interior. Use --backend vlm (or clip) to confirm. A false interior would drop the
+        # GPS exterior path; a review only costs a look.
+        return decide("interior", min(CUE_INTERIOR_CAP, min_confidence - 0.01), min_confidence,
+                      "bright neutral top over a darker floor: a white ceiling or an overcast sky "
+                      "(cues cannot tell; confirm with --backend vlm)", "local-cues", guess="interior")
     return decide(None, 0.35, min_confidence,
                   "cues not decisive (sky_top %.2f, ceil_top %.2f, sky_all %.2f)" % (sky_top, ceil_top, s["sky_all"]),
                   "local-cues")
+
+
+def frame_quality(image):
+    """Sharpness (variance of a 4-neighbour Laplacian on grey, long side <= 512 px) and mean luma 0..255."""
+    im = image.convert("L")
+    w, h = im.size
+    k = max(w, h) / 512.0
+    if k > 1:
+        im = im.resize((max(8, int(w / k)), max(8, int(h / k))))
+    g = np.asarray(im, np.float32)
+    if g.shape[0] < 3 or g.shape[1] < 3:
+        return {"sharpness": 0.0, "luma": float(g.mean()) if g.size else 0.0}
+    lap = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    return {"sharpness": round(float(lap.var()), 3), "luma": round(float(g.mean()), 2)}
+
+
+def flag_quality(records, blur_ratio=0.35, dark_luma=40.0):
+    """Blur is judged against this batch's median sharpness (scores only compare within one clip).
+    Dark is an absolute mean luma. Flags do not change the label; flagged frames are not evidence for
+    colours, grids or overlays."""
+    vals = [r["sharpness"] for r in records if isinstance(r.get("sharpness"), (int, float))]
+    med = float(np.median(vals)) if vals else 0.0
+    for r in records:
+        q = []
+        if med > 0 and isinstance(r.get("sharpness"), (int, float)) and r["sharpness"] < blur_ratio * med:
+            q.append("blurry")
+        if isinstance(r.get("luma"), (int, float)) and r["luma"] < dark_luma:
+            q.append("dark")
+        r["quality"] = q
+    return records
 
 
 def _data_url(image):
@@ -295,6 +333,8 @@ def classify_frame(rec, backend, min_confidence, vlm_url, vlm_model, timeout, cl
         out = classify_cues(image, min_confidence)
     keep = {k: rec[k] for k in rec if not k.startswith("_")}
     keep.update(out)
+    if image is not None:
+        keep.update(frame_quality(image))
     if "name" not in keep:
         keep["name"] = os.path.splitext(rec.get("_base") or "frame")[0]
     if "file" not in keep:
@@ -339,6 +379,9 @@ def main(argv=None):
     ap.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE)
     ap.add_argument("--timeout", type=float, default=120.0)
     ap.add_argument("--no-queue", action="store_true", help="do not edit the queue")
+    ap.add_argument("--blur-ratio", type=float, default=0.35,
+                    help="flag a frame blurry below this fraction of the batch median sharpness")
+    ap.add_argument("--dark-luma", type=float, default=40.0, help="flag a frame dark below this mean luma (0-255)")
     a = ap.parse_args(argv)
 
     scene = Path(a.scene).expanduser() if a.scene else None
@@ -386,6 +429,7 @@ def main(argv=None):
         print("classify_scene: VLM endpoint unreachable (%s). Not falling back to cues." % exc, file=sys.stderr)
         return 1
 
+    flag_quality(done, a.blur_ratio, a.dark_luma)
     by_base = {}
     for rec in done:
         by_base[os.path.basename(rec.get("file") or "")] = rec
@@ -404,7 +448,10 @@ def main(argv=None):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     n_review = sum(1 for r in done if r["needs_review"])
-    print("classify_scene: %d frames, %d mixed/needs-review, backend %s -> %s" % (len(done), n_review, backend, out_path))
+    n_blur = sum(1 for r in done if "blurry" in r.get("quality", []))
+    n_dark = sum(1 for r in done if "dark" in r.get("quality", []))
+    print("classify_scene: %d frames, %d mixed/needs-review, %d blurry, %d dark, backend %s -> %s"
+          % (len(done), n_review, n_blur, n_dark, backend, out_path))
     for bid, info in buildings.items():
         print("  %s -> %s (%s)" % (bid, info["label"], info["reason"]))
 

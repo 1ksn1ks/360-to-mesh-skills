@@ -31,12 +31,15 @@ A building label is the unanimous confident vote of its frames (photo-index pref
 
 ## Backends
 - **vlm** (preferred when you have a vision endpoint). `POST` to an OpenAI-compatible `/v1/chat/completions` URL, one image per request, the same shape as `360-build-factory/scripts/visual_judge.py`. Any server that speaks that API can answer, including an InternVL server ([OpenGVLab/InternVL](https://github.com/OpenGVLab/InternVL) code is MIT). `SCENE_CLASSIFY_API_KEY` is sent as a Bearer token and never printed. If the endpoint is down the command exits 1 and does **not** fall back to cues.
-- **cues** (default local fallback, what CI runs). A small sky-versus-ceiling check on the original pixels. Strong sky band → exterior. Bright neutral ceiling, darker floor, no sky → interior. Ceiling plus a sky-coloured opening → mixed. Anything else abstains. This is not Places365 and not CLIP. The script prints that it is on the cue backend.
+- **cues** (default local fallback, what CI runs). A small sky-versus-ceiling check on the original pixels. Strong blue sky band → exterior. Ceiling plus a sky-coloured opening → mixed. A bright neutral top over a darker floor is **never routed interior by cues**: an overcast sky looks the same, and a false interior drops the GPS exterior path. It abstains (`mixed/needs-review`, `guess: interior`); confirm with vlm or clip. A blue-painted ceiling can still read as sky. This is not Places365 and not CLIP. The script prints that it is on the cue backend.
 - **clip** (optional, not used in CI). OpenCLIP zero-shot, the `create_model_and_transforms` snippet in the [open_clip README](https://github.com/mlfoundations/open_clip/blob/main/README.md). Downloads weights. A model name containing `siglip` uses sigmoid scores; others use the README's softmax. Needs `open_clip` and torch, which this repo does not install.
 
 `auto` uses vlm when `--vlm-url` is set, otherwise cues. Clip runs only with `--backend clip`.
 
 Why these and not a bundled Places365 or HorizonNet head: [references/sources.md](references/sources.md).
+
+## Frame quality
+Every frame also gets `sharpness` (variance of the Laplacian), `luma` and `quality` flags: `blurry` below `--blur-ratio` (0.35) of this batch's median sharpness, `dark` below `--dark-luma` (40). Sharpness only compares within one clip. Flags do not change the label; a flagged frame is not evidence for colours, grids or overlays, and is the first to drop before SfM.
 
 ## After it runs
 Update the building `HANDOFF.md` if any frame is `mixed/needs-review` (field 4: which frames, and that they were not guessed). Then follow [scene_route.py](scripts/scene_route.py):

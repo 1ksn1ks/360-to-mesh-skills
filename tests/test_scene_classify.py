@@ -128,9 +128,27 @@ def test_routing():
 
 
 def test_cues_and_scores():
-    for kind, label in (("exterior", "exterior"), ("interior", "interior"), ("mixed", "mixed")):
+    for kind, label in (("exterior", "exterior"), ("mixed", "mixed")):
         got = cs.classify_cues(make_room.paint(kind), 0.70)
         check("cue " + kind, got["label"] == label and not got["needs_review"], got["reason"])
+    # a bright neutral top is a ceiling OR an overcast sky: cues abstain and keep the guess
+    got = cs.classify_cues(make_room.paint("interior"), 0.70)
+    check("cue interior abstains with guess", got["needs_review"] and got["guess"] == "interior", got["reason"])
+    from PIL import ImageDraw
+    over = Image.new("RGB", (160, 120), (120, 110, 95))
+    dr = ImageDraw.Draw(over)
+    dr.rectangle([0, 0, 160, 50], fill=(215, 217, 220))
+    dr.rectangle([0, 90, 160, 120], fill=(70, 80, 50))
+    got = cs.classify_cues(over, 0.70)
+    check("overcast exterior is not routed interior", got["needs_review"] and got["label"] != "interior", got["reason"])
+    sharp = make_room.paint("mixed")
+    from PIL import ImageFilter
+    recs = [dict(cs.frame_quality(sharp)), dict(cs.frame_quality(sharp)),
+            dict(cs.frame_quality(sharp.filter(ImageFilter.GaussianBlur(6)))),
+            dict(cs.frame_quality(Image.new("RGB", (160, 120), (20, 18, 15))))]
+    cs.flag_quality(recs)
+    check("blurry and dark flagged", recs[0]["quality"] == [] and "blurry" in recs[2]["quality"]
+          and "dark" in recs[3]["quality"], str([r["quality"] for r in recs]))
     amb = cs.classify_cues(make_room.paint("ambiguous"), 0.70)
     check("cue abstains", amb["label"] == "mixed/needs-review" and amb["needs_review"], amb["reason"])
     low = cs.decide("interior", 0.4, 0.70, "weak", "vlm")
@@ -154,11 +172,14 @@ def test_vlm_and_cli():
             check("cue cli", rc.returncode == 0, rc.stderr[-400:] + rc.stdout[-400:])
             doc = json.loads((scene / "wiki" / "frame_scene.json").read_text(encoding="utf-8"))
             by = {r["name"]: r for r in doc["frames"]}
-            check("cue frames", by["inside"]["scene_type"] == "interior" and by["doorway"]["label"] == "mixed"
+            check("cue frames", by["inside"]["label"] == "mixed/needs-review" and by["inside"]["guess"] == "interior"
+                  and by["doorway"]["label"] == "mixed"
                   and by["outside"]["scene_type"] == "exterior", str({k: v["label"] for k, v in by.items()}))
+            check("frame quality recorded", all("sharpness" in r and "quality" in r for r in by.values()))
             check("frames.json still loads", "inside" in load_frames(str(scene / "wiki" / "frame_scene.json")))
             queue = (scene / "wiki" / "index.md").read_text(encoding="utf-8")
-            check("queue routed", "| r01 |" in queue and queue.count("interior") >= 1 and "mixed" in queue and "exterior" in queue, queue)
+            check("queue routed", "| r01 |" in queue and "mixed/needs-review" in queue and "| mixed |" in queue
+                  and "exterior" in queue, queue)
             raw_before = (scene / "raw" / "frames.json").read_text(encoding="utf-8")
             check("raw untouched", "scene_type" not in raw_before)
             bad = subprocess.run([sys.executable, str(CLASSIFY / "classify_scene.py"), "--frames", str(scene / "raw" / "frames.json"),
@@ -176,6 +197,10 @@ def test_vlm_and_cli():
             # one image per request, and the prompt does not carry a building name from the wiki
             check("one image per request", len(Handler.bodies) == 3 and all(b.decode("utf-8").count('"type": "image_url"') == 1 for b in Handler.bodies))
             check("no queue text in the request", all(b"r01" not in b and b"HANDOFF" not in b for b in Handler.bodies))
+            rc = subprocess.run([sys.executable, str(CLASSIFY / "classify_scene.py"), "--scene", str(scene),
+                                 "--backend", "vlm", "--vlm-url", url], capture_output=True, text=True)
+            queue = (scene / "wiki" / "index.md").read_text(encoding="utf-8")
+            check("vlm routes the room interior", rc.returncode == 0 and "| interior |" in queue, queue)
 
             grey = Path(td) / "grey"
             grey.mkdir()
@@ -247,6 +272,24 @@ def test_scale_planes_join_qa():
               and any(n[1] > 0.9 for n in normals) and any(n[1] < -0.9 for n in normals),
               str(normals))
         check("floor area", abs(body["floor_area_m2"] - 12.0) < 0.5, str(body["floor_area_m2"]))
+        check("ceiling height", abs(body["ceiling_height_m"] - 2.5) < 0.02, str(body["ceiling_height_m"]))
+        test_room_shapes(np, td)
+
+        multi = {"refs": [{"method": "tape", "nominal_m": 3.0, "measured_units": 1.5},
+                          {"method": "door_height", "nominal_m": 2.0, "a_units": [0, 0, 0], "b_units": [0, 0, 1.0]}]}
+        rep = scale_ref.combine(multi)
+        check("two refs agree", abs(rep["factor"] - 2.0) < 1e-9 and not rep["needs_review"], rep["note"])
+        multi["refs"][1]["nominal_m"] = 2.3
+        rep = scale_ref.combine(multi)
+        check("refs that disagree need review", rep["needs_review"] and "disagree" in rep["note"], rep["note"])
+        (td / "multi.json").write_text(json.dumps(multi), encoding="utf-8")
+        rc = subprocess.run([sys.executable, str(INTERIOR / "scale_ref.py"), "--ref", str(td / "multi.json")],
+                            capture_output=True, text=True)
+        check("scale cli exits 1 on spread", rc.returncode == 1, rc.stdout + rc.stderr)
+        rc = subprocess.run([sys.executable, str(INTERIOR / "scale_ref.py"), "--ref", str(td / "door.json"),
+                             "--expect-factor", "1.0", "--json"], capture_output=True, text=True)
+        check("mixed: factor far from the GPS scale needs review", rc.returncode == 1
+              and json.loads(rc.stdout)["needs_review"], rc.stdout + rc.stderr)
 
         spec = json.loads((scene / "wiki" / "r01" / "rooms.json").read_text(encoding="utf-8"))
         one = join_rooms.join(spec)
@@ -277,6 +320,60 @@ def test_scale_planes_join_qa():
         check("checklist catches shadows and light", any("shadows" in s for s in issues) and any("lighting" in s for s in issues))
 
 
+def _room_cloud(np, walls, inside, bbox, h=2.6, n=700, noise=0.004, seed=3):
+    rng = np.random.default_rng(seed)
+    out = []
+    for z in (0.0, h):
+        x, y = rng.uniform(bbox[0], bbox[1], 6 * n), rng.uniform(bbox[2], bbox[3], 6 * n)
+        m = inside(x, y)
+        out.append(np.stack([x[m], y[m], rng.normal(z, noise, int(m.sum()))], 1))
+    for a, b in walls:
+        t = rng.uniform(0, 1, n)
+        out.append(np.stack([a[0] + t * (b[0] - a[0]) + rng.normal(0, noise, n),
+                             a[1] + t * (b[1] - a[1]) + rng.normal(0, noise, n), rng.uniform(0, h, n)], 1))
+    return np.vstack(out)
+
+
+L_WALLS = [((0, 0), (6, 0)), ((6, 0), (6, 2)), ((6, 2), (3, 2)), ((3, 2), (3, 4)), ((3, 4), (0, 4)), ((0, 4), (0, 0))]
+
+
+def test_room_shapes(np, td):
+    lroom = _room_cloud(np, L_WALLS, lambda x, y: ~((x > 3) & (y > 2)), (0, 6, 0, 4))
+    body = room_planes.extract(lroom)
+    check("L-shaped room area", body["floor_polygon_closed"] and abs(body["floor_area_m2"] - 18.0) < 0.3,
+          "%s %s" % (body["floor_area_m2"], body["reason"]))
+    body = room_planes.extract(lroom, cameras=np.array([[1.5, 1.0, 1.6], [4.5, 1.0, 1.6]]))
+    check("L room, walls face the cameras", not body["needs_review"] and body["normals_from"] == "cameras", body["reason"])
+    (td / "planes_L.json").write_text(json.dumps(body), encoding="utf-8")
+    u_walls = [((0, 0), (6, 0)), ((6, 0), (6, 4)), ((6, 4), (4, 4)), ((4, 4), (4, 2)), ((4, 2), (2, 2)),
+               ((2, 2), (2, 4)), ((2, 4), (0, 4)), ((0, 4), (0, 0))]
+    uroom = _room_cloud(np, u_walls, lambda x, y: ~((x > 2) & (x < 4) & (y > 2)), (0, 6, 0, 4))
+    body = room_planes.extract(uroom, cameras=np.array([[3.0, 1.0, 1.6]]))
+    check("U-shaped room area", body["floor_polygon_closed"] and abs(body["floor_area_m2"] - 20.0) < 0.3,
+          "%s %s" % (body["floor_area_m2"], body["reason"]))
+    box = [((0, 0), (4, 0)), ((4, 0), (4, 3)), ((4, 3), (0, 3)), ((0, 3), (0, 0))]
+    three = _room_cloud(np, box[:3], lambda x, y: np.ones_like(x, bool), (0, 4, 0, 3), h=2.5)
+    body = room_planes.extract(three)
+    check("missing wall does not close", body["needs_review"] and not body["floor_polygon_closed"]
+          and body["floor_area_m2"] is None, body["reason"])
+    noisy = _room_cloud(np, box, lambda x, y: np.ones_like(x, bool), (0, 4, 0, 3), h=2.5, noise=0.03)
+    body = room_planes.extract(noisy)
+    check("noisy walls merge", len(body["walls"]) == 4 and not body["needs_review"], body["reason"])
+    ang = np.radians(30)
+    rot = np.array([[1, 0, 0], [0, np.cos(ang), -np.sin(ang)], [0, np.sin(ang), np.cos(ang)]])
+    tilted = make_room.room_points() @ rot.T
+    body = room_planes.extract(tilted)
+    check("tilted cloud flagged", body["needs_review"] and "levelled" in body["reason"], body["reason"])
+    body = room_planes.extract(tilted, up=list(rot @ np.array([0, 0, 1.0])))
+    check("--up levels it", not body["needs_review"] and abs(body["floor_area_m2"] - 12.0) < 0.3, body["reason"])
+    cams_r = np.array([rot @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)] * 3)  # upright OpenCV cameras
+    body = room_planes.extract(tilted, up="cameras", camera_rotations=cams_r)
+    check("--up cameras levels it", not body["needs_review"], body["reason"])
+    body = room_planes.extract(make_room.room_points() * 0.4, thresh=0.008)
+    check("unscaled cloud flagged by ceiling height", body["needs_review"] and "ceiling height" in body["reason"],
+          body["reason"])
+
+
 def test_prompt_views_lint():
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -304,6 +401,20 @@ def test_prompt_views_lint():
         outward = all((c["target"][0] ** 2 + c["target"][1] ** 2) > (c["location"][0] ** 2 + c["location"][1] ** 2) + 0.1 for c in wall)
         inside = all((c["location"][0] ** 2 + c["location"][1] ** 2) < 4.0 for c in wall)
         check("room cameras look outward from inside", outward and inside)
+
+        lroom = _room_cloud(__import__("numpy"), L_WALLS, lambda x, y: ~((x > 3) & (y > 2)), (0, 6, 0, 4))
+        (td / "planes_L.json").write_text(json.dumps(room_planes.extract(lroom)), encoding="utf-8")
+        rc = subprocess.run([sys.executable, str(GRID / "views.py"), "--mode", "room", "--planes", str(td / "planes_L.json"),
+                             "--out", str(td / "rigL.json")], capture_output=True, text=True)
+        cams = json.loads((td / "rigL.json").read_text(encoding="utf-8"))["cameras"] if rc.returncode == 0 else []
+        ring = [c for c in cams if c["name"] not in ("room_ceiling", "room_floor")]
+        in_l = all(0 < c["location"][0] < 6 and 0 < c["location"][1] < 4
+                   and not (c["location"][0] > 3 and c["location"][1] > 2) for c in ring)
+        on_wall = all(abs(c["target"][0]) < 0.05 or abs(c["target"][0] - 6) < 0.05 or abs(c["target"][1]) < 0.05
+                      or abs(c["target"][1] - 4) < 0.05 or abs(c["target"][0] - 3) < 0.05 or abs(c["target"][1] - 2) < 0.05
+                      for c in ring)
+        check("room rig from planes stays in an L room and targets walls", len(ring) == 24 and in_l and on_wall,
+              rc.stderr + str(ring[:2]))
 
         scene = td / "lint"
         make_room.write_scene(str(scene))

@@ -4,17 +4,26 @@
     scale_ref.py --ref wiki/r01/scale.json --points cloud.npz --out-points wiki/r01/cloud_metric.npz
                  [--frames raw/frames.json --out-frames wiki/r01/frames_metric.json] [--json]
 
-scale.json:
+scale.json, one reference:
     {"method": "door_height"|"tape"|"known_object", "nominal_m": 2.03, "measured_units": 1.41,
      "source": "tape on the door frame", "assumed": false}
+or several (recommended: two or more independent distances, ideally in different directions):
+    {"refs": [{...one reference...}, {...}], "max_spread": 0.03}
+A reference may give the two cloud points instead of measured_units:
+    "a_units": [x, y, z], "b_units": [x, y, z]      (measured_units = |a - b|)
 
-factor = nominal_m / measured_units. Points and camera translations (c2w column 3) are multiplied
+factor = nominal_m / measured_units; with several references, the median. When the references
+disagree by more than max_spread (default 3 %) the factor is still reported but the exit is 1
+(needs review: a point was picked on the wrong edge, or the reconstruction bends). One reference has
+no cross-check and is reported as such.
+--expect-factor F (a mixed building whose cloud is already GPS-scaled: F = 1) exits 1 when the
+measured factor differs from F by more than --tol (default 3 %). Points and camera translations (c2w column 3) are multiplied
 by that factor about the origin, which is the similarity scale COLMAP leaves free when there is no
 GPS (see the interior skill for the citations). Rotations are unchanged.
 
 method "gps" is refused: GPS scale is the exterior path. assumed true is refused unless
 --allow-assumed (a stock door height is not a measurement). Output paths under raw/ are refused.
-Exit 0 ok, 2 usage or a reference that must not be applied. numpy.
+Exit 0 ok, 1 needs review (spread or expect-factor), 2 usage or a reference that must not be applied. numpy.
 """
 import argparse
 import json
@@ -44,13 +53,45 @@ def factor_of(ref, allow_assumed=False):
         raise ValueError("assumed reference is not a measurement; record nominal_m from a tape or a known object")
     try:
         nominal = float(ref["nominal_m"])
-        measured = float(ref["measured_units"])
+        if ref.get("measured_units") is None and ref.get("a_units") is not None and ref.get("b_units") is not None:
+            pa, pb = np.asarray(ref["a_units"], float).reshape(3), np.asarray(ref["b_units"], float).reshape(3)
+            measured = float(np.linalg.norm(pa - pb))
+        else:
+            measured = float(ref["measured_units"])
     except (KeyError, TypeError, ValueError):
-        raise ValueError("nominal_m and measured_units must be positive numbers")
+        raise ValueError("nominal_m and measured_units (or a_units + b_units) must be positive numbers")
     if nominal <= 0 or measured <= 0:
         raise ValueError("nominal_m and measured_units must be positive numbers")
     note = "assumed reference, needs review" if ref.get("assumed") else "recorded reference"
     return nominal / measured, note
+
+
+def combine(doc, allow_assumed=False):
+    """-> report dict with factor, factors, spread, needs_review, note. Raises ValueError like factor_of."""
+    if isinstance(doc, dict) and isinstance(doc.get("refs"), list):
+        refs = doc["refs"]
+        if not refs:
+            raise ValueError("refs is empty")
+        max_spread = float(doc.get("max_spread", 0.03))
+    else:
+        refs, max_spread = [doc], float((doc or {}).get("max_spread", 0.03)) if isinstance(doc, dict) else 0.03
+    got = [factor_of(r, allow_assumed) for r in refs]
+    factors = [f for f, _ in got]
+    factor = float(np.median(factors))
+    spread = (max(factors) - min(factors)) / factor if len(factors) > 1 else None
+    assumed = any(isinstance(r, dict) and r.get("assumed") for r in refs)
+    notes = []
+    review = assumed
+    if assumed:
+        notes.append("assumed reference, needs review")
+    if spread is None:
+        notes.append("single recorded reference (no cross-check; record a second distance)")
+    elif spread > max_spread:
+        notes.append("references disagree by %.1f %% (> %.1f %%)" % (100 * spread, 100 * max_spread))
+        review = True
+    else:
+        notes.append("%d recorded references agree within %.1f %%" % (len(factors), 100 * spread))
+    return {"factor": factor, "factors": factors, "spread": spread, "needs_review": review, "note": "; ".join(notes)}
 
 
 def scale_points(points, factor):
@@ -101,6 +142,9 @@ def main(argv=None):
     ap.add_argument("--frames")
     ap.add_argument("--out-frames")
     ap.add_argument("--allow-assumed", action="store_true")
+    ap.add_argument("--expect-factor", type=float,
+                    help="mixed building, cloud already GPS-scaled: the factor that must come out (usually 1)")
+    ap.add_argument("--tol", type=float, default=0.03, help="relative tolerance for --expect-factor")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     for p in (a.out_points, a.out_frames):
@@ -113,12 +157,22 @@ def main(argv=None):
     with open(a.ref, "r", encoding="utf-8") as fh:
         ref = json.load(fh)
     try:
-        factor, note = factor_of(ref, a.allow_assumed)
+        rep = combine(ref, a.allow_assumed)
     except ValueError as exc:
         print("scale_ref: %s" % exc, file=sys.stderr)
         return 2
-    report = {"factor": factor, "method": ref.get("method"), "nominal_m": ref.get("nominal_m"),
-              "measured_units": ref.get("measured_units"), "note": note, "needs_review": bool(ref.get("assumed"))}
+    factor, note = rep["factor"], rep["note"]
+    report = {"factor": factor, "factors": rep["factors"], "spread": rep["spread"],
+              "method": ref.get("method") if "refs" not in ref else "refs",
+              "nominal_m": ref.get("nominal_m"), "measured_units": ref.get("measured_units"),
+              "note": note, "needs_review": rep["needs_review"]}
+    if a.expect_factor:
+        off = abs(factor / a.expect_factor - 1.0)
+        report["expect_factor"] = a.expect_factor
+        if off > a.tol:
+            report["needs_review"] = True
+            report["note"] += "; factor %.4f differs from the expected %.4f by %.1f %% (> %.1f %%)" % (
+                factor, a.expect_factor, 100 * off, 100 * a.tol)
     if a.points:
         if not a.out_points:
             print("scale_ref: --points needs --out-points", file=sys.stderr)
@@ -141,8 +195,8 @@ def main(argv=None):
     if a.json:
         print(json.dumps(report))
     else:
-        print("scale_ref: factor %.6f (%s)" % (factor, note))
-    return 0
+        print("scale_ref: factor %.6f (%s)" % (factor, report["note"]))
+    return 1 if report["needs_review"] else 0
 
 
 if __name__ == "__main__":

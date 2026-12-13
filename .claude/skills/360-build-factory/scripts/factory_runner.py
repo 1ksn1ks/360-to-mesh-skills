@@ -911,16 +911,16 @@ def build_prompt(cfg, worker, row, pass2):
     skill_line = ", ".join(s for s in scene_route.skills(st) if s != "360-scene-merge")
     if st == "interior":
         scale_steps = (
-            "1. Interior, no GPS. Scale from the recorded reference in the building scale.json (tape, door height or other known size) via scale_ref.py. Never city/GIS data and never an assumed size. Original uncropped frames are the only source evidence.\n"
-            "   Inward room shell from the dense cloud (room_planes.py): floor, ceiling, walls with normals into the room, floor polygon. Save a cross-section (qa/section_*.jpg).\n"
+            "1. Interior, no GPS. Scale from the recorded references in the building scale.json (two or more tape / door / known-size distances; exit 1 when they disagree) via scale_ref.py. Never city/GIS data and never an assumed size. Drop frames flagged blurry or dark in wiki/frame_scene.json. Original uncropped frames are the only source evidence.\n"
+            "   Level the model first (colmap model_orientation_aligner, or room_planes.py --up cameras). Inward room shell from the dense cloud (room_planes.py --frames <scaled frames>): floor, ceiling, walls facing the cameras, closed floor polygon, ceiling height. Exit 1 = needs review, never invent a missing wall. Save a cross-section (qa/section_*.jpg).\n"
             "2. One building: join rooms through doorways (join_rooms.py). Model doors CLOSED and record swing and hinge. Where an exterior shell exists, shell-wall thickness must match it.\n")
-        walk_extra = " Interior: views.py --mode room (24 looks from inside the room, plus ceiling and floor). Run interior_qa.py on the recorded checklist (door swing, ceiling height, room connection, shell thickness)."
+        walk_extra = " Interior: views.py --mode room --planes <planes.json> (24 looks from inside the room, plus ceiling and floor). Run interior_qa.py on the recorded checklist (door swing, ceiling height, room connection, shell thickness)."
         light_extra = " Interior light is practicals and light through openings, not a flat studio and not an outdoor sun rig."
     elif st == "mixed":
         scale_steps = (
-            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px AND silhouette IoU >= 0.9. Interior frames: scale_ref.py from a recorded reference, not GPS. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
+            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px AND silhouette IoU >= 0.9. Interior frames: scale_ref.py from recorded references, not GPS; measured in the GPS-scaled cloud it must give --expect-factor 1. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
             "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways (join_rooms.py). Shell-wall thickness must agree with the exterior shell.\n")
-        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room for each room. Run interior_qa.py where the checklist applies."
+        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room --planes <planes.json> for each room. Run interior_qa.py where the checklist applies."
         light_extra = " Exterior parts under sun + sky; interior parts under practicals and light through openings."
     else:
         scale_steps = (
