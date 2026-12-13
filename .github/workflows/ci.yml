@@ -43,6 +43,8 @@ jobs:
         run: python tests/test_claims.py
       - name: Blind visual judge (mock /v1/chat/completions, synthetic sbs sheets, gate + factory wiring)
         run: python tests/test_visual_judge.py
+      - name: Repair loop (failure note, stop on repeat, locked-part revert)
+        run: python tests/test_repair_loop.py
       - name: Factory dry-run on the example
         run: |
           cp -r examples/synthetic_scene/scene "$RUNNER_TEMP/scene"
@@ -109,6 +111,8 @@ jobs:
         run: python tests/test_stage7.py --blender ~/blender/blender
       - name: Build hygiene (Blender wiped between buildings; scene bleed, outliers, floating parts, gutters, textures)
         run: python tests/test_build_hygiene.py --blender ~/blender/blender
+      - name: Repair loop locks (real .blend fingerprints)
+        run: python tests/test_repair_loop.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
         uses: actions/upload-artifact@v4

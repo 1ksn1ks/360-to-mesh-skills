@@ -11,11 +11,13 @@ What it does
      Windows + POSIX, with heartbeat, stale-lease recovery and release on exit/crash) plus the queue lock; marks it RUNNING.
   3. Copies the Step-0 starter toolkit into <building>/scripts/ref/.
   4. Runs your agent command with a self-contained prompt (strict isolation: own BL_PORT, TEMP, TMPDIR).
-  5. Runs artifact_gate.py; if anything is missing runs ONE targeted auto-repair round, then re-checks.
-     Optional blind VLM judge of the qa/sbs_* overlays: "visual_judge_url" (+ "visual_judge_model",
-     "visual_judge_max_fail_ratio", "visual_judge_timeout") in the config's "gate" block (or at top level) is
-     passed to the worker's gate command AND to the runner's own gate checks.
-  6. Marks the row DONE / NEEDS_REVIEW and rewrites the dark-theme qa_report.html after every step.
+  5. Runs artifact_gate.py. A miss writes FAILURE.md (EXPECTED / SAW / FENCE / DEAD ENDS) next to HANDOFF.md
+     and repairs, up to max_attempts (default 3, the first build included). The same part + SAW twice in a row,
+     or a spent budget, stops the building as NEEDS_REVIEW needs-human. Parts that passed are locked; an attempt
+     that changes one is reverted. Optional blind VLM judge of the qa/sbs_* overlays: "visual_judge_url"
+     (+ "visual_judge_model", "visual_judge_max_fail_ratio", "visual_judge_timeout") in the config's "gate" block
+     (or at top level) is passed to the worker's gate command AND to the runner's own gate checks.
+  6. Marks the row DONE / NEEDS_REVIEW (needs-human on a repeat or a spent budget) and rewrites qa_report.html.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
   Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
   "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
@@ -23,10 +25,12 @@ What it does
 
 Usage
   factory_runner.py --config factory.config.json [--quality sharp,soft] [--timeout 5400]
-                    [--max-per-worker N] [--pass2] [--only ID] [--workers N] [--dry-run] [--no-health-check]
+                    [--max-per-worker N] [--max-attempts N] [--pass2] [--only ID] [--workers N]
+                    [--dry-run] [--no-health-check]
   factory_runner.py --claim-status DIR                       exit 0 = free, 3 = live claim (prints it)
   factory_runner.py --claim DIR --owner NAME [--ttl SEC]     manual lease for an agent outside the runner (renew = repeat)
   factory_runner.py --release DIR --owner NAME
+  factory_runner.py --unlock DIR [--part OBJECT]             drop part locks (all of them if --part is omitted)
 """
 import argparse
 import atexit
@@ -48,6 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
+import repair_loop  # noqa: E402
 import visual_judge  # noqa: E402
 
 try:
@@ -360,6 +365,7 @@ DEFAULTS = {
     "scene_root": ".", "wiki_dir": "wiki", "queue_path": "wiki/index.md", "report_path": "qa_report.html",
     "log_dir": "factory_logs", "toolkit_dir": "", "toolkit_files": ["frame.py", "grid.py", "sbs.py", "views.py", "pick_sides.py"],
     "locked_ids": [], "qualities": ["sharp"], "timeout_sec": 5400, "repair_timeout_sec": 2400,
+    "max_attempts": repair_loop.DEFAULT_MAX_ATTEMPTS,
     "min_blends": 3, "min_qa_images": 12, "command": [], "prompt_via_stdin": False,
     "llm_health_path": "/health", "blender_command": [], "workers": [],
     "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
@@ -852,23 +858,37 @@ PIPELINE (hard thresholds):
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
    {gate_cmd(cfg, wiki + '/' + low)}
    and fix everything it lists until it exits 0.
+7. Repair loop: a failed gate writes {wiki}/{low}/FAILURE.md (EXPECTED, SAW, FENCE, DEAD ENDS) and repair_state.json.
+   On a retry, change only the FENCE. Parts locked in repair_state.json already passed: do not move, edit or delete them
+   (the attempt is reverted). The same failure twice, or the attempt budget, stops the building for a human.
+   Unlock explicitly with: python3 factory_runner.py --unlock {wiki}/{low} [--part OBJECT].
+{repair_loop.for_prompt(cfg['_wiki'] / low).replace('{', '{{').replace('}', '}}')}
 """
 
 
 def build_repair_prompt(cfg, worker, row, missing):
     bid, low = row["id"], row["id"].lower()
     wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
-    miss = "\n".join(f"- {m}" for m in missing)
+    bdir = cfg["_wiki"] / low
+    miss = "\n".join(f"- {m}" for m in missing).replace("{", "{{").replace("}", "}}")
     bl = f"BL_PORT={worker['blender_port']} " if worker.get("blender_port") else ""
+    note = repair_loop.for_prompt(bdir).rstrip().replace("{", "{{").replace("}", "}}")
+    locked = sorted((repair_loop.load_state(bdir).get("locked") or {}))
+    locked_line = ("Locked parts, already passed, do not modify: " + ", ".join(locked)) if locked else "No parts are locked yet."
     return f"""REPAIR ROUND for {bid} in {wiki}/{low}/ (worker {worker['id']}; use {bl}TEMP={worker['tmp']} only).
-Your previous run ended but the mechanical artifact gate FAILED. Still missing:
+Read this failure note and touch only the FENCE on this attempt.
+{note if note else "(no FAILURE.md yet)"}
+{locked_line}
+An attempt that changes a locked part is reverted. Do not repeat a DEAD END.
+
+The gate also reported:
 {miss}
 
-Fix ALL of it now:
+Fix it inside the FENCE:
 1. Use the toolkit in {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py) to produce each missing artifact for real; no empty placeholder files.
-2. If grid images were missing, project the 1 m wall grid on every facade, check the current model against it and fix misplaced or missing doors, windows, roof details and attachments.
+2. If grid images were missing, project the 1 m wall grid on every facade, check the current model against it and fix misplaced or missing doors, windows, roof details and attachments that are inside the FENCE.
 3. Render tight sbs overlays, straight-on eye-level close-ups of every part and the walk-around into {wiki}/{low}/qa/.
-4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields).
+4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields). Leave FAILURE.md and repair_state.json to the factory.
 5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
 """
 
@@ -915,11 +935,17 @@ def write_report(cfg, queue):
         dur = f"{r['minutes']:.1f} min" if r.get("minutes") is not None else "running..."
         latest = blends[-1].name if blends else "none yet"
         miss = "".join(f"<li>{html.escape(m)}</li>" for m in gate["missing"])
+        note_path = bdir / repair_loop.NOTE_FILE
+        note_html = ""
+        if note_path.is_file():
+            note_html = "<h3>Failure note</h3><pre>" + html.escape(note_path.read_text(encoding="utf-8", errors="ignore")[:1500]) + "</pre>"
+        badge = r["state"]
         cards.append(f"""<section class="card"><div class="head"><div>
 <h2>{html.escape(bid)} - {html.escape(r['name'])}</h2>
 <div class="meta">worker {r['worker']} - {html.escape(r['mode'])} - {dur} - latest <code>{html.escape(latest)}</code></div>
-<div class="pills">{pills}</div></div><span class="badge {cls}">{html.escape(r['state'])}</span></div>
+<div class="pills">{pills}</div></div><span class="badge {cls}">{html.escape(badge)}</span></div>
 {('<ul class="missing">' + miss + '</ul>') if miss else ''}
+{note_html}
 <div class="gallery">{thumbs}</div>
 <details><summary>HANDOFF.md and log ({html.escape(r['log_rel'])})</summary><pre>{html.escape(htxt)}</pre></details></section>""")
     qrows = "".join(f"<tr><td>{html.escape(r.get('id', ''))}</td><td>{html.escape(r.get('name', ''))}</td>"
@@ -978,7 +1004,8 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     log(f"[W{wid}] {bid}: detail level {cfg['_detail_level']} (<= {detail_levels.max_tris(cfg)} tris, "
         f"timeout {timeout_sec // 60} min){' - ' + cfg['_detail_note'] if cfg['_detail_note'] else ''}")
     copied = scaffold_toolkit(cfg, bid)
-    (cfg["_wiki"] / bid.lower() / "qa").mkdir(parents=True, exist_ok=True)
+    bdir = cfg["_wiki"] / bid.lower()
+    (bdir / "qa").mkdir(parents=True, exist_ok=True)
     tag = "P2" if pass2 else "P1"
     cfg["_logs"].mkdir(parents=True, exist_ok=True)
     lf = cfg["_logs"] / f"W{wid}_{tag}_{bid}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
@@ -1001,26 +1028,59 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     elif worker.get("blender_port"):
         log(f"[W{wid}] WARNING: Blender :{worker['blender_port']} NOT reset (reset_blender is off): {bid} may start "
             f"inside the previous building's scene")
+    max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
+    blender = repair_loop.blender_bin(cfg)
+    worker["tmp"].mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    rc, timed_out = run_agent(cfg, worker, build_prompt(cfg, worker, row, pass2), lf, timeout_sec, False, row, lease)
-    gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
-    if not timed_out and not gate["ok"]:
-        log(f"[W{wid}] {bid} missed the gate ({len(gate['missing'])} items) -> 1 auto-repair round")
-        with STATE_LOCK:
-            RECORDS[bid]["state"] = "REPAIRING"
-        write_report(cfg, queue)
-        rc2, to2 = run_agent(cfg, worker, build_repair_prompt(cfg, worker, row, gate["missing"]), lf,
-                             min(cfg["repair_timeout_sec"], timeout_sec), True, row, lease)
-        timed_out = timed_out or to2
-        gate = gate_check(cfg, cfg["_wiki"] / bid.lower())
+    timed_out = False
+    gate = {"ok": False, "missing": ["not run"], "checks": {"blends": 0, "qa_images": 0}}
+    decision = {"stop": None, "failures": [], "repeated": []}
+    attempt = 0
+    while attempt < max_attempts and not timed_out:
+        attempt += 1
+        backup = repair_loop.backup_blends(bdir, worker["tmp"] / f"{bid}_backup")
+        if attempt == 1:
+            prompt, limit, append = build_prompt(cfg, worker, row, pass2), timeout_sec, False
+        else:
+            log(f"[W{wid}] {bid} repair {attempt}/{max_attempts} ({len(gate.get('missing') or [])} gate item(s))")
+            with STATE_LOCK:
+                RECORDS[bid]["state"] = "REPAIRING"
+            write_report(cfg, queue)
+            prompt = build_repair_prompt(cfg, worker, row, gate.get("missing") or [])
+            limit, append = min(cfg["repair_timeout_sec"], timeout_sec), True
+        _rc, timed_out = run_agent(cfg, worker, prompt, lf, limit, append, row, lease)
+        if timed_out:
+            break
+        observed = repair_loop.after_attempt(bdir, blender, backup)
+        if observed["reverted"]:
+            log(f"[W{wid}] {bid} attempt {attempt} changed a locked part "
+                f"({', '.join(c['name'] for c in observed['changed'])}); reverted")
+        gate = gate_check(cfg, bdir)
+        extra = repair_loop.lock_failures(observed)
+        if extra:
+            gate = dict(gate)
+            gate["ok"] = False
+        decision = repair_loop.record(bdir, gate, max_attempts=max_attempts, extra=extra,
+                                      snapshot=observed.get("snapshot") or None)
+        if gate["ok"]:
+            break
+        if decision.get("stop"):
+            log(f"[W{wid}] {bid} stop ({decision['stop']}) after attempt {attempt}")
+            break
     mins = (time.time() - t0) / 60.0
     p2 = "pass2 " if pass2 else ""
+    human = repair_loop.queue_status(decision.get("stop"), pass2, wid, mins,
+                                     repair_loop.repeat_label(decision.get("repeated") or
+                                                               [f.get("part") for f in decision.get("failures") or []]))
     if gate["ok"] and not timed_out:
         state, status = "DONE", f"DONE gated {p2}(W{wid}, {mins:.0f}m)"
     elif timed_out:
         state, status = "TIMEOUT", f"NEEDS_REVIEW {p2}timeout (W{wid}, {mins:.0f}m)"
+    elif human:
+        state, status = "NEEDS_HUMAN", human
     else:
-        state, status = f"PARTIAL ({len(gate['missing'])} missing)", f"NEEDS_REVIEW {p2}gate-miss={len(gate['missing'])} (W{wid}, {mins:.0f}m)"
+        state, status = (f"PARTIAL ({len(gate.get('missing') or [])} missing)",
+                         f"NEEDS_REVIEW {p2}gate-miss={len(gate.get('missing') or [])} (W{wid}, {mins:.0f}m)")
     if lease.lost:
         log(f"[W{wid}] WARNING: lost the lease on {bid} during the run; leaving its queue row to the new holder")
     else:
@@ -1037,6 +1097,8 @@ def main(argv=None):
     ap.add_argument("--quality", help="comma-separated qualities to process (overrides config)")
     ap.add_argument("--timeout", type=int, help="seconds per building (overrides config)")
     ap.add_argument("--max-per-worker", type=int, default=0, help="stop a worker after N buildings (0 = unlimited)")
+    ap.add_argument("--max-attempts", type=int, help="build + repair attempts per building (default 3); "
+                    "the same failure twice in a row stops earlier")
     ap.add_argument("--pass2", action="store_true", help="upgrade started buildings that fail the artifact gate")
     ap.add_argument("--only", help="process only this building id")
     ap.add_argument("--detail-level", choices=("low", "high"),
@@ -1047,15 +1109,25 @@ def main(argv=None):
     ap.add_argument("--claim-status", metavar="DIR", help="show the lease on a building folder; exit 0 free/stale, 3 live")
     ap.add_argument("--claim", metavar="DIR", help="take (or renew) a manual lease on a building folder for --owner")
     ap.add_argument("--release", metavar="DIR", help="release the manual lease of --owner on a building folder")
+    ap.add_argument("--unlock", metavar="DIR", help="unlock parts that passed the gate in a building folder")
+    ap.add_argument("--part", action="append", help="with --unlock, only these object names; omit to unlock all")
     ap.add_argument("--owner", help="who holds a manual lease (agent / session name)")
     ap.add_argument("--ttl", type=int, default=4 * 3600, help="manual lease lifetime in seconds; renew by claiming again")
     a = ap.parse_args(argv)
     if a.claim_status or a.claim or a.release:
         return manual_claim(a)
+    if a.unlock:
+        if a.part and not a.unlock:
+            ap.error("--part requires --unlock")
+        left = repair_loop.unlock(a.unlock, a.part)
+        print(f"unlocked {a.unlock}" + (f"; still locked: {', '.join(left)}" if left else "; no parts locked"))
+        return 0
     if not a.config:
         ap.error("--config is required")
 
     cfg = load_config(a.config)
+    if a.max_attempts:
+        cfg["max_attempts"] = max(1, int(a.max_attempts))
     if a.detail_level:
         cfg["detail_level"] = a.detail_level
     queue = Queue(cfg["_queue"])

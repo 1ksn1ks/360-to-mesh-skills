@@ -16,7 +16,7 @@ The compounding memory of the whole pipeline. Layout and rules: [SCHEMA.md](../.
 ## Per building
 1. Claim the row (`todo` or `IN PROGRESS` first). Never ask which building is next.
 2. Create `wiki/<id>/` with `scripts/` and `qa/`; copy [templates/HANDOFF.md](templates/HANDOFF.md).
-3. After **every part** update `HANDOFF.md` and the queue row. Use the exact 5 fields:
+3. After **every part** update `HANDOFF.md` and the queue row. The factory also writes `FAILURE.md` and `repair_state.json` beside `HANDOFF.md` when a gate fails; read them on a repair and do not delete them by hand. Use the exact 5 fields:
    1. current version `.blend` path
    2. script rebuild order
    3. locked parameter values **and why**

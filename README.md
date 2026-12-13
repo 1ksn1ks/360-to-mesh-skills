@@ -23,9 +23,9 @@ wiki  →  outline-fit  →  metric-grid  →  staged-modelling  →  visual-qa 
 | 1 | [`360-scene-wiki`](.claude/skills/360-scene-wiki) | Scene layout, queue (`index.md`), `log.md`, `materials.md`, `neighbors.md`, 5-field `HANDOFF.md`, `wiki_lint.py` |
 | 2 | [`360-outline-fit`](.claude/skills/360-outline-fit) | Drone-only reconstruction, point-cloud cross-sections, local ground, compass check, parametric fit (≤ 4 px **and** IoU ≥ 0.9), critic rounds |
 | 3 | [`360-metric-grid`](.claude/skills/360-metric-grid) | Numbered 1 m × 1 m wall grid on original photos **before** any opening; starter toolkit `frame/grid/sbs/views/pick_sides` |
-| 4 | [`360-staged-modelling`](.claude/skills/360-staged-modelling) | 6-stage live Blender build, ≤ 15k tris, `nm 0`, shared `parts_lib`, safe versioned saves |
+| 4 | [`360-staged-modelling`](.claude/skills/360-staged-modelling) | 6-stage live Blender build, ≤ 15k tris at `low` / ≤ 60k at `high`, `nm 0`, shared `parts_lib`, safe versioned saves |
 | 5 | [`360-visual-qa`](.claude/skills/360-visual-qa) | Two-question rule, eye-level close-ups of every part, walk-around, builder logic, material sampling |
-| 6 | [`360-build-factory`](.claude/skills/360-build-factory) | Queue runner for any agent CLI, `artifact_gate.py`, auto-repair round, `--pass2`, dark-theme `qa_report.html` |
+| 6 | [`360-build-factory`](.claude/skills/360-build-factory) | Queue runner for any agent CLI, `artifact_gate.py`, repair loop (failure note, stop on repeat, locked parts), `--pass2`, dark-theme `qa_report.html` |
 | 7 | [`360-scene-merge`](.claude/skills/360-scene-merge) | One command merges every DONE, gate-passing building into a village `.blend` / `.glb`; 5-photo median material sampler (`sample_materials.py`) |
 
 ## Install
@@ -63,7 +63,7 @@ cd 360-to-mesh-skills
 | Isolation | Not needed | Own Blender port + temp dir per worker | Own folder/worktree, temp dir, Blender port |
 | Reasoning effort | High (cost-cap photo reads ≈ 8/part) | High/xhigh, **no** read cap | High/xhigh, no cap on local workers |
 | Start | Follow the skills by hand, or `factory_runner.py` with 1 worker | `factory_runner.py --config factory.config.json` | Same, with N workers in the config |
-| Gate | `artifact_gate.py` | `artifact_gate.py` + auto-repair | `artifact_gate.py` + auto-repair + `--pass2` |
+| Gate | `artifact_gate.py` | `artifact_gate.py` + repair loop | `artifact_gate.py` + repair loop + `--pass2` |
 
 Details and ready-to-copy configs: [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md).
 

@@ -1,6 +1,6 @@
 ---
 name: 360-build-factory
-description: Run many buildings through the 360-to-mesh pipeline with any agent CLI (Claude Code, Codex, Cursor, Qwen Code, OpenCode...) on any hardware - one cloud agent, local 1-GPU or multi-GPU, or a parallel swarm - using a queue runner, a mechanical artifact gate with one auto-repair round, a --pass2 upgrade mode and a dark-theme HTML QA report. Use when queueing, dispatching, gating, reporting or upgrading buildings in bulk, or when a building is declared "done" and needs verifying.
+description: Run many buildings through the 360-to-mesh pipeline with any agent CLI (Claude Code, Codex, Cursor, Qwen Code, OpenCode...) on any hardware - one cloud agent, local 1-GPU or multi-GPU, or a parallel swarm - using a queue runner, a mechanical artifact gate, a convergent repair loop (structured failure notes, stop on a repeated failure, locked parts), a --pass2 upgrade mode and a dark-theme HTML QA report. Use when queueing, dispatching, gating, reporting or upgrading buildings in bulk, or when a building is declared "done" and needs verifying.
 ---
 
 # 360-build-factory
@@ -11,7 +11,8 @@ Thin deterministic glue (0 LLM tokens, 0 VRAM) around your agent. It never model
 | file | job |
 |---|---|
 | [`scripts/artifact_gate.py`](scripts/artifact_gate.py) | the only thing allowed to say "done": exit 0 = pass, 1 = fail (JSON/text report) |
-| [`scripts/factory_runner.py`](scripts/factory_runner.py) | claims buildings from the queue, runs your agent command per worker, gates, repairs once, reports |
+| [`scripts/factory_runner.py`](scripts/factory_runner.py) | claims buildings from the queue, runs your agent command per worker, gates, repairs, reports |
+| [`scripts/repair_loop.py`](scripts/repair_loop.py) | failure note, attempt budget, part locks (the repair loop's memory) |
 | [`templates/factory.config.json`](templates/factory.config.json) | workers: `command`, `llm_endpoint`, `blender_port`, `render_gpu`, `timeout_sec`, `qualities` |
 | [`references/execution-modes.md`](references/execution-modes.md) | solo cloud / local multi-GPU / swarm recipes |
 
@@ -28,7 +29,25 @@ python3 scripts/artifact_gate.py my_scene/wiki/b01 [--json] [--strict] [--min-bl
 ```
 In `factory.config.json` the same options live under `"gate": {...}`; the runner gates with them and gives the agent the exact command.
 Optional **blind visual judge** ([scripts/visual_judge.py](scripts/visual_judge.py)): `--visual-judge-url` (an OpenAI-compatible `/v1/chat/completions` vision endpoint of a different model family; empty = skipped), `--visual-judge-model qa-judge`, `--visual-judge-max-fail-ratio 0.5`, `--visual-judge-timeout 120`; in the config `visual_judge_url` / `visual_judge_model` / `visual_judge_max_fail_ratio` under `"gate"`. It judges each `qa/sbs_*.jpg` alone, never sees `HANDOFF.md`, and fails the gate when `fails / total >= ratio`, naming every failing frame and why.
-If a worker exits with anything missing, the runner starts **one** targeted repair round naming the exact missing artifacts, then re-checks. Still failing → `NEEDS_REVIEW` (never silently DONE).
+
+## Repair loop
+A red gate is not feedback. The loop follows [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922): say what was expected and what came back, fence the next edit, remember dead ends, stop when the same result returns, and freeze work that already passed. `max_attempts` in `factory.config.json` (default **3**, the first build counts; `--max-attempts` overrides) is the budget. Each repair round still uses `repair_timeout_sec`.
+
+1. **Structured note.** A visual-judge or hygiene miss writes `wiki/<id>/FAILURE.md` and `wiki/<id>/repair_state.json` next to `HANDOFF.md` (they survive a context reset). The repair prompt leads with the note, not a bare FAIL:
+   ```
+   EXPECTED    photo roof red
+   SAW         model roof blue (qa/sbs_01.jpg)
+   FENCE       roof
+   DEAD ENDS   attempt 1: roof -> model roof blue
+   ```
+   EXPECTED is the photo or the spec. SAW is what the judge or the check saw, and in which view. FENCE is the only parts this attempt may touch. DEAD ENDS are approaches already tried for this failure. The same part + SAW ignores case, counts and the particular file name (`sbs_01` and `sbs_09` are one failure).
+2. **Stop on repeat.** The same normalised part + SAW on two attempts in a row stops that building. A spent `max_attempts` stops it too. The queue cell is `NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`, and the QA report badge is `NEEDS_HUMAN`. The runner moves on. A human resets the row to retry.
+3. **Lock what passed.** Once a part passes (the building passed, `mesh_check` passed, or a judge frame passed and this object was not named by the failure), its fingerprint — world transform, vertex/edge/face counts, bbox, vertex-hash — is stored in `repair_state.json`. The next attempt is snapshotted from the newest `.blend` (`gate.blender` or `$BLENDER`). A locked part that moved, changed mesh or disappeared is a rejected attempt: the `.blend` files are restored to the pre-attempt copies and the note records the revert. Unlock explicitly:
+   ```bash
+   python3 scripts/factory_runner.py --unlock wiki/b01                 # every part
+   python3 scripts/factory_runner.py --unlock wiki/b01 --part b01_wall # one object
+   ```
+   `locked_ids` in the config is unrelated: that list skips whole buildings. Part locks are per object inside one building.
 
 ## Run
 0. **Unattended = sandboxed.** Worker commands with `--yolo` / `--dangerously-skip-permissions` / `--full-auto` let the agent run anything without asking; the runner warns about them. Run the factory only in a container/VM or as a dedicated OS user (see [execution-modes.md](references/execution-modes.md#unattended-runs-sandbox-first)).
