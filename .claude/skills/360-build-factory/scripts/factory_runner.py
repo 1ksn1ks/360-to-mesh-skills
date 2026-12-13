@@ -193,10 +193,19 @@ class ExclLock:
             try:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             except FileExistsError:
+                busy = True
+            except PermissionError:
+                # Windows raises this, not FileExistsError, when another process still has the lock file open.
+                if not os.path.exists(self.path):
+                    raise
+                busy = True
+            else:
+                busy = False
+            if busy:
                 if self._stale():
                     try:
                         _retry(os.remove, self.path)
-                    except FileNotFoundError:
+                    except (FileNotFoundError, PermissionError):
                         pass
                     continue
                 if time.time() - t0 > self.timeout:

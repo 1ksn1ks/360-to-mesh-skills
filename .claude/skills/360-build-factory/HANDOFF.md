@@ -15,7 +15,7 @@ Judge-card loop plus the learning stores. This change stops the re-audit spin, l
 - Learning-store rules in the previous handoff still apply; this note is the loop fix.
 
 ## 4. Exact next step
-`tests/test_judge_gpu.py` and the visual-judge tests passed. Open: a server that ignores a closed socket can finish one lower-tier image before the judge request is accepted.
+Linux tests passed. Windows CI hit `PermissionError` on `index.md.xlock` (O_EXCL while another process holds the file) and then double-started B07. That wait is now the same as "file exists". Open: a server that ignores a closed socket can finish one lower-tier image before the judge request is accepted.
 
 ## 5. QA
 - One saved building with a blend and no fit metrics is skipped once and not judged again.
