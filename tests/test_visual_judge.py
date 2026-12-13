@@ -34,6 +34,7 @@ EXAMPLE = ROOT / "examples" / "synthetic_scene" / "scene" / "wiki" / "b01"
 sys.path.insert(0, str(SCRIPTS))
 import visual_judge as vj  # noqa: E402
 
+NO_QUEUE = str(Path(tempfile.gettempdir()) / "visual-judge-test-no-queue.md")   # a config always has a queue path
 SECRET = "BUILDER-EXCUSE-7f3a"            # planted in HANDOFF.md: must never reach the judge
 RED, BLUE, BEIGE, SKY, GREY = (178, 60, 40), (60, 80, 170), (215, 200, 170), (170, 200, 230), (128, 128, 128)
 
@@ -275,20 +276,21 @@ def test_factory_wiring():
     srv, url = start_server()
     Mock.mode = "judge"
     try:
-        cfg = {"min_blends": 3, "min_qa_images": 12, "gate": {"strict": True}}
+        base = {"min_blends": 3, "min_qa_images": 12, "_queue": NO_QUEUE}       # like load_config() gives
+        cfg = dict(base, gate={"strict": True})
         assert "--visual-judge" not in fr.gate_cmd(cfg, "wiki/b01")
         cfg["gate"].update(visual_judge_url=url, visual_judge_model="mock-vlm", visual_judge_max_fail_ratio=0.5)
         cmd = fr.gate_cmd(cfg, "wiki/b01")
         assert f'--visual-judge-url "{url}"' in cmd and '--visual-judge-model "mock-vlm"' in cmd \
             and '--visual-judge-max-fail-ratio "0.5"' in cmd, cmd
-        top = {"min_blends": 3, "min_qa_images": 12, "gate": {}, "visual_judge_url": url}      # top-level works too
+        top = dict(base, gate={}, visual_judge_url=url)      # top-level works too
         assert f'--visual-judge-url "{url}"' in fr.gate_cmd(top, "wiki/b01")
         with tempfile.TemporaryDirectory() as tmp:
             b = building(tmp, bad={0, 1, 2})
             rep = fr.gate_check(cfg, b)
             assert not rep["ok"] and rep["visual_judge"]["fails"] == 3 and rep["checks"]["visual_judge"] is False
             assert any("photo roof red != model roof blue" in m for m in rep["missing"]), rep["missing"]
-            plain = {"min_blends": 3, "min_qa_images": 12, "gate": {"strict": True}}
+            plain = dict(base, gate={"strict": True})
             rep = fr.gate_check(plain, b)
             assert rep["ok"] and "visual_judge" not in rep
     finally:
