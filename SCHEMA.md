@@ -1,0 +1,57 @@
+# SCHEMA.md — the scene wiki
+
+Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everything from raw sources on every session, the agent **incrementally builds and maintains a persistent wiki** that sits between you and the raw data. For 3D drone-to-mesh scenes the sources are footage, photos and point clouds; the wiki is what the agent has learned and built. It compounds: every building makes the next one faster and more consistent.
+
+## Three layers
+
+```
+<scene>/
+├── raw/                  # LAYER 1 — immutable. Never edit, never overwrite.
+│   ├── footage/          #   original drone 360 video + telemetry (GPS/SRT/EXIF)
+│   ├── frames/           #   original uncropped cut frames (the ONLY source evidence)
+│   ├── reconstruction/   #   COLMAP/GLOMAP poses, dense depth, point cloud, LIMAP lines
+│   └── photo_index.json  #   which frames show which part + % bounding box
+├── wiki/                 # LAYER 2 — maintained by the agent(s).
+│   ├── index.md          #   the queue: one row per building (id, name, kind, quality, photos, status)
+│   ├── log.md            #   append-only chronological log
+│   ├── materials.md      #   shared palette: measured colour + metallic/roughness per material
+│   ├── neighbors.md      #   site inventory: which structures exist next to which
+│   └── <id>/             #   one folder per building
+│       ├── HANDOFF.md    #     5-field state file (see below)
+│       ├── <id>_v1.blend … _vN.blend
+│       ├── scripts/      #     rebuild scripts, parts_lib.py, toolkit copies
+│       └── qa/           #     section*, grid*, critic*/fit*, sbs*, closeup*, walk* images
+└── SCHEMA.md             # LAYER 3 — this file: the rules the agent follows
+```
+
+`photo_index.json`: one entry per original frame, tagging the parts it shows with a % box (e.g. `{"frame_0042.jpg": {"door_a": [30, 40, 45, 95]}}` = left%, top%, right%, bottom%). One photo serves many parts; drop blurry or occluded frames.
+
+## Page formats
+
+- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`. Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. Rows with `photos` = 0 can never be DONE and are skipped by the factory.
+- **log.md** — append-only. Each entry starts `## [YYYY-MM-DD] <op> | <id> | <title>` so `grep "^## \[" log.md | tail -5` gives the recent history.
+- **materials.md** — one table: material, measured RGB/hex, how measured (median of whole-area averages over the 5 best-aligned close photos), metallic, roughness, owner-confirmed? (owner-confirmed colours override measurements).
+- **neighbors.md** — every structure on site with id, rough position, height, and which others it touches. Check it before treating a lower adjacent roof as an extension.
+- **<id>/HANDOFF.md** — exactly these five fields, every time:
+  1. Current version `.blend` file path
+  2. Script rebuild order
+  3. Locked parameter values and why each was locked
+  4. Exact next step
+  5. QA image list
+
+## Operations
+
+**Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data (see `360-outline-fit`), write `photo_index.json`, add one row per building to `index.md` with its photo count (photos taken < 25 m away), update `neighbors.md`, append to `log.md`.
+
+**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then run the loop `outline-fit → metric-grid → staged-modelling → visual-qa`. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / the lessons in `log.md` so the next building starts smarter.
+
+**Query** — answer questions from the wiki first (index → HANDOFF → qa images). Good answers (a comparison, a decision, a discovered failure mode) are filed back into the wiki rather than lost in chat.
+
+**Lint** — run `wiki_lint.py` regularly and after each batch. It reports: missing `HANDOFF.md` fields, stale `RUNNING` rows, 0-photo rows, orphan folders, broken QA image links. Also look for cross-building drift: sibling parts built differently (all downpipes, hoods, roofs of one type must come from one shared `parts_lib` function), contradictions with `materials.md`, and buildings that touch but disagree on heights.
+
+## Rules that keep the wiki honest
+
+- `raw/` is read-only. Derived data goes under `wiki/<id>/` or a work folder, never over the originals.
+- Never use cropped or re-rendered images as source evidence.
+- Commit only files that belong to your own task; one worker, one building folder.
+- Paths are CLI arguments, never hard-coded in scripts.

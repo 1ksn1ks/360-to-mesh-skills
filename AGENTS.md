@@ -1,0 +1,25 @@
+# AGENTS.md — read this first
+
+This repo is a set of modular skills for turning **drone 360 video into faithful, game-ready 3D buildings** (target ~10–20 cm / 1–2 % tolerance), anywhere on Earth, with **drone data only** (no city/GIS data, no fine-tuning).
+
+## Session start (every agent, every tool)
+1. Read [SCHEMA.md](SCHEMA.md) — the scene-wiki layout (`raw/` immutable, `wiki/` maintained by you).
+2. Open the scene's `wiki/index.md` (the queue) and the `HANDOFF.md` of the building you were assigned. Continue from its **exact next step**. Never pause to ask which building is next.
+3. Load the skills in `.claude/skills/` in this order and follow each one's checklist:
+   `360-scene-wiki` → `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory`
+   (If your tool has no skill loader, just open each `SKILL.md` as a plain file.)
+4. Before building or proposing anything new, search for whether someone already solved it (tools, papers, repos) and cite it. Prefer thin glue around existing tools over home-made monoliths.
+
+## Non-negotiables (one-liners; details live in the skills)
+- Scale and position come only from the drone's own GPS telemetry. Never use city/GIS data.
+- Original uncropped frames are the only source evidence. Crops/re-renders are for viewing only.
+- Numbered 1 m wall grid on the original photos **before** any opening is placed.
+- Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame.
+- 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
+- ≤ 15k triangles per building; solid meshes `nm 0` and closed (open cards/planes excepted).
+- Two-question QA on every part; a defect visible from even one angle fails the building.
+- A building is only DONE when `360-build-factory/scripts/artifact_gate.py` exits 0.
+- After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
+
+## Running in parallel
+Every worker needs its own folder, temp dir, and Blender port. Pass paths as CLI arguments; never find-and-replace hard-coded OS paths into scripts. See `.claude/skills/360-build-factory/references/execution-modes.md`.

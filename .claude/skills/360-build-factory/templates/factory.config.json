@@ -1,0 +1,83 @@
+{
+  "_comment": "Paths are relative to this file. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port}. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket.",
+  "scene_root": ".",
+  "wiki_dir": "wiki",
+  "queue_path": "wiki/index.md",
+  "report_path": "qa_report.html",
+  "log_dir": "factory_logs",
+  "toolkit_dir": ".claude/skills/360-metric-grid/scripts",
+  "toolkit_files": [
+    "frame.py",
+    "grid.py",
+    "sbs.py",
+    "views.py",
+    "pick_sides.py"
+  ],
+  "locked_ids": [],
+  "qualities": [
+    "sharp"
+  ],
+  "timeout_sec": 5400,
+  "repair_timeout_sec": 2400,
+  "min_blends": 3,
+  "min_qa_images": 12,
+  "command": [
+    "claude",
+    "-p",
+    "{prompt}",
+    "--dangerously-skip-permissions"
+  ],
+  "prompt_via_stdin": false,
+  "llm_health_path": "/health",
+  "blender_command": [
+    "blender",
+    "--python",
+    "{scene_root}/tools/blender_bridge_startup.py",
+    "--",
+    "{blender_port}"
+  ],
+  "workers": [
+    {
+      "id": 0,
+      "command": [
+        "qwen",
+        "-m",
+        "{model}",
+        "--yolo",
+        "-p",
+        "{prompt}"
+      ],
+      "model": "local-8080",
+      "llm_endpoint": "http://127.0.0.1:8080",
+      "blender_port": 9876,
+      "render_gpu": "1",
+      "timeout_sec": 5400,
+      "qualities": [
+        "sharp"
+      ],
+      "tmp_dir": "/tmp/factory_w0",
+      "env": {}
+    },
+    {
+      "id": 1,
+      "command": [
+        "qwen",
+        "-m",
+        "{model}",
+        "--yolo",
+        "-p",
+        "{prompt}"
+      ],
+      "model": "local-8082",
+      "llm_endpoint": "http://127.0.0.1:8082",
+      "blender_port": 9877,
+      "render_gpu": "1",
+      "timeout_sec": 5400,
+      "qualities": [
+        "sharp"
+      ],
+      "tmp_dir": "/tmp/factory_w1",
+      "env": {}
+    }
+  ]
+}

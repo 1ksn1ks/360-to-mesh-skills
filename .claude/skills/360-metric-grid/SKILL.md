@@ -1,0 +1,51 @@
+---
+name: 360-metric-grid
+description: Project a numbered 1 m x 1 m metric wall grid onto every visible facade in the original, uncropped, solved drone photos BEFORE placing any door, window, gate, vent or other opening, and copy the Step-0 starter toolkit (frame.py, grid.py, sbs.py, views.py, pick_sides.py) into each new building. Use after the outline fit and before Stage 2 (Infill) of modelling.
+---
+
+# 360-metric-grid
+
+Eyeballing proportions on bare walls is the #1 cause of misplaced openings. A numbered metric grid lets you read real coordinates from the photo.
+
+## Step 0 — starter toolkit (mandatory, every building)
+Copy the five helpers from [scripts/](scripts/) into the building's `scripts/` folder (the factory does this automatically). Workers must **not skip or reinvent** them.
+
+| script | job |
+|---|---|
+| `frame.py` | load camera poses/intrinsics (own JSON or nerfstudio `transforms.json`), project world→pixel |
+| `grid.py` | draw a numbered 1 m × 1 m grid for a wall plane onto an original photo |
+| `sbs.py` | tight-framed side-by-side: photo \| model \| 50 % blend |
+| `views.py` | emit camera rigs for close-ups and walk-arounds (8+ around, 2 above, 1 low; 24 × 15°) |
+| `pick_sides.py` | rank which cameras see a wall best (outward side, facing it, distance, incidence) |
+
+Requires `numpy` and `Pillow`. They are small, readable reference implementations — adapt them to your scene, don't fork a big program (prefer thin glue around existing tools).
+
+## Procedure
+1. **Define each wall plane** from the outline fit/RANSAC: an origin (bottom-left corner seen from outside), unit `u` (along the wall), unit `v` (up), `width`, `height`. Store as `wall_<name>.json`.
+2. **Pick the best original frames** per wall: `pick_sides.py --frames frames.json --wall wall_south.json --top 3`.
+3. **Project the grid** onto each: `grid.py --frames frames.json --frame <name> --wall wall_south.json --out qa/grid_south_<frame>.jpg`. Numbers along the left/bottom edges show metres from the wall origin.
+4. **Read coordinates, don't guess.** For every door, window, gate, vent, beam, eave step, extension edge write down `(u, v, width, height)` in metres in `HANDOFF.md` (locked parameters) or `scripts/openings.json`. Cross-check in a second photo.
+5. Model Stage 2 (Infill) from those numbers (see `360-staged-modelling`).
+6. After building, run `sbs.py` on the same frames to confirm the model matches (see `360-visual-qa`).
+
+## Rules
+- **Source evidence = original uncropped solved photos only.** Never use a cropped or re-rendered image as evidence. Zooming/cropping is fine **only for viewing** inside a side-by-side QA image.
+- Every visible facade gets a grid, not just the front. Save as `qa/grid_*.jpg` (the artifact gate requires at least one `grid` image).
+- A grid on a wrong plane lies convincingly: if gridlines don't sit on the wall edges/corners in the photo, fix the plane first.
+- Photos win over the brief: never add attachments or details that no photo shows.
+- Doors and gates: model them **closed** in their real closed position even if the photo shows them open.
+- Details are placed by proportion/coordinates read from 2–3 photos, built first, then checked visually; don't write measuring scripts or fit splats once the shell is accurate.
+
+## Data formats (minimal)
+`frames.json`
+```json
+{"frames":[{"name":"f0042","file":"raw/frames/f0042.jpg","width":3840,"height":2160,
+  "fx":2400,"fy":2400,"cx":1920,"cy":1080,
+  "c2w":[[1,0,0,10],[0,1,0,-20],[0,0,1,15],[0,0,0,1]]}]}
+```
+`c2w` is camera→world in OpenCV convention (x right, y down, z forward). COLMAP `images.txt` gives world→camera; invert it. nerfstudio `transforms.json` is loaded directly by `frame.py`.
+
+`wall_south.json`
+```json
+{"origin":[0,0,0],"u":[1,0,0],"v":[0,0,1],"width":8.0,"height":3.2}
+```

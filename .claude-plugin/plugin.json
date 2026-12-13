@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "360-to-mesh-skills",
+  "displayName": "360-to-mesh Skills",
+  "version": "1.0.0",
+  "description": "Turn casual drone 360 video into faithful, game-ready 3D buildings with six modular agent skills and a compounding scene wiki: wiki, outline-fit, metric-grid, staged-modelling, visual-qa, factory.",
+  "author": {
+    "name": "360-to-mesh-skills contributors",
+    "url": "https://github.com/1ksn1ks"
+  },
+  "homepage": "https://github.com/1ksn1ks/360-to-mesh-skills",
+  "repository": "https://github.com/1ksn1ks/360-to-mesh-skills",
+  "license": "MIT",
+  "keywords": [
+    "3d",
+    "drone",
+    "photogrammetry",
+    "blender",
+    "mesh",
+    "llm-wiki",
+    "agent-skills",
+    "qa"
+  ],
+  "skills": [
+    "./.claude/skills"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "360-to-mesh",
+  "description": "Agent skills for turning drone 360 video into game-ready 3D building models",
+  "owner": {
+    "name": "360-to-mesh-skills contributors",
+    "url": "https://github.com/1ksn1ks"
+  },
+  "plugins": [
+    {
+      "name": "360-to-mesh-skills",
+      "version": "1.0.0",
+      "displayName": "360-to-mesh Skills",
+      "source": "./",
+      "skills": [
+        "./.claude/skills"
+      ],
+      "description": "Six modular skills (scene wiki, outline fit, metric wall grid, staged modelling, visual QA, build factory) for faithful drone-to-mesh building reconstruction.",
+      "author": {
+        "name": "360-to-mesh-skills contributors",
+        "url": "https://github.com/1ksn1ks"
+      },
+      "homepage": "https://github.com/1ksn1ks/360-to-mesh-skills",
+      "repository": "https://github.com/1ksn1ks/360-to-mesh-skills",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "3d",
+        "drone",
+        "photogrammetry",
+        "blender",
+        "mesh",
+        "llm-wiki",
+        "agent-skills"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+---
+name: 360-visual-qa
+description: Visually QA every built part of a drone-to-mesh building with the two-question rule (right place and size vs photo; would a stranger recognise it in a straight-on eye-level close-up), tight-framed photo|model|blend overlays, mandatory eye-level close-ups of every part, a full walk-around, builder-logic checks and measured materials. Use after every change and at the end of every building; a visual defect is a FAIL even when metrics pass.
+---
+
+# 360-visual-qa
+
+Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this after **every change** to a part and again for the whole building.
+
+## The two-question rule (every part, every time)
+1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence.
+2. **In a straight-on eye-level close-up, would a stranger recognise it as the real thing?** If **NO → FAIL**, fix, and re-check **before saving**.
+
+## Mandatory views
+- **Straight-on, eye-level close-ups of EVERY built part**: doors, windows, frames, lintels, sills, thresholds, plinths, curbs, gates, vents, gutters, downpipes, attachments. High drone angles hide top gaps, frame-to-wall gaps and floating slabs in shadow. Save as `qa/closeup_<part>.jpg`.
+- **Walk-around** at the end (`views.py`): **8+ views around, 2 from above, 1 low/interior pass**, saved as `qa/walk_*.jpg`. For hero buildings run the full **24 views, every 15°**, at ground eye level, every 6–8 m up the facade, eave, roof, 45° from above, straight top-down and a 0.3 m low pass, at two distances (whole building; 2–3 m close along walls and roof edges), with photo-vs-model comparisons where a photo exists.
+- **A defect visible from even ONE angle fails the building.**
+- After each change, render the changed part from **4+ angles plus a close-up plus a photo-matched view**, describe what you see, and check for floating, intersecting, gapped or placeholder parts *before* touching code.
+
+## Strict FAIL triggers
+- "Placeholder" **never** overrides a visual defect: defect = FAIL.
+- Any negative self-description — *lumpy, blocky, fake, gap, floating, sloppy, odd* — is an immediate **fix-now trigger**, never an "open issue" note.
+- Metrics pass but it looks wrong → FAIL.
+- Foliage over the poly budget (use leaf cards/clusters).
+- A sibling part differing from its siblings (see `parts_lib`).
+
+## Builder-logic check
+For each part ask: How does it attach? Where does water go? How does it open and swing? Would anyone build it like this? Examples: curb returns that retain loose gravel; gates hinged to something and closed over their door; no slab floating off a wall; small roofs tiled like their siblings; post tops cut at the roof underside.
+
+## Materials
+- Never guess colour from the material name. Per part: **median of whole-area averages over the 5 best-aligned close original photos** (not spot samples; not the single brightest photo, which biases toward washed-out frames). Thin parts: hand-drawn crop average on sunlit close-ups. Owner-confirmed colours override measurements. Record in `wiki/materials.md`.
+- Give every material type its own shine (metallic + roughness; metals like copper/gold vs matte plaster/tile) and judge it under **sun + sky light**, never flat studio light.
+- Ignore shadows, stains and lighting when sampling and modelling.
+
+## Reasoning effort & autonomy
+- Use high/xhigh reasoning for judgement and visual QA; lower effort only for purely mechanical scripts.
+- Photo-read caps (e.g. ≤ 8 reads per part) apply **only to paid cloud agents** to control cost. Local agents have no cap and must never skip views.
+- Never stop to ask which building is next; update HANDOFF and the queue after every part.
+
+## Output
+Save images in `qa/` with the names the gate looks for: `sbs*`, `closeup*` (or `parts*`), `walk*`. Write a short verdict per part into HANDOFF field 4/5 (PASS or the defect and the fix). Then run `artifact_gate.py` (see [`360-build-factory`](../360-build-factory/SKILL.md)).
