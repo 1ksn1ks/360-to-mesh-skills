@@ -27,7 +27,7 @@ HANDOFF_FIELDS = [
     ("next_step", re.compile(r"next\s+step", re.I)),
     ("qa_images", re.compile(r"qa\s+image|qa\s+list|qa\s+images", re.I)),
 ]
-RESERVED_DIRS = {"raw", "shared", "templates", "assets", "tools", "scripts", "work", "logs"}
+RESERVED_DIRS = {"raw", "shared", "templates", "assets", "tools", "scripts", "work", "logs", "parts_lib"}
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 BARE_RE = re.compile(r"(?<![\w/.:-])((?:[\w.-]+/)*[\w.-]+\.(?:jpg|jpeg|png|webp|gif))\b", re.I)

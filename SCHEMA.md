@@ -18,6 +18,9 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │   ├── log.md            #   append-only chronological log
 │   ├── materials.md      #   shared palette: measured colour + metallic/roughness per material
 │   ├── neighbors.md      #   site inventory: which structures exist next to which
+│   ├── lessons.jsonl     #   factory lessons (part, judge defect, generic fix); lessons.md is the same store
+│   ├── parts_lib/        #   local parts that passed the judge (not a building folder)
+│   ├── training_examples.jsonl  # accepted build steps for a later LoRA; nothing here trains a model
 │   └── <id>/             #   one folder per building
 │       ├── HANDOFF.md    #     5-field state file (see below)
 │       ├── FAILURE.md    #     latest repair note (EXPECTED / SAW / FENCE / DEAD ENDS); absent when the gate is green
@@ -48,7 +51,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 **Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data when the frames are exterior (see `360-outline-fit`), or from a recorded reference distance when they are interior (see `360-interior`). Run `360-scene-classify` so each frame is tagged interior, exterior or mixed, write `wiki/frame_scene.json`, add one row per building to `index.md` with its photo count (photos taken < 25 m away) and its `scene_type`, update `neighbors.md`, append to `log.md`.
 
-**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then branch on `scene_type`: exterior runs `outline-fit → metric-grid → staged-modelling → visual-qa`; interior runs `360-interior` instead of outline-fit; mixed runs both and joins rooms through doorways. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / the lessons in `log.md` so the next building starts smarter.
+**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then branch on `scene_type`: exterior runs `outline-fit → metric-grid → staged-modelling → visual-qa`; interior runs `360-interior` instead of outline-fit; mixed runs both and joins rooms through doorways. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / the lessons in `log.md` so the next building starts smarter. The factory also writes `lessons.jsonl` when a judge miss is later cleared, and `parts_lib/` when a part passes. Those notes are generic. They do not override a failed gate.
 
 **Query** — answer questions from the wiki first (index → HANDOFF → qa images). Good answers (a comparison, a decision, a discovered failure mode) are filed back into the wiki rather than lost in chat.
 
