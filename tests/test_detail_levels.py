@@ -12,6 +12,7 @@ mutated; builder prompt + gate command carry the level; the runner's gate check 
 a pass-2 claim (which gates while holding the queue lock) does not deadlock; artifact_gate --detail-level fills
 only untyped options; < 15k triangles at high is a warning, never a fail; --dry-run prints every row's level.
 """
+import json
 import os
 import shutil
 import stat
@@ -42,11 +43,14 @@ QUEUE = """# Queue
 """
 
 
-def scene(tmp, b01_detail="High"):
+def scene(tmp, b01_detail="High", tris=9000):
+    """example scene + detail queue; the config's gate Blender is a fake mesh_check reporting `tris` triangles, so
+    the tests hold whether the template has mesh_check on or off."""
     s = Path(tmp) / "scene"
     shutil.copytree(EXAMPLE, s)
     (s / "wiki" / "index.md").write_text(QUEUE.replace("| 3 | High |", f"| 3 | {b01_detail} |"), encoding="utf-8")
-    cfg_text = TEMPLATE.read_text(encoding="utf-8").replace('"blender": null', '"blender": "no-such-blender-exe"')
+    exe = json.dumps(str(fake_blender(tmp, tris)))
+    cfg_text = TEMPLATE.read_text(encoding="utf-8").replace('"blender": null', f'"blender": {exe}')
     (s / "factory.config.json").write_text(cfg_text, encoding="utf-8")
     return s
 
@@ -113,7 +117,7 @@ def test_prompt_and_gate_command():
         assert "Never photo-projected or baked textures" in hp and "<= 15000 triangles" not in hp
         lp = fr.build_prompt(cfg, w, q["b02"], False)
         assert "detail: low" in lp and "<= 15000 triangles" in lp and "DETAIL LEVEL: low" in lp
-        assert "--min-blends 3 --min-qa 12" in lp and "--strict" not in lp and "--mesh-check" not in lp
+        assert "--min-blends 3 --min-qa 12" in lp and "--strict" not in lp and "--max-tris 60000" not in lp
         assert "Never photo-projected or baked textures" in lp
         assert "_detail_level" not in cfg, "build_prompt must not change the shared config"
 
@@ -125,7 +129,8 @@ def test_runner_gate_check_is_level_aware():
         rep = fr.gate_check(cfg, b01)                          # queue says High for b01
         miss = " | ".join(rep["missing"])
         assert not rep["ok"] and rep["detail_level"] == "high", rep
-        assert "at least 6 distinct" in miss and "at least 24 distinct" in miss and "Blender not found" in miss, miss
+        assert "at least 6 distinct" in miss and "at least 24 distinct" in miss, miss
+        assert rep["checks"]["mesh_check"] is True and any("only 9000 triangles" in w for w in rep["warnings"]), rep
     with tempfile.TemporaryDirectory() as tmp:
         cfg = fr.load_config(scene(tmp, b01_detail="") / "factory.config.json")
         rep = fr.gate_check(cfg, cfg["_wiki"] / "b01")         # empty cell -> config default low -> passes
