@@ -7,6 +7,13 @@ description: Reconstruct and fit a building's outline from drone data only (GPS-
 
 Goal: an accurate **shell** (walls, footprint, roof pitch) before a single detail is modelled. Tolerance target ~10–20 cm / 1–2 %.
 
+## Scene type
+Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
+
+- **exterior** — this skill. Scale and position from the drone's GPS only.
+- **interior** — stop. Follow `360-interior` (recorded reference, inward floor/wall/ceiling). Do not fit an outer roof to room photos.
+- **mixed** — this skill on frames tagged exterior only. Interior frames and doorways go to `360-interior`. A `mixed/needs-review` frame is not relabelled to force a fit.
+
 ## Scripts (site-agnostic: every path is an argument)
 | script | does | needs |
 |---|---|---|

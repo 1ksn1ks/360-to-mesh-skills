@@ -2,12 +2,14 @@
 """views.py - emit camera rigs (JSON) for QA renders. Z-up world, metres, look-at cameras.
 
 Modes
-  walk   : 8 around at eye level + 2 from above + 1 low pass  (default, every building)
+  walk   : 8 around at eye level + 2 from above + 1 low pass  (default, every exterior building)
   hero   : 24 views every 15 deg at eye level, plus rings up the facade, 45 deg, top-down, 0.3 m low pass
-  closeup: straight-on eye-level views for a list of parts (--part name:x,y,z:nx,ny  = position + outward horizontal normal)
+  room   : 24 eye-level looks from inside a room toward the walls, plus one at the ceiling and one at the floor
+  closeup: straight-on eye-level views for a list of parts (--part name:x,y,z:nx,ny  = position + horizontal normal
+           toward the camera: outward for an exterior wall, into the room for an interior wall)
 
 Usage:
-  views.py --center X,Y,Z --radius R [--height H] [--mode walk|hero] [--out rig.json]
+  views.py --center X,Y,Z --radius R [--height H] [--mode walk|hero|room] [--out rig.json]
   views.py --mode closeup --part door_a:4,0,1.0:0,-1 --part win_1:7,0,1.6:0,-1 [--dist 2.5] [--out rig.json]
 
 Each camera: {"name","location":[x,y,z],"target":[x,y,z],"lens_mm":35}. Feed it to your renderer
@@ -52,6 +54,27 @@ def hero(c, r, h):
     return cams
 
 
+def room(c, r, h, n=24):
+    """Inside a room: cameras near the centre looking out at the walls. center z is the floor; height is the ceiling."""
+    cx, cy, cz = c
+    eye = 1.6 if h >= 2.0 else max(0.3, h * 0.5)
+    cr = r * 0.35
+    if cr < 0.3:
+        cr = min(0.3, r * 0.5)
+    if cr >= r:
+        cr = r * 0.5
+    cams = []
+    for i in range(n):
+        a = math.radians(i * 360.0 / n)
+        cams.append({"name": "room_%02d" % i,
+                     "location": [cx + cr * math.cos(a), cy + cr * math.sin(a), cz + eye],
+                     "target": [cx + r * math.cos(a), cy + r * math.sin(a), cz + eye],
+                     "lens_mm": 24})
+    cams.append({"name": "room_ceiling", "location": [cx, cy, cz + eye], "target": [cx, cy, cz + h], "lens_mm": 24})
+    cams.append({"name": "room_floor", "location": [cx, cy, cz + eye], "target": [cx, cy, cz], "lens_mm": 24})
+    return cams
+
+
 def closeup(parts, dist):
     cams = []
     for p in parts:
@@ -67,7 +90,7 @@ def closeup(parts, dist):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", choices=["walk", "hero", "closeup"], default="walk")
+    ap.add_argument("--mode", choices=["walk", "hero", "room", "closeup"], default="walk")
     ap.add_argument("--center", default="0,0,0", help="building centre x,y,z")
     ap.add_argument("--radius", type=float, default=15.0)
     ap.add_argument("--height", type=float, default=6.0, help="building height (m)")
@@ -80,6 +103,8 @@ def main():
         cams = closeup(a.part, a.dist)
     elif a.mode == "hero":
         cams = hero(c, a.radius, a.height)
+    elif a.mode == "room":
+        cams = room(c, a.radius, a.height)
     else:
         cams = walk(c, a.radius, a.height)
     text = json.dumps({"cameras": cams}, indent=2)

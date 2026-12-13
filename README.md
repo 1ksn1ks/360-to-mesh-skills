@@ -117,7 +117,9 @@ Frames and the cloud come from COLMAP or GLOMAP. Everything after that is a skil
 | Stage | Skill | Output |
 |---|---|---|
 | Scene wiki | [360-scene-wiki](.claude/skills/360-scene-wiki/SKILL.md) | `wiki/index.md`, `log.md`, `materials.md`, `neighbors.md`, `wiki/<id>/HANDOFF.md` |
-| Outline fit | [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) | `ground.json`, `qa/section_*.jpg`, fit overlays, `raw/photo_index.json` |
+| Classify | [360-scene-classify](.claude/skills/360-scene-classify/SKILL.md) | `wiki/frame_scene.json`: each frame is `interior`, `exterior` or `mixed`. Low confidence is `mixed/needs-review` |
+| Outline fit | [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) | exterior shell: `ground.json`, `qa/section_*.jpg`, fit overlays, `raw/photo_index.json` |
+| Interior | [360-interior](.claude/skills/360-interior/SKILL.md) | rooms, when `scene_type` is `interior` or `mixed`: recorded scale, inward shell, doorways |
 | Metric grid | [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md) | `qa/grid_*.jpg` on the original photos, before any opening |
 | Modelling | [360-staged-modelling](.claude/skills/360-staged-modelling/SKILL.md) | `wiki/<id>/<id>_vN.blend` |
 | Visual QA | [360-visual-qa](.claude/skills/360-visual-qa/SKILL.md) | `qa/sbs_*.jpg`, `qa/closeup_*.jpg`, `qa/walk_*.jpg` |
@@ -125,6 +127,8 @@ Frames and the cloud come from COLMAP or GLOMAP. Everything after that is a skil
 | Merge | [360-scene-merge](.claude/skills/360-scene-merge/SKILL.md) | `export/village_vN.blend` and `.glb` |
 
 Modelling itself is six stages, in order: Shell, Infill, Roof, Ends, Attachments, Walk-around. A building is `DONE` only when [`artifact_gate.py`](.claude/skills/360-build-factory/scripts/artifact_gate.py) exits 0.
+
+An empty `scene_type` cell is an exterior and follows the diagram above (GPS scale, outer walls, roof). `interior` uses [360-interior](.claude/skills/360-interior/SKILL.md) instead of the outline fit: scale from a tape or a known-size object in `wiki/<id>/scale.json`, an inward room shell, rooms joined through doorways. `mixed` (a doorway, or both kinds of frame) does both and checks that shell-wall thickness agrees. Classify writes `wiki/frame_scene.json`. A frame under the confidence threshold is `mixed/needs-review` and is not given a guessed label. The cue fallback needs no model download; `--vlm-url` uses the same OpenAI-compatible vision endpoint as the blind judge. The synthetic interior is [examples/synthetic_interior](examples/synthetic_interior).
 
 Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. `low` needs at least 3 `.blend` versions and 12 QA images. `high` (a hero building) needs 6 versions and 24 QA images. Both use the same measured PBR materials. Presets: [detail_levels.py](.claude/skills/360-build-factory/scripts/detail_levels.py).
 

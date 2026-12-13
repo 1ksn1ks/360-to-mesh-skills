@@ -5,7 +5,7 @@ description: Build a building live in Blender (MCP or script) in the exact 6-sta
 
 # 360-staged-modelling
 
-Prerequisites: a fitted shell ([`360-outline-fit`](../360-outline-fit/SKILL.md)) and wall-grid coordinates for openings ([`360-metric-grid`](../360-metric-grid/SKILL.md)). **The photos win over the brief** — never model what no photo shows.
+Prerequisites: a fitted shell ([`360-outline-fit`](../360-outline-fit/SKILL.md) for an exterior, [`360-interior`](../360-interior/SKILL.md) for a room) and wall-grid coordinates for openings ([`360-metric-grid`](../360-metric-grid/SKILL.md)). **The photos win over the brief** — never model what no photo shows. An empty `scene_type` is an exterior shell. Interior stage 1 is the inward room (floor, walls, ceiling), stage 3 is the ceiling unless the building is mixed and also has an exterior roof, and doors stay closed with swing recorded as metadata. Identical siblings still come from one `parts_lib` function. Shadows are never geometry. Materials stay measured PBR, never photo-projected.
 
 ## Build live, one piece at a time
 **Start every building from an empty, unsaved scene**: `blender_client.py --reset` (the factory does it before each

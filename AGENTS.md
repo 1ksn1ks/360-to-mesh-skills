@@ -5,13 +5,16 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 ## Session start (every agent, every tool)
 1. Read [SCHEMA.md](SCHEMA.md) — the scene-wiki layout (`raw/` immutable, `wiki/` maintained by you).
 2. Open the scene's `wiki/index.md` (the queue) and the `HANDOFF.md` of the building you were assigned. Continue from its **exact next step**. Never pause to ask which building is next.
-3. Load the skills in `.claude/skills/` in this order and follow each one's checklist:
-   `360-scene-wiki` → `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory` → `360-scene-merge` (once buildings are DONE)
+3. Load the skills in `.claude/skills/` and follow each one's checklist. Classify first, then branch on the row's `scene_type` (empty = exterior):
+   `360-scene-wiki` → `360-scene-classify` →
+   exterior: `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory` → `360-scene-merge` (once buildings are DONE)
+   interior: `360-interior` instead of `360-outline-fit`, then the same grid → modelling → QA → factory → merge
+   mixed: `360-outline-fit` and `360-interior`, then the same tail
    (If your tool has no skill loader, just open each `SKILL.md` as a plain file.)
 4. Before building or proposing anything new, search for whether someone already solved it (tools, papers, repos) and cite it. Prefer thin glue around existing tools over home-made monoliths.
 
 ## Non-negotiables (one-liners; details live in the skills)
-- Scale and position come only from the drone's own GPS telemetry. Never use city/GIS data.
+- Exterior scale and position come only from the drone's own GPS telemetry. Interior scale comes from a tape or a known-size object recorded in `wiki/<id>/scale.json`. Never use city/GIS data. A low-confidence frame stays `mixed/needs-review`; do not guess it.
 - Original uncropped frames are the only source evidence. Crops/re-renders are for viewing only.
 - Numbered 1 m wall grid on the original photos **before** any opening is placed.
 - Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame.
@@ -27,6 +30,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.
 - Detail level per building (queue column `detail`): `low` (default) is the game-ready budget above; `high` (hero / close-up) allows <= 60k triangles and requires LoD3.2-3.3 detail, 6 versions, 24 QA images and close-ups of every part. Both use clean PBR materials only (measured colour, metallic, roughness), never photo-projected or baked textures.
+- Queue column `scene_type`: `exterior` (default when the cell is empty), `interior`, or `mixed` (a doorway, or both). `mixed/needs-review` is a frame or a building the classifier would not commit to.
 
 ## Running in parallel
 Every worker needs its own folder (guarded by its `.claim.json` lease), temp dir, and Blender port. Pass paths as CLI arguments; never find-and-replace hard-coded OS paths into scripts. See `.claude/skills/360-build-factory/references/execution-modes.md`.

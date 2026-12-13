@@ -5,6 +5,7 @@ Checks
   * HANDOFF.md has all 5 required fields, each non-empty
   * stale RUNNING / PASS2 queue rows
   * 0-photo rows that are not marked SKIP (and any 0-photo row marked DONE)
+  * unknown scene_type, and an interior/mixed row past todo with no scale.json
   * orphan building folders (in wiki/ but not in the queue)
   * queue rows marked DONE whose folder is missing
   * broken QA image / file links in HANDOFF.md and other wiki pages
@@ -65,6 +66,17 @@ def photos_n(row):
     col = next((k for k in row if k.startswith("photos")), None)
     m = re.search(r"\d+", row.get(col, "") or "") if col else None
     return int(m.group(0)) if m else None
+
+
+SCENE_VALUES = {"exterior", "interior", "mixed", "mixed/needs-review"}
+
+
+def scene_cell(row):
+    """(column or None, cell text). Missing column -> ('', '')."""
+    col = next((k for k in row if k.startswith("scene_type") or k.startswith("scene type")), None)
+    if col is None:
+        return None, ""
+    return col, (row.get(col) or "").strip()
 
 
 def split_fields(text):
@@ -167,6 +179,14 @@ def main(argv=None):
                 add("warn", "stale-running", bid, f"status '{status}' is ~{age:.1f} h old (> {args.stale_hours} h)")
         if su.startswith("DONE") and not bdir.is_dir():
             add("error", "done-no-folder", bid, f"marked DONE but {bdir.name}/ does not exist")
+        _, scene_txt = scene_cell(r)
+        scene_l = scene_txt.lower()
+        if scene_txt and scene_l not in SCENE_VALUES:
+            add("warn", "scene-type", bid, f"unknown scene_type '{scene_txt}' (use exterior, interior, mixed, mixed/needs-review)")
+        if scene_l.startswith("interior") or scene_l.startswith("mixed"):
+            if not su.startswith(("TODO", "SKIP")) and not (bdir / "scale.json").is_file():
+                add("warn", "missing-scale", bid,
+                    "interior/mixed row has no scale.json (a recorded tape or known size, not GPS)")
 
     for d in sorted(p for p in wiki.iterdir() if p.is_dir()):
         if d.name.startswith(".") or d.name.lower() in RESERVED_DIRS:

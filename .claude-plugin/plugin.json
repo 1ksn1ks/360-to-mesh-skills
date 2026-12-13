@@ -3,7 +3,7 @@
   "name": "360-to-mesh-skills",
   "displayName": "360-to-mesh Skills",
   "version": "1.0.0",
-  "description": "Turn casual drone 360 video into faithful, game-ready 3D buildings with seven modular agent skills and a compounding scene wiki: wiki, outline-fit, metric-grid, staged-modelling, visual-qa, factory, scene-merge.",
+  "description": "Turn casual drone 360 video into faithful, game-ready 3D buildings, exterior or interior, with modular agent skills and a compounding scene wiki: classify, wiki, outline-fit, interior, metric-grid, staged-modelling, visual-qa, factory, scene-merge.",
   "author": {
     "name": "360-to-mesh-skills contributors",
     "url": "https://github.com/1ksn1ks"
