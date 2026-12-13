@@ -98,6 +98,11 @@ Agents drive Blender through the [blender-mcp](https://github.com/ahujasid/blend
 
 Original footage, aligned photos/poses, dense clouds, finished and QA-checked building models, and notes on what worked. Code can be rewritten; those cannot.
 
+## Credits & Inspiration
+
+- [Cole Medin](https://github.com/coleam00/skills) — whose modular Agent Skills layout, Claude Code plugin packaging, dark-factory workflow, and agent safety patterns (like `hooks/honeytokens`) directly inspired how this repo is structured and packaged.
+- [Andrej Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) — whose LLM Wiki architecture inspired the compounding 3-layer scene wiki (`raw/`, `wiki/`, `SCHEMA.md`, `index.md`, `log.md`, `lint`).
+
 ## Contributing
 
 Issues and PRs welcome. Before adding a tool, search for an existing one and cite it. Prefer thin glue over monoliths. License: [MIT](LICENSE).
