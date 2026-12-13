@@ -116,7 +116,8 @@ class Unreachable(Exception):
 
 
 def image_data_url(path):
-    raw = Path(path).read_bytes()
+    path = Path(path)
+    raw = path.read_bytes()
     mime = "image/png" if path.suffix.lower() == ".png" else "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
     if Image is not None:
         try:

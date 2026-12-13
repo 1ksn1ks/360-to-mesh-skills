@@ -6,6 +6,7 @@
 import json
 import os
 import select
+import signal
 import socket
 import sys
 import tempfile
@@ -137,7 +138,7 @@ def test_parse_openings_and_prefix_filter():
 # ----------------------------------------------------------------------------- queue order
 def _queue(tmp, body):
     wiki = Path(tmp) / "wiki"
-    wiki.mkdir()
+    wiki.mkdir(exist_ok=True)
     path = wiki / "index.md"
     path.write_text(body, encoding="utf-8")
     return wiki, path
@@ -375,6 +376,98 @@ def test_resend_table_and_best_frames_names():
         best.write_text(json.dumps({"parts": {"wall": [{"frame": "f0001", "file": "f0001.jpg"}]}}), encoding="utf-8")
         names = pt.listed_frames(best)
         _ok("f0001" in names and "f0001.jpg" in names, names)
+
+
+def _loop(tmp, body, **gpu):
+    wiki, path = _queue(tmp, body)
+    block = {"enabled": True, "url": "http://127.0.0.1:9/v1/chat/completions"}
+    block.update(gpu)
+    cfg = {"_wiki": wiki, "_root": tmp, "_logs": str(Path(tmp) / "logs"), "locked_ids": [],
+           "gate": {}, "judge_gpu": block, "_workers": [{"qualities": ["sharp"]}]}
+    lines = []
+    return jg.Loop(cfg, fr.Queue(path), None, None, log=lines.append), lines, wiki, path
+
+
+def test_reaudit_without_metrics_is_skipped_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki = Path(tmp) / "wiki"
+        bdir = wiki / "e01"
+        bdir.mkdir(parents=True)
+        (bdir / "e01.blend").write_bytes(b"BLENDER")
+        (wiki / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
+            encoding="utf-8")
+        loop, lines, wiki, path = _loop(tmp, (wiki / "index.md").read_text(), scout=False, photo_tag=False, reaudit=True)
+        calls = []
+        import visual_judge
+        real = visual_judge.judge_building
+        visual_judge.judge_building = lambda *a, **k: calls.append(1) or {"ok": False, "summary": "should not run"}
+        try:
+            kinds = [loop.step() for _ in range(6)]
+        finally:
+            visual_judge.judge_building = real
+        text = "\n".join(lines)
+        _ok(calls == [], calls)
+        _ok(text.count("no outline-fit metrics") == 1, text)
+        _ok(all(k == "idle" for k in kinds), kinds)
+        queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
+        _ok("| e01 |" in queue and "| SKIP |" in queue, queue)
+        _ok("NEEDS_REVIEW" not in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+
+
+def test_building_frames_json_is_found_and_missing_is_logged_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bdir = root / "wiki" / "b01"
+        bdir.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (1, 2, 3)).save(bdir / "shot.jpg")
+        (bdir / "frames.json").write_text(json.dumps({"frames": [{
+            "name": "shot", "file": str(bdir / "shot.jpg"), "width": 8, "height": 8,
+            "fx": 4, "fy": 4, "cx": 4, "cy": 4, "c2w": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 1], [0, 0, 0, 1]]}]}),
+            encoding="utf-8")
+        found, stats, _tried = jg.first_usable_frames(jg.frame_candidates(root, bdir, ""))
+        _ok(found == bdir / "frames.json" and stats["poses"] == 1, (found, stats))
+        _ok(jg.first_usable_frames(jg.frame_candidates(root, None, ""))[0] is None, "scene-level file should be absent")
+        (root / "wiki" / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| b01 | sharp | 1 | todo |\n",
+            encoding="utf-8")
+        loop, lines, _wiki, _path = _loop(tmp, (root / "wiki" / "index.md").read_text(), scout=True, photo_tag=False, reaudit=False)
+        kinds = [loop.step() for _ in range(4)]
+        text = "\n".join(lines)
+        _ok("no scene-level frames.json" in text, text)
+        _ok(text.count("unreachable") == 1, text)          # the building file was found; the endpoint is down, once
+        _ok("skip b01: no frames.json" not in text, text)
+        _ok(kinds[0] == "backoff" and all(k == "backoff" for k in kinds), kinds)
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "wiki").mkdir()
+        (Path(tmp) / "wiki" / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| b01 | sharp | 1 | todo |\n",
+            encoding="utf-8")
+        (Path(tmp) / "wiki" / "b01").mkdir()
+        loop, lines, _w, _p = _loop(tmp, (Path(tmp) / "wiki" / "index.md").read_text(), scout=True, photo_tag=True, reaudit=False)
+        kinds = [loop.step() for _ in range(5)]
+        text = "\n".join(lines)
+        _ok(text.count("no frames.json with camera poses") == 2, text)   # scout and photo, each once
+        _ok(all(k == "idle" for k in kinds), kinds)
+        _ok(jg.idle_wait(1) < jg.idle_wait(3) < jg.idle_wait(8) == 30.0, (jg.idle_wait(1), jg.idle_wait(8)))
+
+
+def test_sighup_is_ignored():
+    if not hasattr(signal, "SIGHUP"):
+        return
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+
+    def handler(signum, frame):
+        return None
+
+    try:
+        fr.install_stop_signals(handler)
+        _ok(signal.getsignal(signal.SIGHUP) == signal.SIG_IGN, signal.getsignal(signal.SIGHUP))
+        _ok(signal.getsignal(signal.SIGINT) is handler, "SIGINT should stop the runner")
+        _ok(signal.getsignal(signal.SIGTERM) is handler, "SIGTERM should stop the runner")
+    finally:
+        for sig, old in previous.items():
+            signal.signal(sig, old)
 
 
 def test_gate_cmd_gains_slot_only_when_enabled():

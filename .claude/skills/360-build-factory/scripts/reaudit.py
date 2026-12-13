@@ -167,17 +167,21 @@ def write_report(path, report):
 
 
 def write_resend_queue(path, report):
-    """A markdown table of the buildings a later --pass2 should resend. Failures only."""
+    """Failures (resend with --pass2) and skips (recorded once, not resent)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# Re-audit resend queue", "",
              "| id | audited | result | why |",
              "|----|---------|--------|-----|"]
     for bid, row in sorted((report.get("buildings") or {}).items()):
-        if row.get("ok"):
+        if row.get("skipped"):
+            result = "SKIP"
+        elif row.get("ok") is False:
+            result = "FAIL"
+        else:
             continue
         why = (row.get("summary") or "").replace("|", "/")
-        lines.append(f"| {bid} | {row.get('audited_at', '')} | FAIL | {why} |")
+        lines.append(f"| {bid} | {row.get('audited_at', '')} | {result} | {why} |")
     if len(lines) == 5:
         lines.append("| | | | none |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

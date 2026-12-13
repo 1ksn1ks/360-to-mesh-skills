@@ -18,6 +18,7 @@ Off unless judge_gpu.enabled is true and a URL is set (judge_gpu.url, else gate.
 import json
 import sys
 import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -62,9 +63,140 @@ def settings(cfg):
             "reaudit": bool(block.get("reaudit", True)), "slot_dir": slot if enabled else "",
             "frames": str(root / (block.get("frames_path") or "raw/frames.json")),
             "photo_index": str(root / (block.get("photo_index_path") or "raw/photo_index.json")),
+            "frames_rel": block.get("frames_path") or "",
+            "index_rel": block.get("photo_index_path") or "",
             "max_fail_ratio": ratio, "blender": (cfg.get("gate") or {}).get("blender"),
             "min_frames": int((cfg.get("gate") or {}).get("visual_judge_min_frames") or 3),
             "seed": int((cfg.get("gate") or {}).get("visual_judge_seed") or 0)}
+
+
+REAUDIT_AGAIN_SEC = 60.0
+PERMANENT_MARKERS = (
+    "no outline-fit metrics",
+    "does not read qa/",
+    "no raw/frames.json",
+    "original photo missing",
+    "aligned frame(s)",
+    "no .blend",
+)
+
+
+def idle_wait(streak):
+    """Seconds to sleep when a step found nothing. Grows so an idle tier does not busy-spin."""
+    streak = max(1, int(streak))
+    return min(30.0, 0.5 * (2 ** min(streak - 1, 6)))
+
+
+def permanent_reason(text):
+    """A judge/scout error that will not change until the scene changes. None if it might be transient."""
+    low = (text or "").lower()
+    for marker in PERMANENT_MARKERS:
+        if marker in low:
+            return text
+    return None
+
+
+def _dedupe_paths(paths):
+    out, seen = [], set()
+    for p in paths:
+        p = Path(p)
+        key = str(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(p)
+    return out
+
+
+def frame_candidates(root, bdir=None, configured=""):
+    """Config path first, then the scene layouts this repo already reads, then the building folder."""
+    root = Path(root)
+    paths = []
+    if configured:
+        c = Path(configured)
+        paths.append(c if c.is_absolute() else root / c)
+    paths.extend([
+        root / "raw" / "frames.json",
+        root / "frames.json",
+        root / "raw" / "transforms.json",
+        root / "transforms.json",
+        root / "raw" / "reconstruction" / "transforms.json",
+        root / "raw" / "reconstruction" / "frames.json",
+    ])
+    if bdir is not None:
+        bdir = Path(bdir)
+        name = bdir.name
+        paths.extend([
+            bdir / "frames.json",
+            bdir / "frames_metric.json",
+            bdir / "scripts" / "frames.json",
+            bdir / "fit" / "frames.json",
+            root / "work" / name / "frames.json",
+            root / "work" / "planefit" / name / "frames.json",
+        ])
+        scripts = bdir / "scripts"
+        if scripts.is_dir():
+            paths.extend(sorted(scripts.glob("**/frames.json")))
+            paths.extend(sorted(scripts.glob("**/transforms.json")))
+    return _dedupe_paths(paths)
+
+
+def index_candidates(root, bdir=None, configured="", frames_path=None):
+    root = Path(root)
+    paths = []
+    if configured:
+        c = Path(configured)
+        paths.append(c if c.is_absolute() else root / c)
+    paths.extend([
+        root / "raw" / "photo_index.json",
+        root / "photo_index.json",
+        root / "wiki" / "photo_index.json",
+    ])
+    if frames_path:
+        paths.append(Path(frames_path).parent / "photo_index.json")
+    if bdir is not None:
+        bdir = Path(bdir)
+        paths.extend([bdir / "photo_index.json", bdir / "scripts" / "photo_index.json"])
+    return _dedupe_paths(paths)
+
+
+def frame_stats(path):
+    """How many frames, and how many carry a camera pose (c2w or transform_matrix)."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc), "n": 0, "poses": 0}
+    frames = data.get("frames") if isinstance(data, dict) else None
+    if not isinstance(frames, list):
+        return {"error": "no frames list", "n": 0, "poses": 0}
+    poses = sum(1 for fr in frames if isinstance(fr, dict)
+                and (fr.get("c2w") is not None or fr.get("transform_matrix") is not None))
+    return {"error": None, "n": len(frames), "poses": poses}
+
+
+def first_usable_frames(candidates):
+    """First file that exists and has at least one posed camera. Tried paths come back for the log."""
+    tried = []
+    for p in candidates:
+        if not p.is_file():
+            tried.append(str(p))
+            continue
+        stats = frame_stats(p)
+        if stats["error"] or stats["poses"] <= 0:
+            why = stats["error"] or f"{stats['n']} frames, 0 poses"
+            tried.append(f"{p} ({why})")
+            continue
+        tried.append(str(p))
+        return p, stats, tried
+    return None, None, tried
+
+
+def first_file(candidates):
+    tried = [str(p) for p in candidates]
+    for p in candidates:
+        if p.is_file():
+            return p, tried
+    return None, tried
 
 
 def qualities_of(cfg, override):
@@ -123,7 +255,14 @@ class Loop:
         self.stop = threading.Event()
         self.opt = settings(cfg)
         self.backoff = 1.0
+        self.idle_streak = 0
         self._photo_partial = {}                    # building id -> {key: parts}
+        self._skip = {"scout": set(), "photo": set(), "reaudit": set()}
+        self._said = set()
+        self._announced = False
+        self._scene_frames = None
+        self._scene_index = None
+        self._reaudit_at = {}
 
     def _rows(self):
         return self.queue.rows()
@@ -131,11 +270,75 @@ class Loop:
     def _bdir(self, row):
         return Path(self.cfg["_wiki"]) / row["id"].lower()
 
+    def _say(self, key, msg):
+        """Log a line once per run. Repeated idle and skip reasons must not flood the log."""
+        if key in self._said:
+            return
+        self._said.add(key)
+        self.log(msg)
+
+    def _announce(self):
+        if self._announced:
+            return
+        self._announced = True
+        root = Path(self.cfg.get("_root") or ".")
+        rows = self._rows()
+        pending = pending_rows(self.cfg, rows, self.qualities, self.only)
+        import factory_runner
+        wiki = Path(self.cfg["_wiki"])
+        claimed = sum(1 for r in rows if factory_runner.claim_state(wiki / r["id"].lower())[1] == "live")
+        frames, stats, tried = first_usable_frames(frame_candidates(root, None, self.opt.get("frames_rel") or ""))
+        index, index_tried = first_file(index_candidates(root, None, self.opt.get("index_rel") or "", frames))
+        self._scene_frames = frames
+        self._scene_index = index
+        ids = ", ".join(r["id"] for r in pending) or "none"
+        self._say("eligible",
+                  f"judge gpu: scout/photo eligible={len(pending)} [{ids}], claimed={claimed} "
+                  "(a live claim is not touched)")
+        if frames:
+            self._say("frames",
+                      f"judge gpu: frames={frames} ({stats['n']} frames, {stats['poses']} poses), "
+                      f"photo_index={index or 'none'}")
+            if index is None:
+                self._say("no-index",
+                          "judge gpu: photo_index.json not found; each pending building is shown every frame. Tried: "
+                          + "; ".join(index_tried[:8]))
+        else:
+            self._say("no-scene-frames",
+                      "judge gpu: no scene-level frames.json with camera poses; each building folder is checked next. Tried: "
+                      + "; ".join(tried[:8]))
+
+    def _frames_for(self, bdir):
+        """(frames.json or None, photo_index or None, tried paths). Scene file wins; else the building folder."""
+        if self._scene_frames:
+            return self._scene_frames, self._scene_index, [str(self._scene_frames)]
+        root = Path(self.cfg.get("_root") or ".")
+        frames, _stats, tried = first_usable_frames(frame_candidates(root, bdir, ""))
+        if frames is None:
+            return None, None, tried
+        index, _ = first_file(index_candidates(root, bdir, self.opt.get("index_rel") or "", frames))
+        return frames, index, tried
+
+    def _skip_tier(self, tier, bid, reason):
+        self._skip[tier].add(bid)
+        self._say(f"{tier}:{bid}", f"judge gpu: {tier} skip {bid}: {reason}")
+        if tier != "reaudit":
+            return
+        import factory_runner
+        audited = factory_runner.now_iso()
+        report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
+        report = reaudit.load_report(report_path)
+        report["buildings"][bid] = {"audited_at": audited, "ok": None, "skipped": True, "summary": reason,
+                                    "render": "skipped", "sbs": None, "walk": None}
+        reaudit.write_report(report_path, report)
+        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
+
     def step(self):
         """One unit of work. 'yield' = a judge is waiting; 'scout'/'photo'/'reaudit' = did that;
         'idle' = nothing queued; 'backoff' = the endpoint could not be reached."""
         if not self.opt["enabled"]:
             return "idle"
+        self._announce()
         if self.opt["slot_dir"] and vlm_slot.higher_waiting(self.opt["slot_dir"], vlm_slot.SCOUT):
             return "yield"
         if self.opt["scout"]:
@@ -157,20 +360,27 @@ class Loop:
         return "idle"
 
     def _scout_one(self):
-        frames_path = self.opt["frames"]
-        if not Path(frames_path).is_file():
-            return None
-        index = self.opt["photo_index"]
+        seen = False
         for row in pending_rows(self.cfg, self._rows(), self.qualities, self.only):
+            seen = True
+            if row["id"] in self._skip["scout"]:
+                continue
             bdir = self._bdir(row)
             if _claimed(bdir):
                 continue
+            frames_path, index, tried = self._frames_for(bdir)
+            if frames_path is None:
+                self._skip_tier("scout", row["id"], "no frames.json with camera poses. Tried: " + "; ".join(tried[:8]))
+                continue
+            index_path = index if index and Path(index).is_file() else None
             dets = bdir / "scripts" / "opening_dets.json"
-            rows = facade_scout.frames_for_building(row["id"], frames_path, index if Path(index).is_file() else None)
+            rows = facade_scout.frames_for_building(row["id"], frames_path, index_path)
             if not rows:
                 if not dets.is_file():
-                    facade_scout.record_frame(dets, row["id"], "_none", [], "no original frames in the photo index")
+                    facade_scout.record_frame(dets, row["id"], "_none", [], "no original frames for this building")
                     facade_scout.finish_building(dets, bdir / "opening_index.json", frames_path, None)
+                self._skip_tier("scout", row["id"], f"no original frames in {frames_path}"
+                                + (f" / {index_path}" if index_path else " (no photo index for this building)"))
                 continue
             nxt = facade_scout.pending_frame(dets, rows)
             if nxt is None:
@@ -179,11 +389,13 @@ class Loop:
                     walls = bdir / "scripts" / "walls"
                     facade_scout.finish_building(dets, bdir / "opening_index.json", frames_path,
                                                 walls if walls.exists() else None)
-                    self.log(f"judge gpu: scout {row['id']} complete")
+                    self._say(f"scout-done:{row['id']}", f"judge gpu: scout {row['id']} complete ({len(rows)} frames)")
                     return "scout"
+                self._skip["scout"].add(row["id"])
                 continue
             if _claimed(bdir):
                 continue
+            done = len((facade_scout._load_dets(dets).get("frames") or {}))
             try:
                 openings = facade_scout.scout_frame(self.opt["url"], self.opt["model"], nxt["file"],
                                                     self.opt["timeout"], self.opt["slot_dir"])
@@ -193,23 +405,34 @@ class Loop:
                 return "yield"
             except Exception as exc:  # noqa: BLE001 — a down endpoint must not kill the factory thread
                 import visual_judge
-                self.log(f"judge gpu: scout {row['id']} {nxt['key']}: {exc}")
                 if isinstance(exc, visual_judge.Unreachable):
-                    return "backoff"                    # same frame is retried; it is not stored as "no openings"
+                    self._say(f"scout-down:{row['id']}", f"judge gpu: scout {row['id']} unreachable ({exc}); will retry")
+                    return "backoff"
+                if permanent_reason(str(exc)):
+                    self._skip_tier("scout", row["id"], str(exc))
+                    return None
                 facade_scout.record_frame(dets, row["id"], nxt["key"], [], str(exc))
+                self._say(f"scout-err:{row['id']}:{nxt['key']}", f"judge gpu: scout {row['id']} {nxt['key']}: {exc}")
                 return "scout"
             facade_scout.record_frame(dets, row["id"], nxt["key"], openings, err)
-            self.log(f"judge gpu: scout {row['id']} {nxt['key']} ({len(openings)} openings)")
+            self.log(f"judge gpu: scout {row['id']} {done + 1}/{len(rows)} {nxt['key']} ({len(openings)} openings)")
             return "scout"
+        if not seen:
+            self._say("scout-none", "judge gpu: scout idle: no eligible building (none queued, or all claimed)")
         return None
 
     def _photo_one(self):
-        frames_path = self.opt["frames"]
-        if not Path(frames_path).is_file():
-            return None
+        seen = False
         for row in pending_rows(self.cfg, self._rows(), self.qualities, self.only):
+            seen = True
+            if row["id"] in self._skip["photo"]:
+                continue
             bdir = self._bdir(row)
             if _claimed(bdir):
+                continue
+            frames_path, index_path, tried = self._frames_for(bdir)
+            if frames_path is None:
+                self._skip_tier("photo", row["id"], "no frames.json with camera poses. Tried: " + "; ".join(tried[:8]))
                 continue
             marker = bdir / "scripts" / "photo_tag.json"
             if marker.is_file():
@@ -222,13 +445,17 @@ class Loop:
             if model is not None:
                 path, err = photo_tag.tag_geometric(bdir, frames_path, model, params, row["id"] + "/")
                 if path is None:
-                    self.log(f"judge gpu: photo-tag {row['id']} failed: {err}")
                     photo_tag.write_result(bdir, "failed", {}, {}, f"geometric photo_index failed: {err}")
+                    self._skip_tier("photo", row["id"], f"geometric photo_index failed: {err}")
                 else:
-                    self.log(f"judge gpu: photo-tag {row['id']} from the outline model")
+                    self._skip["photo"].add(row["id"])
+                    self._say(f"photo-done:{row['id']}", f"judge gpu: photo-tag {row['id']} from the outline model")
                 return "photo"
-            rows = facade_scout.frames_for_building(row["id"], frames_path,
-                                                   self.opt["photo_index"] if Path(self.opt["photo_index"]).is_file() else None)
+            index_ok = index_path if index_path and Path(index_path).is_file() else None
+            rows = facade_scout.frames_for_building(row["id"], frames_path, index_ok)
+            if not rows:
+                self._skip_tier("photo", row["id"], f"no original frames in {frames_path}")
+                continue
             partial = self._photo_partial.setdefault(row["id"], {})
             nxt = next((r for r in rows if r["key"] not in partial), None)
             if nxt is None:
@@ -243,7 +470,9 @@ class Loop:
                 note = ("VLM percent boxes until an outline model exists. Top 5 by confidence times area. "
                         "Not a measurement in metres, and no colour was sampled.")
                 photo_tag.write_result(bdir, "vlm", index, photo_tag.rank_vlm(partial), note)
-                self.log(f"judge gpu: photo-tag {row['id']} from the judge model ({len(rows)} frame(s))")
+                self._skip["photo"].add(row["id"])
+                self._say(f"photo-done:{row['id']}",
+                          f"judge gpu: photo-tag {row['id']} from the judge model ({len(rows)} frame(s))")
                 return "photo"
             if _claimed(bdir):
                 continue
@@ -255,64 +484,85 @@ class Loop:
                 return "yield"
             except Exception as exc:  # noqa: BLE001
                 import visual_judge
-                self.log(f"judge gpu: photo-tag {row['id']} {nxt['key']}: {exc}")
                 if isinstance(exc, visual_judge.Unreachable):
+                    self._say(f"photo-down:{row['id']}", f"judge gpu: photo-tag {row['id']} unreachable ({exc}); will retry")
                     return "backoff"
+                if permanent_reason(str(exc)):
+                    self._skip_tier("photo", row["id"], str(exc))
+                    return None
                 partial[nxt["key"]] = []
+                self._say(f"photo-err:{row['id']}:{nxt['key']}", f"judge gpu: photo-tag {row['id']} {nxt['key']}: {exc}")
                 return "photo"
             partial[nxt["key"]] = parts
-            self.log(f"judge gpu: photo-tag {row['id']} {nxt['key']} ({len(parts)} part(s))")
+            done = len(partial)
+            self.log(f"judge gpu: photo-tag {row['id']} {done}/{len(rows)} {nxt['key']} ({len(parts)} part(s))")
             return "photo"
+        if not seen:
+            self._say("photo-none", "judge gpu: photo-tag idle: no eligible building (none queued, or all claimed)")
         return None
+
+    def _reaudit_blocked(self, bdir, bid):
+        """No outline-fit metrics and no gate sheets: nothing to re-judge. Skip for this run."""
+        import judge_evidence
+        _source, records = judge_evidence.find_alignment(bdir)
+        if records:
+            return None
+        if _sheets_from_manifest(bdir / "gate_judge" / "manifest.json"):
+            return None
+        return (f"no outline-fit metrics for {bid}; re-audit skipped "
+                "(looked under work/ and the building fit/ folder). The judge does not read qa/sbs_*.")
 
     def _reaudit_one(self):
         import visual_judge
-        rows = saved_rows(self.cfg, self._rows())
+        now = time.time()
+        rows = [r for r in saved_rows(self.cfg, self._rows())
+                if r["id"] not in self._skip["reaudit"]
+                and now - self._reaudit_at.get(r["id"], 0) >= REAUDIT_AGAIN_SEC]
         if not rows:
-            return None
-        state_path = Path(self.cfg["_logs"]) / "reaudit_state.json"
-        try:
-            stamps = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
-        except (OSError, ValueError):
-            stamps = {}
-        if not isinstance(stamps, dict):
-            stamps = {}
-
-        def sort_key(pair):
-            n, row = pair
-            stamp = stamps.get(row["id"])
-            if not stamp:
-                return (0, n)
-            return (1, stamp, n)
-
-        row = min(enumerate(rows), key=sort_key)[1]
-        bdir = self._bdir(row)
-        if _claimed(bdir):
+            self._say("reaudit-idle", "judge gpu: reaudit idle: no saved building left to judge this run")
             return None
         ratio = self.opt["max_fail_ratio"]
         if ratio is None:
             ratio = visual_judge.DEFAULT_FAIL_RATIO
-        sbs = self._rejudge_gate(bdir, ratio)
-        if sbs == "yield":
-            return "yield"
-        walk, note = self._walk(row, bdir)
-        if walk == "yield":
-            return "yield"
-        result = reaudit.combine(sbs, walk, note)
-        import factory_runner
-        audited = factory_runner.now_iso()
-        report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
-        report = reaudit.load_report(report_path)
-        report["buildings"][row["id"]] = {"audited_at": audited, "ok": result["ok"], "summary": result["summary"],
-                                          "render": result["render"], "sbs": result["sbs"], "walk": result["walk"]}
-        reaudit.write_report(report_path, report)
-        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
-        self._mark_queue(row, result["ok"])
-        stamps[row["id"]] = audited
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps(stamps, indent=1) + "\n", encoding="utf-8")
-        self.log(f"judge gpu: reaudit {row['id']} -> {result['summary']}")
-        return "reaudit"
+        for row in rows:
+            bdir = self._bdir(row)
+            if _claimed(bdir):
+                continue
+            blocked = self._reaudit_blocked(bdir, row["id"])
+            if blocked:
+                self._skip_tier("reaudit", row["id"], blocked)
+                continue
+            sbs = self._rejudge_gate(bdir, ratio)
+            if sbs == "yield":
+                return "yield"
+            why = permanent_reason((sbs or {}).get("summary") or (sbs or {}).get("error") or "")
+            if why:
+                self._skip_tier("reaudit", row["id"], why)
+                continue
+            walk, note = self._walk(row, bdir)
+            if walk == "yield":
+                return "yield"
+            result = reaudit.combine(sbs, walk, note)
+            why = permanent_reason(result.get("summary") or "")
+            if result.get("ok") is None and why:
+                self._skip_tier("reaudit", row["id"], why)
+                continue
+            import factory_runner
+            audited = factory_runner.now_iso()
+            report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
+            report = reaudit.load_report(report_path)
+            report["buildings"][row["id"]] = {"audited_at": audited, "ok": result["ok"], "skipped": False,
+                                              "summary": result["summary"], "render": result["render"],
+                                              "sbs": result["sbs"], "walk": result["walk"]}
+            reaudit.write_report(report_path, report)
+            reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
+            self._mark_queue(row, result["ok"])
+            self._reaudit_at[row["id"]] = time.time()
+            self._say(f"reaudit:{row['id']}:{result['summary']}",
+                      f"judge gpu: reaudit {row['id']} -> {result['summary']}")
+            return "reaudit"
+        self._say("reaudit-idle", "judge gpu: reaudit idle: no saved building left to judge this run")
+        return None
 
     def _rejudge_gate(self, bdir, ratio):
         """Current gate rules: render gate_judge/ when Blender can, else re-judge the sheets it already wrote."""
@@ -336,7 +586,7 @@ class Loop:
         except vlm_slot.Preempted:
             return "yield"
         except Exception as exc:  # noqa: BLE001
-            self.log(f"judge gpu: reaudit gate sheets: {exc}")
+            self._say(f"reaudit-exc:{bdir.name}", f"judge gpu: reaudit {bdir.name} gate error: {exc}")
             return {"ok": False, "summary": f"reaudit gate error: {exc}", "fails": 1, "total": 1}
         return None
 
@@ -438,15 +688,20 @@ def _run(loop):
         try:
             kind = loop.step()
         except Exception as exc:  # noqa: BLE001
-            loop.log(f"judge gpu: {exc}")
+            loop._say(f"loop-exc:{exc}", f"judge gpu: {exc}")
             kind = "backoff"
         if kind == "yield":
+            loop.idle_streak = 0
             loop.stop.wait(0.05)
         elif kind == "backoff":
             loop.stop.wait(min(30.0, loop.backoff))
-            loop.backoff = min(30.0, loop.backoff * 2)
+            loop.backoff = min(30.0, max(1.0, loop.backoff) * 2)
         elif kind == "idle":
-            loop.stop.wait(0.4)
+            loop.idle_streak += 1
+            loop.stop.wait(idle_wait(loop.idle_streak))
+        else:
+            loop.idle_streak = 0
+            loop.backoff = 1.0
 
 
 def main(argv=None):

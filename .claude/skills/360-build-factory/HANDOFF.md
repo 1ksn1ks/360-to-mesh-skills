@@ -1,3 +1,27 @@
+# HANDOFF — judge-card loop fixes
+
+## 1. Current version
+Judge-card loop plus the learning stores. This change stops the re-audit spin, logs a missing frames file once, and ignores SIGHUP.
+
+## 2. Script order
+1. `factory_runner.install_stop_signals` — SIGINT/SIGTERM stop; SIGHUP ignored.
+2. `judge_gpu.py` locates frames (config, scene layouts, then the building folder) and logs eligible buildings, frame count and poses.
+3. A non-retryable miss (no outline-fit metrics, no frames, no poses) is skipped for the run and written once.
+4. Idle sleep grows from 0.5 s to 30 s.
+
+## 3. Locked choices
+- No outline-fit metrics and no gate sheets: `wiki/reaudit_queue.md` result SKIP. Status is not changed to NEEDS_REVIEW.
+- An unreachable vision endpoint is retried. Gate fail ratio is unchanged. `raw/` is not written.
+- Learning-store rules in the previous handoff still apply; this note is the loop fix.
+
+## 4. Exact next step
+Linux tests passed. Windows CI hit `PermissionError` on `index.md.xlock` (O_EXCL while another process holds the file) and then double-started B07. That wait is now the same as "file exists". Open: a server that ignores a closed socket can finish one lower-tier image before the judge request is accepted.
+
+## 5. QA
+- One saved building with a blend and no fit metrics is skipped once and not judged again.
+- Frames that live only in `wiki/<id>/frames.json` are found and logged.
+- SIGHUP is SIG_IGN. Detached launch is `setsid nohup ... < /dev/null & disown`.
+
 # HANDOFF — factory learning stores
 
 ## 1. Current version
