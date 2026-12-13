@@ -5,7 +5,7 @@ description: Stage 7 - merge every DONE, gate-passing building of a drone-to-mes
 
 # 360-scene-merge (Stage 7: the combined scene)
 
-Runs after the factory (and `--pass2`) has gate-passed the buildings. It never models anything; it combines.
+Runs after the factory (and `--pass2`) has gate-passed the buildings. It never models anything; it combines. Interior buildings merge the same way as exterior ones: same collections, same material sampler, no photo-projected textures. Their position is the metric frame from `scale.json` (or the shared GPS frame on a mixed building), not a second geodetic guess.
 
 ## 1. Harmonise colours first
 Same-named materials must mean the same colour across the village. For each building (or a merged file with

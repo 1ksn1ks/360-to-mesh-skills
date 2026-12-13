@@ -7,8 +7,9 @@ known 3D camera position - never from sunlight.
 
 Usage: pick_sides.py --frames frames.json --wall wall.json [--top 5] [--min-dist 3] [--max-dist 25] [--json]
 wall.json: {"origin":[..],"u":[..],"v":[..],"width":m,"height":m,"normal":[..] optional (outward)}
-If "normal" is omitted it is u x v, so list u and v such that u x v points OUT of the building,
-or give "normal" explicitly. Requires numpy.
+If "normal" is omitted it is u x v, so list u and v such that u x v points OUT of an exterior wall
+(the side the camera is on). For a photo taken inside a room, set "normal" toward the room instead.
+Requires numpy.
 """
 import argparse
 import json

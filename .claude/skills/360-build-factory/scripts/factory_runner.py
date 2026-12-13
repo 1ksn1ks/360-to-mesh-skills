@@ -68,6 +68,8 @@ SKILLS = HERE.parents[1]                            # .../.claude/skills  (also 
 REPO = SKILLS.parents[1]                            # repo / plugin root (AGENTS.md, SCHEMA.md)
 GATE = HERE / "artifact_gate.py"
 DEFAULT_TOOLKIT = SKILLS / "360-metric-grid" / "scripts"
+sys.path.insert(0, str(SKILLS / "360-scene-classify" / "scripts"))
+import scene_route  # noqa: E402  scene_type column; empty cell stays on the exterior path
 # flags that let an agent CLI act without asking: the factory runs them unattended for hours
 UNATTENDED_FLAGS = ("--dangerously-skip-permissions", "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox",
                     "--allow-all-tools", "--auto-approve", "--trust-all-tools", "--force")
@@ -854,6 +856,7 @@ def build_prompt(cfg, worker, row, pass2):
         iso.append(f"- That Blender was wiped to an empty, unsaved scene for {bid} and claimed for {bid}. Open or build only {bid}'s own files; never append, link or import another building's .blend or objects. Name every object {bid}_<part> and always save with save_new.py. A save is aborted when the open file or an object name belongs to another building.")
     else:
         iso.append(f"- Use TEMP={worker['tmp']} for scratch files. Never touch other workers' folders.")
+    st = scene_route.route_type(scene_route.cell(row))
     if pass2:
         miss = "\n".join("  - " + m for m in row.get("gate_before", {}).get("missing", []))
         mode = (f"PASS-2 UPGRADE: this building already has an earlier pass but FAILED the artifact gate:\n{miss}\n"
@@ -861,17 +864,44 @@ def build_prompt(cfg, worker, row, pass2):
                 f"and bring it up to full fidelity with the metric wall grid, tight sbs overlays, critic pass, real openings/roof/attachments and measured materials.")
     elif row.get("status", "").upper().startswith("IN PROGRESS"):
         mode = f"This building is IN PROGRESS: read {wiki}/{low}/HANDOFF.md first and continue from its exact next step."
+    elif st == "interior":
+        mode = ("This building is new (todo): start with 360-interior (recorded reference scale, inward room shell). "
+                "Do not use drone GPS for scale.")
+    elif st == "mixed":
+        mode = ("This building is new (todo): frames are mixed. Fit exterior frames with 360-outline-fit and interior "
+                "frames with 360-interior. Join the rooms to the shell through doorways.")
     else:
         mode = "This building is new (todo): start from point-cloud cross-sections and the parametric outline fit, then build live in Blender."
     desc = ", ".join(f"{k}: {row[k]}" for k in ("name", "kind", "quality", "photos") if k in row)
     import detail_levels
     if not cfg.get("_detail_level"):
         cfg = detail_levels.row_config(cfg, row)
-    desc += f", detail: {cfg['_detail_level']}"
+    desc += f", detail: {cfg['_detail_level']}, scene_type: {st}"
+    skill_line = ", ".join(s for s in scene_route.skills(st) if s != "360-scene-merge")
+    if st == "interior":
+        scale_steps = (
+            "1. Interior, no GPS. Scale from the recorded reference in the building scale.json (tape, door height or other known size) via scale_ref.py. Never city/GIS data and never an assumed size. Original uncropped frames are the only source evidence.\n"
+            "   Inward room shell from the dense cloud (room_planes.py): floor, ceiling, walls with normals into the room, floor polygon. Save a cross-section (qa/section_*.jpg).\n"
+            "2. One building: join rooms through doorways (join_rooms.py). Model doors CLOSED and record swing and hinge. Where an exterior shell exists, shell-wall thickness must match it.\n")
+        walk_extra = " Interior: views.py --mode room (24 looks from inside the room, plus ceiling and floor). Run interior_qa.py on the recorded checklist (door swing, ceiling height, room connection, shell thickness)."
+        light_extra = " Interior light is practicals and light through openings, not a flat studio and not an outdoor sun rig."
+    elif st == "mixed":
+        scale_steps = (
+            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px AND silhouette IoU >= 0.9. Interior frames: scale_ref.py from a recorded reference, not GPS. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
+            "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways (join_rooms.py). Shell-wall thickness must agree with the exterior shell.\n")
+        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room for each room. Run interior_qa.py where the checklist applies."
+        light_extra = " Exterior parts under sun + sky; interior parts under practicals and light through openings."
+    else:
+        scale_steps = (
+            "1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.\n"
+            "   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).\n"
+            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg).\n")
+        walk_extra = ""
+        light_extra = ""
     return f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
 Your ONLY assigned building is {bid} ({desc}). Never ask which building is next; never stop to ask questions.
 
-Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/ (360-scene-wiki, 360-outline-fit, 360-metric-grid, 360-staged-modelling, 360-visual-qa, 360-build-factory).
+Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/ ({skill_line}).
 
 ISOLATION (strict):
 {chr(10).join(iso)}
@@ -881,16 +911,13 @@ ISOLATION (strict):
 STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py). Adapt them; never skip grid.py and never accept whole-scene wide shots instead of tight-framed sbs overlays.
 
 PIPELINE (hard thresholds):
-1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.
-   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).
-2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg).
-3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). Read coordinates from the grid; never eyeball.
+{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. Read coordinates from the grid; never eyeball.
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
    <= {detail_levels.max_tris(cfg)} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
-   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.
+   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
    {detail_levels.prompt_block(cfg)}
-5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.
+5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.{walk_extra}
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
    The blind judge does not read qa/sbs_*. Moving, renaming or deleting those sheets does not change what is judged. The gate picks the best-aligned frames from the outline-fit metrics and renders gate_judge/ itself. A frame is dropped only by {wiki}/{low}/judge_exclude.json with a reason (occluded, blur, motion, clipped, no_building) and a sentence, and never below 3 frames.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
@@ -1214,7 +1241,8 @@ def main(argv=None):
                 why = "done"
             import detail_levels
             lv, note = detail_levels.level_for(r, cfg)
-            print(f"  {r['id']:<8} photos={r['photos_n']:<4} detail={lv:<4} status={r.get('status', ''):<24} "
+            shown = scene_route.cell(r).strip() or "exterior"
+            print(f"  {r['id']:<8} photos={r['photos_n']:<4} scene={shown:<18} detail={lv:<4} status={r.get('status', ''):<24} "
                   f"{'-> ' + why if why else '-> eligible'}{'  (WARNING ' + note + ')' if note else ''}")
         for w in workers:
             ex = fill(w["command"], {"prompt": "<PROMPT>", "prompt_file": "<PROMPT_FILE>", "model": w.get("model", ""),

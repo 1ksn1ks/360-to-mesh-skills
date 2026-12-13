@@ -10,9 +10,11 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │   ├── footage/          #   original drone 360 video + telemetry (GPS/SRT/EXIF)
 │   ├── frames/           #   original uncropped cut frames (the ONLY source evidence)
 │   ├── reconstruction/   #   COLMAP/GLOMAP poses, dense depth, point cloud, LIMAP lines
-│   └── photo_index.json  #   which frames show which part + % bounding box
+│   ├── photo_index.json  #   which frames show which part + % bounding box
+│   └── frames.json       #   per-frame cameras (name, file, intrinsics, c2w). Not the scene labels.
 ├── wiki/                 # LAYER 2 — maintained by the agent(s).
-│   ├── index.md          #   the queue: one row per building (id, name, kind, quality, photos, status)
+│   ├── index.md          #   the queue: one row per building (id, name, kind, quality, photos, scene_type, status)
+│   ├── frame_scene.json  #   classify output: frames.json records plus interior/exterior/mixed (never written into raw/)
 │   ├── log.md            #   append-only chronological log
 │   ├── materials.md      #   shared palette: measured colour + metallic/roughness per material
 │   ├── neighbors.md      #   site inventory: which structures exist next to which
@@ -27,11 +29,11 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 └── SCHEMA.md             # LAYER 3 — this file: the rules the agent follows
 ```
 
-`photo_index.json`: one entry per original frame, tagging the parts it shows with a % box (e.g. `{"frame_0042.jpg": {"door_a": [30, 40, 45, 95]}}` = left%, top%, right%, bottom%). One photo serves many parts; drop blurry or occluded frames.
+`photo_index.json`: one entry per original frame, tagging the parts it shows with a % box (e.g. `{"frame_0042.jpg": {"door_a": [30, 40, 45, 95]}}` = left%, top%, right%, bottom%). One photo serves many parts; drop blurry or occluded frames. Scene class does not go in that map. `wiki/frame_scene.json` holds it: the same frame records as `frames.json`, plus `scene_type` (`interior`, `exterior`, `mixed`), `confidence` and `label`. Below the confidence threshold the label is `mixed/needs-review` and the frame is not guessed.
 
 ## Page formats
 
-- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. A repair that repeats the same failure, or spends `max_attempts`, uses the reason `needs-human` (`NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`). Rows with `photos` = 0 can never be DONE and are skipped by the factory.
+- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`) and an optional `scene_type` column (`exterior`, `interior`, `mixed`, `mixed/needs-review`; empty = exterior). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. A repair that repeats the same failure, or spends `max_attempts`, uses the reason `needs-human` (`NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`). Rows with `photos` = 0 can never be DONE and are skipped by the factory. An interior or mixed row that has left `todo` needs `wiki/<id>/scale.json` (a recorded tape or known size, not GPS).
 - **log.md** — append-only. Each entry starts `## [YYYY-MM-DD] <op> | <id> | <title>` so `grep "^## \[" log.md | tail -5` gives the recent history.
 - **materials.md** — one table: material, measured RGB/hex, how measured (median of whole-area averages over the 5 best-aligned close photos), metallic, roughness, owner-confirmed? (owner-confirmed colours override measurements).
 - **neighbors.md** — every structure on site with id, rough position, height, and which others it touches. Check it before treating a lower adjacent roof as an extension.
@@ -44,9 +46,9 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Operations
 
-**Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data (see `360-outline-fit`), write `photo_index.json`, add one row per building to `index.md` with its photo count (photos taken < 25 m away), update `neighbors.md`, append to `log.md`.
+**Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data when the frames are exterior (see `360-outline-fit`), or from a recorded reference distance when they are interior (see `360-interior`). Run `360-scene-classify` so each frame is tagged interior, exterior or mixed, write `wiki/frame_scene.json`, add one row per building to `index.md` with its photo count (photos taken < 25 m away) and its `scene_type`, update `neighbors.md`, append to `log.md`.
 
-**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then run the loop `outline-fit → metric-grid → staged-modelling → visual-qa`. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / the lessons in `log.md` so the next building starts smarter.
+**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then branch on `scene_type`: exterior runs `outline-fit → metric-grid → staged-modelling → visual-qa`; interior runs `360-interior` instead of outline-fit; mixed runs both and joins rooms through doorways. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / the lessons in `log.md` so the next building starts smarter.
 
 **Query** — answer questions from the wiki first (index → HANDOFF → qa images). Good answers (a comparison, a decision, a discovered failure mode) are filed back into the wiki rather than lost in chat.
 

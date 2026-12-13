@@ -10,7 +10,7 @@ The compounding memory of the whole pipeline. Layout and rules: [SCHEMA.md](../.
 ## Start a scene
 1. Create `raw/` (footage, frames, reconstruction) and `wiki/`. Never edit `raw/` afterwards.
 2. Copy templates from [templates/](templates/) into `wiki/`: `index.md`, `log.md`, `materials.md` (and write `neighbors.md` as a list of every structure on site).
-3. Reconstruct from the drone's own data only (see `360-outline-fit`), then add **one row per building** to `index.md` with its count of photos taken < 25 m away.
+3. Reconstruct from the drone's own data only when the row is exterior (see `360-outline-fit`). When frames may be indoors, run `360-scene-classify` first and follow `scene_type`: interior uses `360-interior` (a recorded tape or known size in `scale.json`, no GPS). Then add **one row per building** to `index.md` with its count of photos taken < 25 m away and its `scene_type` (empty = exterior).
 4. Append an `ingest` entry to `log.md`.
 
 ## Per building
@@ -35,7 +35,7 @@ python3 .claude/skills/360-scene-wiki/scripts/wiki_lint.py <scene_dir>          
 python3 .claude/skills/360-scene-wiki/scripts/wiki_lint.py <scene_dir> --json     # machine report
 python3 .claude/skills/360-scene-wiki/scripts/wiki_lint.py <scene_dir> --strict   # warnings fail too
 ```
-Checks: missing/empty `HANDOFF.md` fields; stale `RUNNING`/`PASS2` rows (default > 3 h); 0-photo rows not marked SKIP; orphan folders (in `wiki/` but not in the queue); queue rows marked DONE with no folder; broken QA image links in `HANDOFF.md` and other wiki pages. Exit 0 = clean, 1 = errors (or warnings with `--strict`), 2 = usage error.
+Checks: missing/empty `HANDOFF.md` fields; stale `RUNNING`/`PASS2` rows (default > 3 h); 0-photo rows not marked SKIP; unknown `scene_type`; an interior or mixed row past `todo` with no `scale.json`; orphan folders (in `wiki/` but not in the queue); queue rows marked DONE with no folder; broken QA image links in `HANDOFF.md` and other wiki pages. Exit 0 = clean, 1 = errors (or warnings with `--strict`), 2 = usage error.
 
 Beyond the script, read across buildings for **drift**: sibling parts built differently, a colour that contradicts `materials.md`, touching buildings with inconsistent heights. Fix at the source (the shared `parts_lib` function), then log it.
 

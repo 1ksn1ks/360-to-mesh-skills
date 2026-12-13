@@ -20,6 +20,9 @@ Copy the five helpers from [scripts/](scripts/) into the building's `scripts/` f
 
 Requires `numpy` and `Pillow`. They are small, readable reference implementations — adapt them to your scene, don't fork a big program (prefer thin glue around existing tools).
 
+## Scene type
+Exterior walls: `normal` (or `u × v`) points out of the building, toward the drone. Interior walls: set `normal` toward the room, the side the camera is on, and lower `--min-dist` (a room is not a 25 m orbit). `views.py --mode room` is the inside walk-around (24 looks at the walls, plus ceiling and floor). A `mixed/needs-review` frame is not used as evidence.
+
 ## Procedure
 1. **Define each wall plane** from the outline fit/RANSAC: an origin (bottom-left corner seen from outside), unit `u` (along the wall), unit `v` (up), `width`, `height`. Store as `wall_<name>.json`.
 2. **Pick the best original frames** per wall: `pick_sides.py --frames frames.json --wall wall_south.json --top 3`.

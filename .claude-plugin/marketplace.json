@@ -15,7 +15,7 @@
       "skills": [
         "./.claude/skills"
       ],
-      "description": "Seven modular skills (scene wiki, outline fit, metric wall grid, staged modelling, visual QA, build factory, scene merge) for faithful drone-to-mesh building reconstruction.",
+      "description": "Modular skills (scene wiki, frame classify, exterior outline fit, interior rooms, metric wall grid, staged modelling, visual QA, build factory, scene merge) for faithful building reconstruction from photos.",
       "author": {
         "name": "360-to-mesh-skills contributors",
         "url": "https://github.com/1ksn1ks"

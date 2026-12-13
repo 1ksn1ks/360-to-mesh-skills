@@ -65,6 +65,9 @@ build time and a 90 min repair round; a `high` building under 15k triangles only
 `"detail_levels": {"high": {...}}` in `factory.config.json`. The level reaches the builder prompt, the worker's gate
 command and every gate check of the runner (including pass-2 selection and the report).
 
+## Scene type
+The queue `scene_type` cell (empty = exterior) is printed on `--dry-run` and written into the builder prompt, which then lists the skills for that branch (`360-outline-fit`, `360-interior`, or both). Exterior prompts still require GPS-scaled reconstruction. Interior prompts require `scale.json` and do not. A `mixed/needs-review` label routes as mixed so both checklists run, and the uncertain frames stay marked. The runner does not call the vision endpoint itself; `360-scene-classify` does, before the row is claimed.
+
 ## Building leases (swarm-safe)
 **Never touch a building folder that holds a live `.claim.json`.** It is the lease of whoever is working there.
 - The runner takes `<building>/.claim.json` with an atomic `O_CREAT|O_EXCL` create before marking a row RUNNING, and removes it after the final status is written. Only one process can create the file, on Windows and Linux alike, so two workers, runners or machines that share the folder can never get the same building, in normal or `--pass2` mode.
