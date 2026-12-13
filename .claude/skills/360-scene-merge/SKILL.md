@@ -48,7 +48,7 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
   buildings, then merge again. Materials used only by `<ID>_helpers` objects never count as drift.
 - External image textures that are neither packed nor on disk are printed as warnings and listed under
   `missing_images` in the report (building, image, path); relative paths are re-based so found images still
-  resolve from the village file. Pack or copy the missing files before texture work.
+  resolve from the village file. Pack or copy the missing files so the village file still resolves them.
 - Intersections **between** buildings (BVH overlap; touching coplanar walls count because they z-fight) fail the
   merge unless `--allow-intersections`. `--max-tris-total N` caps the whole village.
 - Writes `export/village_vN.blend` (never overwrites; `--out-dir`, `--name`), `village_vN.glb` with `--glb` (Y up,
@@ -61,5 +61,6 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
 - Run `360-staged-modelling/scripts/mesh_check.py` with `--collection <ID>` on any building that looks wrong.
 - Log the merge (version, building count, warnings) in `wiki/log.md`.
 
-Surroundings (terrain, roads, fences, vegetation) and texture baking are the next stages; keep procedural/flat
-colours until then.
+Surroundings (terrain, roads, fences, vegetation) are a separate job. Building materials stay clean procedural
+PBR: a measured median colour, metallic, and roughness. Final texturing happens later in Unreal Engine or a
+similar engine. Projecting the drone photos onto the mesh is out of scope.

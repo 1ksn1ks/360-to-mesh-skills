@@ -2,126 +2,199 @@
 
 [![ci](https://github.com/1ksn1ks/360-to-mesh-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/1ksn1ks/360-to-mesh-skills/actions/workflows/ci.yml)
 
-Agent skills that turn **casual drone 360 video into faithful, game-ready 3D buildings** (target ~10–20 cm / 1–2 % tolerance) — anywhere on Earth, from the drone's own data only (GPS telemetry + COLMAP/GLOMAP + dense depth + RANSAC wall planes + LIMAP 3D lines). No city/GIS data, no SAM, no fine-tuning.
+Agent skills that turn a casual drone 360 video into a faithful, game-ready building mesh. Any coding agent can run them: Claude Code, Cursor, Codex, Qwen Code, OpenCode, or a local model behind llama.cpp, vLLM, or Ollama.
 
-It works with any coding agent: **Claude Code, Cursor, Codex, Grok Build, Qwen Code, OpenCode** — cloud or local (llama.cpp, vLLM, Ollama) — solo or as a parallel swarm.
+## What this does
 
-## Why modular skills + a compounding scene wiki?
+You start with drone 360 video and the drone's own GPS telemetry. You cut perspective frames and align them (COLMAP or GLOMAP, which you run yourself). These skills then fit a game-ready building mesh to those frames: a closed shell, openings on a 1 m wall grid, roof, and attachments, within about 10–20 cm. Materials on the mesh are clean procedural PBR. Colour is the median of whole-area averages over the five best close original photos, plus a metallic value and a roughness. Look-dev and final texturing happen later, in Unreal Engine or a similar engine. Projecting the drone photos onto the mesh is out of scope. Scale and position come only from the drone. There is no city or GIS data, and no model fine-tuning.
 
-One giant prompt gets forgotten halfway through a long run, especially by local models. Seven small skills each carry one job, one checklist and the exact thresholds, and the agent loads only the one it needs. A **scene wiki** (see [SCHEMA.md](SCHEMA.md), adapted from Karpathy's *LLM Wiki* pattern) gives every building a persistent `HANDOFF.md`, plus shared `materials.md`, `neighbors.md` and an append-only `log.md`. Knowledge compounds across buildings and sessions instead of dying with the context window, and a mechanical **artifact gate** stops "done" being declared on a bare clay shell.
+<!-- Owner: add docs/img/before_after.png. Left: one original uncropped drone frame. Right: the game-ready mesh from a similar angle, clean PBR only (measured median colour, metallic, roughness). No generated stand-in, no photo projected onto the mesh. See docs/img/README.md. -->
 
-## The loop
+![Before: drone frame / After: mesh](docs/img/before_after.png)
 
+The picture is not in the repo yet. [docs/img/README.md](docs/img/README.md) says what to drop in.
+
+## Prerequisites
+
+| | What this repo pins |
+|---|---|
+| Python | 3.8 or newer. CI runs 3.12. The linter, the gate, and the factory runner are stdlib. The sample, the outline fit, and the wall grid are not. |
+| Python packages | [`requirements.txt`](requirements.txt): numpy>=1.21, Pillow>=9.0, scipy>=1.8, opencv-python-headless>=4.6 |
+| Blender | **4.2.0**, the build CI downloads. [examples/synthetic_scene/README.md](examples/synthetic_scene/README.md) also lists 5.x for the sample generator. |
+| OS | CI runs the full check on Ubuntu and the lease tests on Windows. |
+| GPU | The sample needs none (CI renders with Cycles on the CPU). A local factory worker is one model server per GPU of 24 GB or more, with an optional separate 12 GB render GPU. See [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md). |
+| COLMAP or GLOMAP | Not shipped, and no version is pinned. They turn the flight into poses and a dense cloud, scaled from the drone's GPS. |
+| LIMAP | Named in [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) for 3D lines. Not shipped, and no version is pinned. |
+| Agent | Not required to run the sample. For a real building: Claude Code, Cursor, Codex, Qwen Code, OpenCode, or any OpenAI-compatible server (llama.cpp, vLLM, Ollama). No server version is pinned. |
+
+## Quick start
+
+From a clean checkout, with Python 3.8+ and no Blender, no GPU, and no agent.
+
+```bash
+git clone https://github.com/1ksn1ks/360-to-mesh-skills.git
+cd 360-to-mesh-skills
+python3 -m pip install -r requirements.txt
+python3 examples/synthetic_scene/run_example.py
 ```
-wiki  →  outline-fit  →  metric-grid  →  staged-modelling  →  visual-qa  →  factory  →  scene-merge
- ▲                                                                          │
- └──────────── lint, HANDOFF, log, lessons learned ◄────────────────────────┘
+
+That runs ground, cross-sections, the 1 m wall grid, the outline fit, the critic sheet, the photo index, wiki lint, and the artifact gate on the committed 3-photo house. It does not launch Blender.
+
+You should see `frames 3 PASS 3` and finish with:
+
+```text
+[8] artifact gate PASS
 ```
 
-| # | Skill | What it does |
-|---|-------|--------------|
-| 1 | [`360-scene-wiki`](.claude/skills/360-scene-wiki) | Scene layout, queue (`index.md`), `log.md`, `materials.md`, `neighbors.md`, 5-field `HANDOFF.md`, `wiki_lint.py` |
-| 2 | [`360-outline-fit`](.claude/skills/360-outline-fit) | Drone-only reconstruction, point-cloud cross-sections, local ground, compass check, parametric fit (≤ 4 px **and** IoU ≥ 0.9), critic rounds |
-| 3 | [`360-metric-grid`](.claude/skills/360-metric-grid) | Numbered 1 m × 1 m wall grid on original photos **before** any opening; starter toolkit `frame/grid/sbs/views/pick_sides` |
-| 4 | [`360-staged-modelling`](.claude/skills/360-staged-modelling) | 6-stage live Blender build, ≤ 15k tris at `low` / ≤ 60k at `high`, `nm 0`, shared `parts_lib`, safe versioned saves |
-| 5 | [`360-visual-qa`](.claude/skills/360-visual-qa) | Two-question rule, eye-level close-ups of every part, walk-around, builder logic, material sampling |
-| 6 | [`360-build-factory`](.claude/skills/360-build-factory) | Queue runner for any agent CLI, `artifact_gate.py`, repair loop (failure note, stop on repeat, locked parts), `--pass2`, dark-theme `qa_report.html` |
-| 7 | [`360-scene-merge`](.claude/skills/360-scene-merge) | One command merges every DONE, gate-passing building into a village `.blend` / `.glb`; 5-photo median material sampler (`sample_materials.py`) |
+The gate may also warn that `HANDOFF.md` names `b01_v3.blend` while the newest file by timestamp is `b01_v1.blend`. On a fresh clone the three blends share one timestamp. `result: PASS` is the line that matters.
 
-## Install
+Outputs:
 
-**Claude Code (plugin marketplace)**
+- `examples/synthetic_scene/scene/wiki/b01/b01_v1.blend`, `b01_v2.blend`, `b01_v3.blend`
+- `examples/synthetic_scene/scene/wiki/b01/qa/` — section, grid, fit, side-by-side, close-up, and walk images
+
+Open the mesh named in the handoff (v3):
+
+```bash
+blender examples/synthetic_scene/scene/wiki/b01/b01_v3.blend
 ```
+
+`blender` has to be on `PATH` (install 4.2.0 first). To regenerate the photos and the QA renders as well, pass the executable: `python3 examples/synthetic_scene/run_example.py --blender blender`. Details and the Cycles-on-CPU form CI uses are in [examples/synthetic_scene/README.md](examples/synthetic_scene/README.md).
+
+### One stage on the sample
+
+The metric grid, alone. This writes a gitignored scratch image under `scene/work/`:
+
+```bash
+python3 .claude/skills/360-metric-grid/scripts/grid.py \
+  --frames examples/synthetic_scene/scene/raw/frames.json \
+  --frame f0001 \
+  --wall examples/synthetic_scene/scene/wiki/b01/scripts/walls/wall_south.json \
+  --out examples/synthetic_scene/scene/work/grid_south_f0001.jpg
+```
+
+Expected: `wrote examples/synthetic_scene/scene/work/grid_south_f0001.jpg` (960×640).
+
+### Your own clip
+
+This repo does not cut a 360 mp4 into frames, and it does not run COLMAP or GLOMAP. Scaffold the scene, then copy your video into `my_scene/raw/footage/`. After you have aligned frames (`raw/frames.json`) and a cloud (`raw/reconstruction/`) scaled from the drone's GPS, the skills take over. Camera JSON shape: [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md). Scene layout: [SCHEMA.md](SCHEMA.md).
+
+Scaffold a wiki and lint it:
+
+```bash
+mkdir -p my_scene/raw/footage my_scene/raw/frames my_scene/raw/reconstruction my_scene/wiki
+cp .claude/skills/360-scene-wiki/templates/index.md my_scene/wiki/index.md
+cp .claude/skills/360-scene-wiki/templates/log.md my_scene/wiki/log.md
+cp .claude/skills/360-scene-wiki/templates/materials.md my_scene/wiki/materials.md
+printf '# Neighbors\n\n' > my_scene/wiki/neighbors.md
+python3 .claude/skills/360-scene-wiki/scripts/wiki_lint.py my_scene
+```
+
+Expected:
+
+```text
+result: 0 error(s), 0 warning(s) -> PASS
+```
+
+That PASS only means the markdown pages exist. The template queue is three placeholder rows (a house with 42 photos, a shed with 17, a shed with 0). Those photos are not on disk. Replace the rows in `my_scene/wiki/index.md` with your buildings before a factory run. `photos` is the count of original frames taken within 25 m. A row with 0 photos stays `SKIP no photos`.
+
+Then point any agent at [AGENTS.md](AGENTS.md) and [SCHEMA.md](SCHEMA.md) and tell it the scene directory is `my_scene`. Per-building state lives in `my_scene/wiki/<id>/HANDOFF.md`.
+
+## Pipeline
+
+```mermaid
+flowchart LR
+  video["Drone 360 video and GPS"] --> align["Frames and cloud"]
+  align --> wiki["scene wiki"]
+  wiki --> fit["outline fit"]
+  fit --> grid["metric grid"]
+  grid --> model["staged modelling"]
+  model --> qa["visual QA"]
+  qa --> factory["factory gate"]
+  factory --> merge["scene merge"]
+```
+
+Frames and the cloud come from COLMAP or GLOMAP. Everything after that is a skill in [`.claude/skills/`](.claude/skills).
+
+| Stage | Skill | Output |
+|---|---|---|
+| Scene wiki | [360-scene-wiki](.claude/skills/360-scene-wiki/SKILL.md) | `wiki/index.md`, `log.md`, `materials.md`, `neighbors.md`, `wiki/<id>/HANDOFF.md` |
+| Outline fit | [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) | `ground.json`, `qa/section_*.jpg`, fit overlays, `raw/photo_index.json` |
+| Metric grid | [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md) | `qa/grid_*.jpg` on the original photos, before any opening |
+| Modelling | [360-staged-modelling](.claude/skills/360-staged-modelling/SKILL.md) | `wiki/<id>/<id>_vN.blend` |
+| Visual QA | [360-visual-qa](.claude/skills/360-visual-qa/SKILL.md) | `qa/sbs_*.jpg`, `qa/closeup_*.jpg`, `qa/walk_*.jpg` |
+| Factory | [360-build-factory](.claude/skills/360-build-factory/SKILL.md) | gate exit 0, `qa_report.html`, status `DONE`. A miss writes `FAILURE.md` and `repair_state.json` |
+| Merge | [360-scene-merge](.claude/skills/360-scene-merge/SKILL.md) | `export/village_vN.blend` and `.glb` |
+
+Modelling itself is six stages, in order: Shell, Infill, Roof, Ends, Attachments, Walk-around. A building is `DONE` only when [`artifact_gate.py`](.claude/skills/360-build-factory/scripts/artifact_gate.py) exits 0.
+
+Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. `low` needs at least 3 `.blend` versions and 12 QA images. `high` (a hero building) needs 6 versions and 24 QA images. Both use the same measured PBR materials. Presets: [detail_levels.py](.claude/skills/360-build-factory/scripts/detail_levels.py).
+
+## Use it with an agent
+
+Skills are the folders under [`.claude/skills/`](.claude/skills). An agent with no skill loader just reads [AGENTS.md](AGENTS.md) and each `SKILL.md`.
+
+In Claude Code, the plugin manifests in [`.claude-plugin/`](.claude-plugin) install as:
+
+```text
 /plugin marketplace add 1ksn1ks/360-to-mesh-skills
 /plugin install 360-to-mesh-skills@360-to-mesh
 ```
 
-**Any agent via the skills CLI**
-```bash
-npx skills add 1ksn1ks/360-to-mesh-skills
-```
-
-**git clone** (works for every tool; point it at `AGENTS.md`)
-```bash
-git clone https://github.com/1ksn1ks/360-to-mesh-skills.git
-cd 360-to-mesh-skills
-# Claude Code / Cursor: skills are discovered from .claude/skills/
-# Others: copy or symlink .claude/skills/ into your tool's skills folder, or just tell it to read AGENTS.md
-```
-
-**Ask your agent**
-> "Clone https://github.com/1ksn1ks/360-to-mesh-skills, read its AGENTS.md and SCHEMA.md, create a scene wiki for my drone footage, and start on the first building in the queue."
-
-## Execution modes
-
-| | **Solo Cloud Agent** | **Local 1-GPU / Multi-GPU** | **Parallel Agent Swarm** |
-|---|---|---|---|
-| Agent | Claude Code, Cursor, Codex, Grok Build | Qwen Code / OpenCode + llama.cpp, vLLM, Ollama | Any agent, N copies |
-| Workers | 1 (you or the agent drives) | 1 per 24 GB+ builder GPU | N, each fully isolated |
-| LLM endpoint | Vendor API (no health check) | `http://127.0.0.1:<port>` per GPU | Per worker (local or cloud) |
-| Render GPU | Your machine | Optional dedicated 12 GB+ GPU pinned via `CUDA_VISIBLE_DEVICES` | Per worker or shared queue |
-| Isolation | Not needed | Own Blender port + temp dir per worker | Own folder/worktree, temp dir, Blender port |
-| Reasoning effort | High (cost-cap photo reads ≈ 8/part) | High/xhigh, **no** read cap | High/xhigh, no cap on local workers |
-| Start | Follow the skills by hand, or `factory_runner.py` with 1 worker | `factory_runner.py --config factory.config.json` | Same, with N workers in the config |
-| Gate | `artifact_gate.py` | `artifact_gate.py` + repair loop | `artifact_gate.py` + repair loop + `--pass2` |
-
-Details and ready-to-copy configs: [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md).
-
-## Quick start (CLI helpers, Python 3.8+, stdlib only except the optional grid/sbs tools)
+The [skills CLI](https://www.npmjs.com/package/skills) (`add <owner/repo>`) installs the same folders into other agents. It asks which agent to link:
 
 ```bash
-S=.claude/skills
-python3 $S/360-scene-wiki/scripts/wiki_lint.py my_scene            # lint the wiki
-python3 $S/360-build-factory/scripts/artifact_gate.py my_scene/wiki/b01   # gate one building
-cp $S/360-build-factory/templates/factory.config.json my_scene/factory.config.json
-python3 $S/360-build-factory/scripts/factory_runner.py --config my_scene/factory.config.json --dry-run
+npx --yes skills add 1ksn1ks/360-to-mesh-skills
 ```
 
-The optional starter toolkit in `360-metric-grid/scripts/` needs `numpy` and `Pillow`; the outline-fit scripts also need `scipy` and `opencv-python-headless` (`pip install -r requirements.txt`).
+Blender is driven either by the [blender-mcp](https://github.com/ahujasid/blender-mcp) add-on or by the bridge in this repo. Setup, ports, and the localhost-only socket: [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md).
 
-## Detail levels
+## Unattended factory
 
-Every building is `low` (default: game-ready village building, about CityGML LoD3.1, <= 15k triangles) or `high`
-(hero / close-up building, about LoD3.2-3.3: reveals, profiled sills, glazing bars, hardware, tile courses, gutter
-brackets; <= 60k triangles, 6 versions, 24 QA images, close-ups required). Mark a hero building with `high` in the
-queue's `detail` column; the rest of the village stays `low`. Both use clean PBR materials (measured colour,
-metallic, roughness), never photo-projected or baked textures. Details: `360-staged-modelling` and
-`360-build-factory/scripts/detail_levels.py`.
+The factory runs your agent once per building, then the gate. A miss writes `FAILURE.md` next to `HANDOFF.md` with **EXPECTED**, **SAW**, **FENCE** and **DEAD ENDS**, plus `repair_state.json`. The next attempt reads that note. The same failure twice in a row, or `max_attempts` (default 3, and the first build counts), stops the row as `NEEDS_REVIEW needs-human`. Parts that already passed stay locked; an attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <dir> [--part NAME]`. The loop is documented in [360-build-factory](.claude/skills/360-build-factory/SKILL.md). Read [Unattended runs: sandbox first](.claude/skills/360-build-factory/references/execution-modes.md#unattended-runs-sandbox-first) before a real run. The shipped [factory.config.json](.claude/skills/360-build-factory/templates/factory.config.json) is an example local swarm: workers use `qwen --yolo`, and the default command uses `claude --dangerously-skip-permissions`. Those flags turn off confirmation prompts. Dry-run does not launch the agent, and it still prints the sandbox warning.
 
-## Try it on the example scene
-
-[`examples/synthetic_scene`](examples/synthetic_scene) is a tiny scene with three solved photos, a point cloud and a gable house built in three staged `.blend` versions. It has a complete QA set that passes the gate.
+On the `my_scene` scaffold from the quick start:
 
 ```bash
-python3 examples/synthetic_scene/run_example.py                        # toolkit + wiki lint + gate, no Blender needed
-python3 examples/synthetic_scene/run_example.py --blender /path/to/blender   # regenerate everything, exact-camera
-                                                                       # renders, sbs, walk-around, mesh check
+cp .claude/skills/360-build-factory/templates/factory.config.json my_scene/factory.config.json
+python3 .claude/skills/360-build-factory/scripts/factory_runner.py --config my_scene/factory.config.json --dry-run
 ```
 
-CI runs both on every push: compile, lint, gate, gate-must-fail copies, a factory dry-run, the visual judge against a mock endpoint, and Blender 4.2 LTS for the full example and a bridge round trip.
+Expected: a warning naming `--yolo`, then the placeholder rows (`b01` and `b02` `-> eligible`, `b03` `-> 0 photos -> skipped`), then `dry-run OK` and `my_scene/qa_report.html`. Nothing is built. `qa_report.html` is gitignored. Edit `command` to your own agent, and replace the queue, before you drop `--dry-run`.
 
-## Blind visual judge (optional)
+On the synthetic scene the only row is already `DONE`, so the same dry-run reports `b01 -> done`.
 
-`artifact_gate.py --visual-judge-url <OpenAI-compatible /v1/chat/completions>` adds a cross-model check: a vision
-model of a different family than the builder judges every `qa/sbs_*.jpg` (photo | model | blend) **blind**, with
-no `HANDOFF.md` or other builder text, **one image per request**, describing roof/wall colours and alignment before
-its verdict. The gate fails when `fails / total >= --visual-judge-max-fail-ratio` (0.5) and prints each failing
-frame's reason plus a deterministic colour delta. Without the flag nothing changes. In the factory, set
-`visual_judge_url` (+ `visual_judge_model`, `visual_judge_max_fail_ratio`) under `"gate"` in `factory.config.json`.
+Cloud, one GPU, and multi-machine recipes: [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md).
 
-## Blender access
+## How long
 
-Agents drive Blender through the [blender-mcp](https://github.com/ahujasid/blender-mcp) add-on or through the bridge that ships here: `360-staged-modelling/scripts/blender_bridge_startup.py`, which also runs headless. `blender_client.py` talks to either. For setup, ports per worker and security, see [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md).
+The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, lint, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.
 
-## What to keep (the valuable stuff)
+The factory kills a building at `timeout_sec` 5400 (90 minutes). Each repair attempt is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Detail level `high` multiplies the build cap by 4 (6 hours) and sets the repair cap to 5400 seconds. Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
 
-Original footage, aligned photos/poses, dense clouds, finished and QA-checked building models, and notes on what worked. Code can be rewritten; those cannot.
+## Troubleshooting
 
-## Credits & Inspiration
+1. **`ModuleNotFoundError: No module named 'PIL'`** (or `cv2`, or `scipy`) on the sample. `wiki_lint.py`, `artifact_gate.py`, and `factory_runner.py` are stdlib. The sample, the outline fit, and the wall grid are not. Run `python3 -m pip install -r requirements.txt`.
 
-- [Cole Medin](https://github.com/coleam00/skills) — whose modular Agent Skills layout, Claude Code plugin packaging, dark-factory workflow, and agent safety patterns (like `hooks/honeytokens`) directly inspired how this repo is structured and packaged.
-- [Andrej Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) — whose LLM Wiki architecture inspired the compounding 3-layer scene wiki (`raw/`, `wiki/`, `SCHEMA.md`, `index.md`, `log.md`, `lint`).
+2. **`blender: command not found`**, or the client reports it cannot reach `127.0.0.1:9876`. Install Blender 4.2.0 and start the bridge in [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md). If the factory cannot reset Blender, the row becomes `NEEDS_REVIEW blender-reset-failed` and that building is not started.
+
+3. **An mp4 goes in and no mesh comes out.** Nothing in this repo extracts 360 frames or calls COLMAP/GLOMAP. The skills expect `raw/frames/` and `raw/frames.json` plus a cloud under `raw/reconstruction/`, scaled from the drone's GPS. Until those exist, an agent is guessing.
+
+4. **The gate fails, or the sample warns about `b01_v1.blend`.** A FAIL lists the missing piece: `section`, `grid`, `critic` or `fit`, `sbs`, `walk`, fewer than 3 `.blend` files, fewer than 12 QA images, an empty handoff field, or side-by-side/walk images older than the newest `.blend`. Re-render after the last save. The sample's "newest is v1" line, followed by `result: PASS`, is the shared timestamp described in the quick start.
+
+5. **Factory dry-run prints a banner about `--yolo` and then skips or "eligibles" the wrong buildings.** The banner is the template, not a crash. Read the sandbox section above. `eligible` on `b01`/`b02` after a fresh scaffold means the placeholder queue, not your footage. Rows with 0 photos, status `SKIP`, a locked id, or a live `.claim.json` are not taken. `factory_runner.py --claim-status <building dir>` prints a live lease (exit 3).
 
 ## Contributing
 
-Issues and PRs welcome. Before adding a tool, search for an existing one and cite it. Prefer thin glue over monoliths. License: [MIT](LICENSE).
+Issues and pull requests are welcome. Before adding a tool, search for an existing one and cite it. Prefer a thin wrapper over a new monolith. Scale stays on the drone's GPS. Materials stay measured PBR. Keep site names, hostnames, and personal paths out of the tree.
+
+Scripts stay compatible with Python 3.8. CI lints with `ruff check --select F,E9 --target-version py38`. Do not commit `.claim.json` or a root `HANDOFF.md` (both are gitignored). A building's `wiki/<id>/HANDOFF.md` is part of the scene and does get committed.
+
+## Credits
+
+- [Cole Medin](https://github.com/coleam00/skills) — modular Agent Skills layout, Claude Code plugin packaging, and the dark-factory workflow this repo follows.
+- [Andrej Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) — the LLM Wiki pattern behind `raw/`, `wiki/`, and [SCHEMA.md](SCHEMA.md).
+
+## License
+
+[MIT](LICENSE)
