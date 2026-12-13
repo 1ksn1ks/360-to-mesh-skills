@@ -16,7 +16,7 @@ Goal: an accurate **shell** (walls, footprint, roof pitch) before a single detai
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
-Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS that matches the truth within 1 cm.
+Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
 
 ```bash
 O=.claude/skills/360-outline-fit/scripts
