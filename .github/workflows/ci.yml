@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: compile, lint, gate (no Blender)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy, Pillow, ruff
+        run: python -m pip install numpy pillow ruff
+      - name: Compile every script
+        run: python -m compileall -q .claude examples
+      - name: Lint (pyflakes + syntax)
+        run: ruff check --select F,E9 --target-version py38 .
+      - name: Plugin manifests are valid JSON
+        run: |
+          python -c "import json,sys; [json.load(open(p)) for p in sys.argv[1:]]" \
+            .claude-plugin/marketplace.json .claude-plugin/plugin.json \
+            .claude/skills/360-build-factory/templates/factory.config.json
+      - name: Gate the committed example (must PASS)
+        run: python .claude/skills/360-build-factory/scripts/artifact_gate.py examples/synthetic_scene/scene/wiki/b01 --strict
+      - name: Toolkit on the example (sections, pick_sides, grid, fit overlays, wiki, lint, gate)
+        run: python examples/synthetic_scene/run_example.py
+      - name: Gate must FAIL on broken copies
+        run: python examples/synthetic_scene/run_example.py --negative
+      - name: Factory dry-run on the example
+        run: |
+          cp -r examples/synthetic_scene/scene "$RUNNER_TEMP/scene"
+          cp .claude/skills/360-build-factory/templates/factory.config.json "$RUNNER_TEMP/scene/"
+          python .claude/skills/360-build-factory/scripts/factory_runner.py --config "$RUNNER_TEMP/scene/factory.config.json" --dry-run
+
+  blender:
+    name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)
+    runs-on: ubuntu-latest
+    env:
+      BLENDER_VERSION: "4.2.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy, Pillow, Blender runtime libraries
+        run: |
+          python -m pip install numpy pillow
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -fsSL "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" \
+            | tar -xJ -C ~/blender --strip-components=1
+      - name: Blender version
+        run: ~/blender/blender -b --factory-startup --version | head -1
+      - name: Full example (Cycles on the CPU; render accuracy <= 1.5 px; gate --mesh-check)
+        run: python examples/synthetic_scene/run_example.py --blender ~/blender/blender --engine cycles --samples 8
+      - name: Bridge round trip (ping, code, script args + exit code, error, quit)
+        run: |
+          C=.claude/skills/360-staged-modelling/scripts
+          ~/blender/blender -b --factory-startup --python $C/blender_bridge_startup.py -- --port 9899 > bridge.log 2>&1 &
+          for i in $(seq 1 60); do python $C/blender_client.py --ping --port 9899 && break; sleep 1; done
+          python $C/blender_client.py --port 9899 --code "import bpy; print('objects', len(bpy.data.objects))"
+          printf 'import sys\nprint(sys.argv)\nsys.exit(3)\n' > "$RUNNER_TEMP/exit3.py"
+          set +e
+          python $C/blender_client.py "$RUNNER_TEMP/exit3.py" --port 9899 -- --foo 1; rc=$?
+          python $C/blender_client.py --port 9899 --code "raise ValueError('boom')"; rc2=$?
+          set -e
+          test "$rc" = 3 && test "$rc2" = 1
+          python $C/blender_client.py --port 9899 --quit
+          wait
+      - name: Upload QA images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: example-qa
+          path: examples/synthetic_scene/scene/wiki/b01/qa/

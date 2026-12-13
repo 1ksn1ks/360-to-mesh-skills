@@ -17,6 +17,12 @@ Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this af
 - **A defect visible from even ONE angle fails the building.**
 - After each change, render the changed part from **4+ angles plus a close-up plus a photo-matched view**, describe what you see, and check for floating, intersecting, gapped or placeholder parts *before* touching code.
 
+## Rendering the QA set (scripts in this skill)
+- **Photo-matched renders** use [scripts/render_cams.py](scripts/render_cams.py) `--frames frames.json --frame f0042`. The render comes from the EXACT solved camera (focal length, principal point as lens shift, pose, resolution) with a transparent background, so `sbs.py` can overlay it pixel for pixel on the original photo. The example in `examples/synthetic_scene` checks this against `frame.py`'s projection (≤ 1.5 px; currently 0.5 px). Undistort the photos first: the render has no lens distortion.
+- **Walk-arounds and close-ups:** `views.py` writes a rig, `render_cams.py --rig rig.json` renders it, and [scripts/contact_sheet.py](scripts/contact_sheet.py) tiles the walk into `qa/walk_sheet_vN.jpg`.
+- `--collection B01` renders one building of a merged scene. `--engine workbench` is the fast default. Use `--engine cycles` on machines without a GPU (CI).
+- Run them headless (`blender -b file.blend --python render_cams.py -- ...`) or live through the bridge (`blender_client.py render_cams.py -- ...`).
+
 ## Strict FAIL triggers
 - "Placeholder" **never** overrides a visual defect: defect = FAIL.
 - Any negative self-description — *lumpy, blocky, fake, gap, floating, sloppy, odd* — is an immediate **fix-now trigger**, never an "open issue" note.

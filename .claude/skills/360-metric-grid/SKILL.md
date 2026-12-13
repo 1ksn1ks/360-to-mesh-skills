@@ -26,7 +26,7 @@ Requires `numpy` and `Pillow`. They are small, readable reference implementation
 3. **Project the grid** onto each: `grid.py --frames frames.json --frame <name> --wall wall_south.json --out qa/grid_south_<frame>.jpg`. Numbers along the left/bottom edges show metres from the wall origin.
 4. **Read coordinates, don't guess.** For every door, window, gate, vent, beam, eave step, extension edge write down `(u, v, width, height)` in metres in `HANDOFF.md` (locked parameters) or `scripts/openings.json`. Cross-check in a second photo.
 5. Model Stage 2 (Infill) from those numbers (see `360-staged-modelling`).
-6. After building, run `sbs.py` on the same frames to confirm the model matches (see `360-visual-qa`).
+6. After building, render the model from the same solved cameras with `360-visual-qa/scripts/render_cams.py --frames frames.json --frame <name>` and run `sbs.py` on photo + render to confirm the model matches (see `360-visual-qa`).
 
 ## Rules
 - **Source evidence = original uncropped solved photos only.** Never use a cropped or re-rendered image as evidence. Zooming/cropping is fine **only for viewing** inside a side-by-side QA image.

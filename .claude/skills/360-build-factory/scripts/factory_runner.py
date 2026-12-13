@@ -325,7 +325,8 @@ def ensure_blender(cfg, worker):
     if worker.get("render_gpu") not in (None, ""):
         env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
         env["CUDA_VISIBLE_DEVICES"] = str(worker["render_gpu"])
-    cmd = fill(worker["blender_command"], {"blender_port": port, "scene_root": cfg["_root"], "worker_id": worker["id"]})
+    cmd = fill(worker["blender_command"], {"blender_port": port, "scene_root": cfg["_root"], "worker_id": worker["id"],
+                                          "skills_dir": SKILLS})
     cfg["_logs"].mkdir(parents=True, exist_ok=True)
     blog = cfg["_logs"] / f"blender_W{worker['id']}.log"
     log(f"[W{worker['id']}] launching Blender on :{port} (render GPU {worker.get('render_gpu')}) -> {blog.name}")
@@ -363,7 +364,7 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row):
     mapping = {"prompt": prompt, "prompt_file": pf, "building_id": bid, "building_dir": bdir,
                "scene_root": cfg["_root"], "worker_id": worker["id"], "llm_endpoint": ep,
                "llm_base_url": (ep.rstrip("/") + "/v1") if ep else "", "model": worker.get("model", ""),
-               "blender_port": worker.get("blender_port") or ""}
+               "blender_port": worker.get("blender_port") or "", "skills_dir": SKILLS}
     cmd = fill(worker["command"], mapping)
     if not cmd:
         raise RuntimeError("no agent 'command' configured for worker %s" % worker["id"])

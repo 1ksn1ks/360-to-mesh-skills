@@ -8,7 +8,8 @@ description: Build a building live in Blender (MCP or script) in the exact 6-sta
 Prerequisites: a fitted shell ([`360-outline-fit`](../360-outline-fit/SKILL.md)) and wall-grid coordinates for openings ([`360-metric-grid`](../360-metric-grid/SKILL.md)). **The photos win over the brief** — never model what no photo shows.
 
 ## Build live, one piece at a time
-Work in the open Blender scene (via Blender MCP or a scripted session). Add **one piece**, take a small viewport screenshot, check it, continue. Each stage is a script in `scripts/` so the model can be rebuilt from scratch in order (record the order in HANDOFF field 2).
+Work in the open Blender scene (via Blender MCP or a scripted session). Add **one piece**, take a small viewport screenshot, check it, continue.
+No MCP in your agent? Start Blender with [scripts/blender_bridge_startup.py](scripts/blender_bridge_startup.py) (GUI or headless, one port per worker) and run scripts in it with [scripts/blender_client.py](scripts/blender_client.py) (`blender_client.py stage1_shell.py -- --args`). The same client also talks to the blender-mcp add-on. Setup, ports and security: [references/blender-bridge.md](references/blender-bridge.md). Each stage is a script in `scripts/` so the model can be rebuilt from scratch in order (record the order in HANDOFF field 2).
 
 ## The 6 stages (strict order)
 1. **Shell** — walls on the local ground plane from the locked outline parameters.

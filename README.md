@@ -1,5 +1,7 @@
 # 360-to-mesh-skills
 
+[![ci](https://github.com/1ksn1ks/360-to-mesh-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/1ksn1ks/360-to-mesh-skills/actions/workflows/ci.yml)
+
 Agent skills that turn **casual drone 360 video into faithful, game-ready 3D buildings** (target ~10–20 cm / 1–2 % tolerance) — anywhere on Earth, from the drone's own data only (GPS telemetry + COLMAP/GLOMAP + dense depth + RANSAC wall planes + LIMAP 3D lines). No city/GIS data, no SAM, no fine-tuning.
 
 It works with any coding agent: **Claude Code, Cursor, Codex, Grok Build, Qwen Code, OpenCode** — cloud or local (llama.cpp, vLLM, Ollama) — solo or as a parallel swarm.
@@ -75,6 +77,22 @@ python3 $S/360-build-factory/scripts/factory_runner.py --config my_scene/factory
 ```
 
 The optional starter toolkit in `360-metric-grid/scripts/` needs `numpy` and `Pillow`.
+
+## Try it on the example scene
+
+[`examples/synthetic_scene`](examples/synthetic_scene) is a tiny scene with three solved photos, a point cloud and a gable house built in three staged `.blend` versions. It has a complete QA set that passes the gate.
+
+```bash
+python3 examples/synthetic_scene/run_example.py                        # toolkit + wiki lint + gate, no Blender needed
+python3 examples/synthetic_scene/run_example.py --blender /path/to/blender   # regenerate everything, exact-camera
+                                                                       # renders, sbs, walk-around, mesh check
+```
+
+CI runs both on every push: compile, lint, gate, gate-must-fail copies, a factory dry-run, and Blender 4.2 LTS for the full example and a bridge round trip.
+
+## Blender access
+
+Agents drive Blender through the [blender-mcp](https://github.com/ahujasid/blender-mcp) add-on or through the bridge that ships here: `360-staged-modelling/scripts/blender_bridge_startup.py`, which also runs headless. `blender_client.py` talks to either. For setup, ports per worker and security, see [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md).
 
 ## What to keep (the valuable stuff)
 
