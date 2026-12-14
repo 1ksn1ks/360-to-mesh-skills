@@ -205,6 +205,8 @@ The factory kills a building at `timeout_sec` 5400 (90 minutes). Each repair att
 
 ## Contributing
 
+Runtime settings and experiments are recorded in [docs/SETTINGS_AND_EXPERIMENTS_LOG.md](docs/SETTINGS_AND_EXPERIMENTS_LOG.md); append an entry for every settings change or experiment.
+
 Issues and pull requests are welcome. Before adding a tool, search for an existing one and cite it. Prefer a thin wrapper over a new monolith. Scale stays on the drone's GPS. Materials stay measured PBR. Keep site names, hostnames, and personal paths out of the tree.
 
 Scripts stay compatible with Python 3.8. CI lints with `ruff check --select F,E9 --target-version py38`. Do not commit `.claim.json` or a root `HANDOFF.md` (both are gitignored). A building's `wiki/<id>/HANDOFF.md` is part of the scene and does get committed.
