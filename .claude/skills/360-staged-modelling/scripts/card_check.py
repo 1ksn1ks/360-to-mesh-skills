@@ -99,6 +99,8 @@ def check_card(card, parts, stage="all", o=None, allow_pending=False):
         part_fail = []
         if stage in ("shell", "all"):
             ws = [w for w in walls if _inside(((w.lo.x + w.hi.x) / 2, (w.lo.y + w.hi.y) / 2), rect, o["pad_m"])]
+            if any(w.role == "wall" for w in ws):          # fences, gates, steps beside the walls are not the footprint
+                ws = [w for w in ws if w.role == "wall"]
             if not ws:
                 part_fail.append(f"{pid}: no walls inside the card footprint ({kit})")
             else:
@@ -140,7 +142,7 @@ def check_card(card, parts, stage="all", o=None, allow_pending=False):
                 if abs(pitch - pr["pitch_deg"]) > o["pitch_deg"]:
                     part_fail.append(f"{pid}: pitch {pitch:.1f} deg, card {pr['pitch_deg']:.1f} (max diff "
                                      f"{o['pitch_deg']:g})")
-                if kit in ("building.gable", "building.hip"):
+                if kit in ("building.gable", "building.hip") and len(faces) >= 2:
                     big = sorted(faces, key=lambda f: -f.area)[:2]
                     rx = big[0].n.cross(big[1].n)
                     yaw = math.degrees(math.atan2(rx.y, rx.x)) % 180.0

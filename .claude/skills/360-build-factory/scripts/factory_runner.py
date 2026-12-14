@@ -750,6 +750,11 @@ class Queue:
                     break
             self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+def only_ids(only):
+    """--only: one id or a comma-separated list (case-insensitive)."""
+    return {t.strip().upper() for t in str(only or "").split(",") if t.strip()}
+
+
 def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     """The rows claim() would consider, in the order it would try them.
 
@@ -765,7 +770,7 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     for r in rows:
         st = r.get("status", "")
         su = st.upper()
-        if r["id"] in skip or r["id"] in cfg["locked_ids"] or (only and r["id"] != only):
+        if r["id"] in skip or r["id"] in cfg["locked_ids"] or (only and r["id"].upper() not in only_ids(only)):
             continue
         if r["photos_n"] <= 0 or su.startswith("SKIP"):
             continue
@@ -1403,7 +1408,7 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         write_report(cfg, queue)
         return
     max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
-    if stage_sessions.enabled(cfg) and not pass2:
+    if stage_sessions.enabled(cfg):                         # pass 2 rebuilds through the same stages (resumes)
         return build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts)
     blender = repair_loop.blender_bin(cfg)
     worker["tmp"].mkdir(parents=True, exist_ok=True)
@@ -1542,7 +1547,7 @@ def main(argv=None):
     ap.add_argument("--max-attempts", type=int, help="build + repair attempts per building (default 3); "
                     "the same failure twice in a row stops earlier")
     ap.add_argument("--pass2", action="store_true", help="upgrade started buildings that fail the artifact gate")
-    ap.add_argument("--only", help="process only this building id")
+    ap.add_argument("--only", help="process only this building id (or a comma-separated list)")
     ap.add_argument("--detail-level", choices=("low", "high"),
                     help="detail level for queue rows with an empty 'detail' cell (overrides the config's default)")
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")

@@ -80,6 +80,11 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
   A far part fails only when the cloud has evidence for it: at least `--min-seen` (18 %) of its samples have cloud on
   their normal line (0.3 m radius, 3 m reach), where a misplaced surface's real cloud lies. A surface the capture never
   saw is listed under `unconfirmed`, not failed and not silently passed (the sampler writes the normals it needs).
+- **Regression** ([scripts/regress.py](scripts/regress.py)): every building of the merged model under the current rules
+  in one table: form rules (roof_logic + inside_out, exemptions honoured), a structure card from the cloud inside each
+  building's own box with card_check against it (a flagged card is listed as unconfirmed, it does not judge), the
+  splat_check report and the agreement between them. `--labels` counts known-good passing and known-bad failing;
+  `--cards-dir` writes each card (pending review) for a rebuild; the last line is `FAILING: id,id,...`.
 - **Check disagreement** ([scripts/check_agreement.py](scripts/check_agreement.py)): `--rules rules.json --splat
   splat_check.json [--labels labels.json]` lists every building where the form rules and splat_check disagree and exits
   1 when there is one. With test-set labels, a check that fails a known-good building is named as WRONG (fix that check;

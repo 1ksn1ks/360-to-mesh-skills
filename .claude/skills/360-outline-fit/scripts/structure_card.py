@@ -567,7 +567,11 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
     wall_ok = len(W) >= 50
     if wall_ok:
         (wu0, wu1), (wv0, wv1) = extent(W[:, :2], ax, ay, 5, 95)
-        length, width = max(1.0, min(wu1 - wu0, roof_len)), max(1.0, min(wv1 - wv0, roof_wid))
+        # walls are the footprint; a wall run reaching past the roof points (within reach) means the cloud missed the
+        # roof edge, not that the walls are wrong. Beyond that reach the facade points belong to something else.
+        reach = 2 * o["default_overhang"] + 1.0
+        length = max(1.0, wu1 - wu0 if wu1 - wu0 <= roof_len + reach else roof_len)
+        width = max(1.0, wv1 - wv0 if wv1 - wv0 <= roof_wid + reach else roof_wid)
     else:
         length = max(roof_len / 2, roof_len - 2 * o["default_overhang"])     # never negative on a small roof
         width = max(roof_wid / 2, roof_wid - 2 * o["default_overhang"])

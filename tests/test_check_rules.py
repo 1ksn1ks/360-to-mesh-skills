@@ -73,6 +73,25 @@ def test_agreement_lists_and_names():
         assert ca.main(["--rules", str(a), "--splat", str(b)]) == 0
 
 
+def test_regress_verdicts():
+    import regress
+    base = {"rule_failures": [], "inside_out": [], "exempted": [], "card_failures": []}
+    rows = {"G1": dict(base), "G2": dict(base, card_failures=["G2_v1: pitch 40, card 30"]),
+            "G3": dict(base, card_failures=["off"]), "B1": dict(base, rule_failures=["level: leans"]),
+            "B2": dict(base, inside_out=["B2_wall: 3 inward faces"])}
+    cards = {"G1": {"parts": [{"kit": "building.gable"}]}, "G2": {"parts": [{"kit": "building.gable"}]},
+             "G3": {"parts": [{"kit": "building.shed"}], "needs_review": ["thin cloud"]}}
+    splat = {"buildings": {"G1": {"ok": True}, "G2": {"ok": True}, "G3": {"ok": True}, "B1": {"ok": True},
+                           "B2": {"ok": True}}}
+    table, agree, summ = regress.verdicts(rows, cards, splat, {"G1": "good", "G3": "good", "B1": "bad", "B2": "bad"})
+    assert table["G1"]["ok"] and not table["G2"]["ok"], table
+    assert table["G3"]["ok"] and table["G3"]["card_ok"] is None                    # a flagged card cannot judge
+    assert not table["B1"]["ok"] and not table["B2"]["ok"]                          # inside-out faces fail the form
+    assert summ["known_good_pass"] == ["G1", "G3"] and summ["known_bad_fail"] == ["B1", "B2"], summ
+    text = regress.render(table, agree, summ)
+    assert "FAILING: B1,B2,G2" in text and "known-good passing 2/2" in text, text
+
+
 BUILD = r'''
 import bpy, bmesh, sys
 sys.path.insert(0, sys.argv[sys.argv.index("--") + 1])
