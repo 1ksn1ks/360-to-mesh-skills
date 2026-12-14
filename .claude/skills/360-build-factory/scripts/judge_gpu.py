@@ -516,20 +516,26 @@ class Loop:
             self.log(f"line_edges: {exc.__class__.__name__}")
             return {"overlay_ok": False, "lines_ok": False, "messages": ["no edge overlay"], "mode": mode}
 
-    def _record_reaudit(self, row, ok, summary, skipped):
-        """A skip is recorded and does not change the queue status. A fail does."""
+    def _record_reaudit(self, row, verdict, summary):
+        """pass and judge_fail update the queue. skip is recorded and leaves the cell alone.
+
+        A missing edge overlay is a judge_fail: the building goes back for repair. It is not
+        infra (that is an unreachable judge or a missing render) and not a skip.
+        """
         self._skip["reaudit"].add(row["id"])
         import factory_runner
         audited = factory_runner.now_iso()
         report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
         report = reaudit.load_report(report_path)
-        report["buildings"][row["id"]] = {"audited_at": audited, "ok": ok, "skipped": bool(skipped),
-                                          "summary": summary, "render": "skipped" if skipped else "",
-                                          "sbs": None, "walk": None}
+        report["buildings"][row["id"]] = {
+            "audited_at": audited,
+            "ok": True if verdict == "pass" else False if verdict == "judge_fail" else None,
+            "skipped": verdict == "skip", "verdict": verdict, "summary": summary,
+            "render": "skipped" if verdict == "skip" else "", "sbs": None, "walk": None}
         reaudit.write_report(report_path, report)
-        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
-        if not skipped:
-            self._mark_queue(row, ok)
+        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report, self._ratio())
+        if verdict != "skip":
+            self._mark_queue(row, verdict)
         self._reaudit_at[row["id"]] = time.time()
 
     def _reaudit_blocked(self, bdir, bid):
@@ -567,7 +573,7 @@ class Loop:
             if edge == "yield":
                 return "yield"
             if not edge.get("overlay_ok"):
-                self._record_reaudit(row, False, "no edge overlay", skipped=False)
+                self._record_reaudit(row, "judge_fail", "no edge overlay")
                 self._say(f"reaudit:{row['id']}:no edge overlay",
                           f"judge gpu: reaudit {row['id']} -> no edge overlay")
                 return "reaudit"
@@ -575,13 +581,13 @@ class Loop:
                 summary = " | ".join(edge.get("messages") or [])
                 if edge.get("dem") and edge["dem"] not in summary:
                     summary = (summary + " | " + edge["dem"]).strip(" |")
-                self._record_reaudit(row, False, summary or "line-edge", skipped=False)
+                self._record_reaudit(row, "judge_fail", summary or "line-edge")
                 self._say(f"reaudit:{row['id']}:{summary}", f"judge gpu: reaudit {row['id']} -> {summary}")
                 return "reaudit"
             blocked = self._reaudit_blocked(bdir, row["id"])
             if blocked:
-                # The edge overlay was drawn. Do not skip, and do not change status from a skip.
-                self._record_reaudit(row, True, "edge overlay drawn", skipped=False)
+                # The overlay exists, so this is not a skip. A pass does not demote a DONE row.
+                self._record_reaudit(row, "pass", "edge overlay drawn")
                 self._say(f"reaudit:{row['id']}:overlay",
                           f"judge gpu: reaudit {row['id']} -> edge overlay drawn ({blocked})")
                 return "reaudit"
