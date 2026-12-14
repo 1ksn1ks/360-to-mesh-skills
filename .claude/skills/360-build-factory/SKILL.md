@@ -123,7 +123,7 @@ The queue `scene_type` cell (empty = exterior) is printed on `--dry-run` and wri
 ## Job pool
 Buildings, terrain, materials and checks are kinds of one pool ([scripts/job_pool.py](scripts/job_pool.py)). A kind is a registry entry (the built-ins, plus `<pool>/kinds.json`). Workers are identical. A claim takes the lowest-priority ready job whose needs are done, whose writes overlap no running job, and whose resources the worker offers. Heartbeat and release must present the lease token. A stale lease returns the job to ready, or fails it at `max_attempts`.
 
-Idle workers look at `pool.json` before taking the lock, so a quiet swarm does not queue on one lock. On Windows that look shares delete, and the save uses `FileRenameInfoEx` (POSIX semantics). `os.replace` still fails with WinError 5 while a reader has the file open.
+State is one small marker file per event (`jobs/`, `leases/`, `ends/`, `done/`, `resets/`), created atomically and never rewritten, so no reader can make a write fail (WinError 5 is gone). Only choosing a job, the expiry sweep, add and requeue take the pool lock, a kernel lock (`flock`, or `msvcrt.locking` on Windows) that dies with its process. Heartbeat and release take no lock: a long claim queue cannot starve a lease, and `done/` can be created once only. A job runs twice only when its holder stops heartbeating for a whole ttl; it is still recorded done once. Research note: [docs/research/job-claim-locking.md](../../../docs/research/job-claim-locking.md).
 
 ```bash
 python3 scripts/job_pool.py add --pool factory_logs/pool --kind building.card --id card-b01 --args '{"id":"b01"}'
