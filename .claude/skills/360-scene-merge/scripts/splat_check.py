@@ -46,6 +46,7 @@ kept ~9 points per m2 of wall, and the median measured that sparsity (0.35-0.74 
 """
 import argparse
 import json
+import math
 import os
 import sys
 
