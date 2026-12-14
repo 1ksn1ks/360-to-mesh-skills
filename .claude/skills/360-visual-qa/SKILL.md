@@ -32,7 +32,7 @@ Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this af
 
 ## Builder-logic check
 For each part ask: How does it attach? Where does water go? How does it open and swing? Would anyone build it like this? Examples: curb returns that retain loose gravel; gates hinged to something and closed over their door; no slab floating off a wall; small roofs tiled like their siblings; post tops cut at the roof underside.
-`360-staged-modelling/scripts/mesh_check.py` catches the mechanical cases for you (floating parts, a gutter on the top edge of a roof, another building's meshes, parts dropped far away, missing textures); it never replaces looking.
+`360-staged-modelling/scripts/mesh_check.py` catches the mechanical cases for you (floating parts, a gutter on the top edge of a roof, another building's meshes, parts dropped far away, missing textures, stepped or split ridges, uneven eaves, gables off the ridge or gapped under the roof, leaning walls, tilted caps, stretched roofs, volumes through volumes, short downpipes); it never replaces looking.
 
 ## Materials
 - Never guess colour from the material name. Per part: **median of whole-area averages over the 5 best-aligned close original photos** (not spot samples; not the single brightest photo, which biases toward washed-out frames). Thin parts: hand-drawn crop average on sunlit close-ups. Owner-confirmed colours override measurements. Record in `wiki/materials.md`.

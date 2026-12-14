@@ -6,6 +6,9 @@
                                                      [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
                                                      [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
                                                      [--helper-pattern '(^|_)qa(_|$)']
+                                                     [--ridge-m 0.02 --pitch-deg 1.5 --level-deg 1.0 --overhang-m 0.05
+                                                      --peak-m 0.05 --gap-m 0.05 --stretch-m 1.5 --overlap-m 0.05
+                                                      --mirror-m 0.05 --pipe-m 0.15]
 
 Which objects count
   * meshes are checked AFTER modifiers (evaluated depsgraph): booleans, arrays, mirrors, bevels count as rendered
@@ -22,7 +25,10 @@ Geometry rules
 
 Scene bleed (one building per file)
   * --other-ids: FAIL if a mesh anywhere in the file is named after ANOTHER building (b02_wall, B02.roof, b02 ... in
-    b04's file; the id must be followed by a non-alphanumeric character or the end of the name)
+    b04's file; the id must be followed by a non-alphanumeric character or the end of the name), also behind this
+    building's own prefix (b04_b02_wall: a merged or renamed copy of b02's part)
+  * FAIL if the file holds meshes in a scene other than the one being checked: a shared Blender session that kept
+    an earlier building's scene saves it into this file, and a merge that takes the first scene takes the wrong one
   * --outlier-m M (0 = off): FAIL if a checked mesh lies entirely more than M metres from the median centre of the
     checked meshes (a part left over from another building or dropped far away); needs >= 3 meshes
 
@@ -34,6 +40,12 @@ Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real mod
     nearest to it (objects named *roof* or using a *roof* material; faces up to 60 deg steep), not at its top edge
     or ridge. Flat roofs (< 0.3 m rise over the face) are skipped.
   * missing textures: an image used in the file that is an external file, not packed, and not on disk
+  * roofs, walls and volumes (roof_logic.py, same switch): ridge (both roof planes end on one ridge line), pitch
+    (one pitch per ridge), level (ridges, walls, caps/copings level and plumb), eave (equal overhang beyond the
+    outermost support), gable (apex under the ridge, rakes tight under the roof, nothing through it), stretch (no
+    part dragged far out of the footprint), overlap (annex volumes do not pass into the main volume), mirror (handed
+    _L/_R pairs, mirror_of, and the two gables of a ridge alike), downpipe (reaches the ground and a gutter).
+    A deliberate exception is a custom property on the object: logic_exempt = "rule: reason" (printed, never silent).
 Exit code 0 = pass, 1 = fail, 2 = usage error (unknown collection). Usable in scripts and CI.
 """
 import json
@@ -42,11 +54,14 @@ import re
 import statistics
 import sys
 
+LOGIC_OPTS = ("ridge_m", "pitch_deg", "level_deg", "overhang_m", "peak_m", "gap_m", "stretch_m", "overlap_m",
+              "mirror_m", "pipe_m")
+
 
 def parse(argv):
     args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
-            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)"}
+            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {}}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -77,6 +92,8 @@ def parse(argv):
                 args["helper_pattern"] = val; i += 2
             elif key == "--no-logic":
                 args["logic"] = False; i += 1
+            elif key.startswith("--") and key[2:].replace("-", "_") in LOGIC_OPTS:
+                args["roof"][key[2:].replace("-", "_")] = float(val); i += 2
             else:
                 i += 1
     return args
@@ -267,7 +284,7 @@ def main():
     else:
         objs = list(bpy.data.objects)
     dg = bpy.context.evaluated_depsgraph_get()
-    total_tris, failures, per, geos = 0, [], {}, []
+    total_tris, failures, per, geos, parts = 0, [], {}, [], []
     for ob in objs:
         if ob.type != "MESH" or ob.name in helpers:
             continue
@@ -279,7 +296,11 @@ def main():
         mw = ev.matrix_world
         verts = [tuple(mw @ v.co) for v in me.vertices]
         tris = [tuple(t.vertices) for t in me.loop_triangles]
+        polys = [tuple(p.vertices) for p in me.polygons]
         ev.to_mesh_clear()
+        if polys:
+            parts.append((ob.name, verts, polys, [s.material.name for s in ob.material_slots if s.material],
+                          {k: ob[k] for k in ("logic_exempt", "part_role", "mirror_of") if k in ob.keys()}))
         if tris:
             geos.append(Geo(ob.name, verts, tris))
         tris_n = sum(len(f.verts) - 2 for f in bm.faces)
@@ -309,13 +330,31 @@ def main():
     others = [i for i in args["other_ids"] if i.lower() != own]
     bleed = []
     for ob in bpy.data.objects:
-        if ob.type != "MESH" or ob.name in helpers or (own and named_after(ob.name, own)):
+        if ob.type != "MESH" or ob.name in helpers:
             continue
-        hit = next((i for i in others if named_after(ob.name, i)), None)
+        rest = ob.name
+        if own and named_after(ob.name, own):
+            rest = ob.name[len(own):].lstrip("_.- ")                 # b04_b02_wall: b02's part behind our prefix
+            if not rest or not any(named_after(rest, i) for i in others):
+                continue
+        hit = next((i for i in others if named_after(rest, i)), None)
         if hit:
             bleed.append(ob.name)
             failures.append(f"scene bleed: '{ob.name}' is named after building {hit}, not {args['building_id'] or 'this one'}"
                             f" (left over from another building's session?)")
+    here = bpy.context.scene
+    extra = {}
+    for sc in bpy.data.scenes:
+        if sc == here:
+            continue
+        n = [o.name for o in sc.collection.all_objects if o.type == "MESH" and here not in o.users_scene]
+        if n:
+            extra[sc.name] = n
+    for name, objs_ in extra.items():
+        bleed.extend(objs_)
+        failures.append(f"scene bleed: the file also holds scene '{name}' with {len(objs_)} mesh(es) ({', '.join(objs_[:4])}"
+                        f"{' ...' if len(objs_) > 4 else ''}); a kept session scene from another building. Delete it "
+                        f"before saving (one building, one scene)")
     outliers = []
     if args["outlier_m"] > 0 and len(geos) >= 3:
         med = [statistics.median(g.center()[k] for g in geos) for k in range(3)]
@@ -328,7 +367,7 @@ def main():
                                 f"(> --outlier-m {args['outlier_m']:g}): another building's part, or dropped far away?")
 
     # ---- builder logic
-    logic = {"floating": [], "gutters": [], "missing_images": []}
+    logic = {"floating": [], "gutters": [], "missing_images": [], "roof_logic": [], "exempted": [], "roof_info": {}}
     if args["logic"] and geos:
         ground = args["ground_z"] if args["ground_z"] is not None else min(g.lo[2] for g in geos)
         for name, h in floating_parts(geos, ground, args["float_m"], args["touch_m"]):
@@ -338,6 +377,21 @@ def main():
         for msg in gutter_problems(bpy, geos):
             logic["gutters"].append(msg.split(":", 1)[0])
             failures.append("gutter: " + msg)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import roof_logic
+        in_scope = {g.name for g in geos}
+        rparts = [roof_logic.Part(n, v, p, m, pr) for n, v, p, m, pr in parts if n in in_scope]
+        rfails, rex, rinfo = roof_logic.check(rparts, args["roof"])
+        seen = set()
+        for f in rfails:
+            if f["msg"] in seen:
+                continue
+            seen.add(f["msg"])
+            logic["roof_logic"].append(f)
+            failures.append(f"{f['rule']}: {f['msg']}")
+        logic["exempted"], logic["roof_info"] = rex, rinfo
+        for e in rex:
+            print(f"EXEMPT {e['rule']} {', '.join(e['parts'])}: {e['reason']} (would fail: {e['would_fail']})")
     for name, raw in missing_images(bpy):
         logic["missing_images"].append({"image": name, "filepath": raw})
         failures.append(f"missing texture: image '{name}' is not packed and not on disk ({raw})")

@@ -69,8 +69,19 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
 - **gutters on the wrong edge**: a `*gutter*` object nearer the top edge of the sloped roof face next to it than its
   low eave edge (roof = `*roof*` object or material);
-- **missing textures**: an external image that is neither packed nor on disk.
-`--no-logic` skips the floating and gutter checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
+- **missing textures**: an external image that is neither packed nor on disk;
+- **a second scene with meshes** in the file, or a name like `b04_b02_wall` (another building's part behind this prefix);
+- **roofs and volumes** ([scripts/roof_logic.py](scripts/roof_logic.py), parts found by name: `*roof*`, `*wall*`/`*gable*`/
+  `*post*`, `*annex*`/`*lean*`/`*porch*`...): both planes of a ridge end on ONE ridge line (`--ridge-m` 0.02), one pitch
+  per ridge (`--pitch-deg` 1.5), level ridges, plumb walls and level caps/copings/sills (`--level-deg` 1), equal eave
+  overhang beyond the outermost wall or post on both sides of a ridge and every eave overhanging (`--overhang-m` 0.05),
+  gable apex under the ridge (`--peak-m` 0.05) with its rakes tight under the roof (`--gap-m` 0.05) and not through it,
+  the two gables of a ridge alike and `_L`/`_R` or `mirror_of` pairs alike (`--mirror-m` 0.05), no roof reaching
+  `--stretch-m` 1.5 m past the walls, no annex volume inside the main volume (`--overlap-m` 0.05), downpipes from a gutter
+  to the ground (`--pipe-m` 0.15). Equal eave HEIGHT and flat or mono-pitch falls are not required. A real exception (the
+  photos show it) is a custom property on the object, `logic_exempt = "eave: lower over the open bay, photos 00018 00077"`;
+  every exemption is printed in the report, never silent.
+`--no-logic` skips the floating, gutter and roof/volume checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
 the other building ids from the queue.
 
 ## Materials: measured sRGB, stored linear

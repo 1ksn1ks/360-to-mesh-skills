@@ -14,6 +14,11 @@
    another building's mesh (scene bleed), a part 60 m away (outlier), a floating sign and a floating two-piece lamp,
    a gutter on the TOP edge of the roof, a missing texture; while the eave gutter, an attached vent, a hide_render
    cutter, _qa_ground / *_qa_* meshes, objects in a render-hidden collection and a packed image are left alone.
+3b. roof_logic.py (through mesh_check.py) on a generated gable house: the clean one passes; one variant per planted
+   builder error (stepped ridge, split pitch, leaning wall, tilted cap, apex beside the ridge, gap or poke at the
+   rakes, stretched roof, annex through the wall, no eave overhang, short downpipe, unequal _L/_R pair, a second
+   scene, an <own>_<other> name) fails for its own rule only; a logic_exempt variant passes and is reported. One roof
+   slab is always inside out: the rules must not depend on face winding.
 4. artifact_gate.py --mesh-check on a copy of the example building with an S04_ mesh saved into it -> FAIL (bleed).
 """
 import argparse
@@ -301,6 +306,122 @@ def test_mesh_check(bl, tmp):
           f"no --other-ids, --outlier-m 0, --no-logic -> only the missing texture remains ({rep.get('failures')})")
 
 
+# ----------------------------------------------------------------------------- 3b. roof / volume logic
+GABLE = r'''
+import bpy, math, os, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+here, variants = args[0], args[1].split(",")
+P = math.radians(35.0)
+T = math.tan(P)
+H, W, L = 3.0, 3.0, 4.0                                         # wall height, half width (y), half length (x)
+
+def mesh(name, verts, faces, **props):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    if name.startswith("B01_roof"):
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        if name.endswith("_S"):                                 # one slab inside out: the rules must not care
+            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.to_mesh(me)
+        bm.free()
+    me.update()
+    o = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(o)
+    for k, v in props.items():
+        o[k] = v
+    return o
+
+def box(name, lo, hi, **props):
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    return mesh(name, v, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], **props)
+
+def walls(name, apex_y=0.0, apex_z=None, lean=0.0):
+    apex_z = H + W * T if apex_z is None else apex_z
+    prof = [(-W, 0.0), (W, 0.0), (W, H), (apex_y, apex_z), (-W, H)]       # gable pentagon in (y, z)
+    v = [(x + lean * z, y, z) for x in (-L, L) for y, z in prof]
+    f = [(0, 4, 3, 2, 1), (5, 6, 7, 8, 9)] + [(i, (i + 1) % 5, (i + 1) % 5 + 5, i + 5) for i in range(5)]
+    return mesh(name, v, f)
+
+def slab(name, side, over=0.4, pitch=P, lift=0.0, x0=-L - 0.3, x1=L + 0.3, **props):
+    """one roof plane: bottom 1 cm above the wall rake, 15 cm thick, eave `over` beyond the wall, top edge at y=0."""
+    t = math.tan(pitch)
+    ridge = H + W * T + 0.01 + lift
+    th = 0.15 / math.cos(pitch)
+    ye = side * (W + over)
+    zb = lambda y: ridge - abs(y) * t
+    pts = [(ye, zb(ye)), (0.0, ridge), (0.0, ridge + th), (ye, zb(ye) + th)]
+    v = [(x, y, z) for x in (x0, x1) for y, z in pts]
+    f = [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
+    return mesh(name, v, f, **props)                        # winding left as it falls: the rules must not care
+
+for var in variants:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    S = dict(over=0.0 if var in ("eave0", "exempt") else 0.4)
+    if var == "exempt":
+        S["logic_exempt"] = "eave: test case, the photos show this side flush"
+    walls("B01_walls", apex_y=0.3 if var == "apex" else 0.0,
+          apex_z={"gap": H + W * T - 0.4, "poke": H + W * T + 0.5}.get(var))
+    slab("B01_roof_S", -1, **S)
+    slab("B01_roof_N", 1, lift=0.10 if var == "step" else 0.0, pitch=math.radians(40) if var == "pitch" else P,
+         x1=L + 4.0 if var == "stretch" else L + 0.3)
+    if var == "lean":
+        walls("B01_wall_yard", lean=math.tan(math.radians(3.0))).location = (0, -9, 0)
+    if var == "cap":
+        box("B01_wall_garden", (-L, -6.3, 0), (L, -6.0, 1.2))
+        c = box("B01_cap_garden", (-L - 0.05, -6.35, 1.2), (L + 0.05, -5.95, 1.3))
+        c.rotation_euler = (0, math.radians(2.0), 0)
+        c.location = (0, 0, 0)
+    if var == "overlap":
+        box("B01_annex_walls", (L - 0.5, -2.0, 0), (L + 3.0, 2.0, 2.5))
+    if var == "pipe":
+        ze = H + 0.01 - 0.4 * T
+        box("B01_gutter_S", (-L - 0.3, -W - 0.55, ze - 0.15), (L + 0.3, -W - 0.4, ze))
+        box("B01_downpipe_SE", (L - 0.1, -W - 0.5, 1.0), (L, -W - 0.4, ze))
+    if var == "mirror":
+        box("B01_window_L", (-2.5, -W - 0.05, 1.0), (-1.5, -W + 0.05, 2.2))
+        box("B01_window_R", (1.2, -W - 0.05, 1.0), (2.5, -W + 0.05, 2.2))
+    if var == "scene":
+        sc = bpy.data.scenes.new("B02")
+        o = bpy.data.objects.new("B02_wall", bpy.data.meshes.new("B02_wall"))
+        sc.collection.objects.link(o)
+    if var == "name":
+        box("B01_S04_beam", (-1, -1, 0), (1, 1, 0.3))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(here, f"g_{var}.blend"))
+print("GABLE_OK")
+'''
+
+# variant -> the rule that must fail (None = must pass); every case must fail ONLY for its planted problem
+GABLE_CASES = {"good": None, "step": "ridge", "pitch": "pitch", "lean": "level", "cap": "level", "apex": "gable",
+               "gap": "gable", "poke": "gable", "stretch": "stretch", "overlap": "overlap", "eave0": "eave",
+               "pipe": "downpipe", "mirror": "mirror", "scene": "scene bleed", "name": "scene bleed", "exempt": None}
+GABLE_ALSO = {"step": {"gable"}, "pitch": {"gable"}}             # knock-on fails a lifted / steeper plane really causes
+
+
+def test_roof_logic(bl, tmp):
+    print("3b. roof_logic: a clean gable passes; each planted builder error fails for its own rule")
+    tmp.mkdir(parents=True)
+    blender_run(bl, None, GABLE, tmp, ",".join(GABLE_CASES))
+    for var, rule in GABLE_CASES.items():
+        rc, rep, out = mesh_check(bl, tmp / f"g_{var}.blend", "--building-id", "b01", "--other-ids", "b02,S04")
+        fails = rep.get("failures", [])
+        rules = {f.split(":", 1)[0] for f in fails}
+        if rule is None:
+            check(rc == 0 and not fails, f"{var}: passes ({rc}) {fails}")
+        else:
+            check(rc == 1 and rule in rules and rules <= {rule} | GABLE_ALSO.get(var, set()),
+                  f"{var}: fails for {rule} only ({rc}) {fails}")
+    rc, rep, out = mesh_check(bl, tmp / "g_exempt.blend", "--building-id", "b01")
+    ex = rep.get("logic", {}).get("exempted", [])
+    check(len(ex) == 1 and ex[0]["rule"] == "eave" and "EXEMPT eave" in out,
+          f"exempt: the eave exemption is reported with its reason, not silent ({ex})")
+    rc, rep, out = mesh_check(bl, tmp / "g_eave0.blend", "--building-id", "b01", "--overhang-m", "1", "--no-logic")
+    check(rc == 0, f"eave0 with --no-logic passes ({rc})")
+
+
 # ----------------------------------------------------------------------------- 4. gate
 ADD_BLEED = r'''
 import bpy
@@ -341,6 +462,7 @@ def main():
         test_helpers(tmp / "helpers")
         test_factory_reset(a.blender, tmp / "factory")
         test_mesh_check(a.blender, tmp / "mesh")
+        test_roof_logic(a.blender, tmp / "roof")
         test_gate(a.blender, tmp / "gate")
     finally:
         if not FAILS:
