@@ -15,6 +15,9 @@ mask the ground behind them; the image RGB at those pixels is averaged in linear
 (>= --min-px pixels) give the per-channel median; the spread (MAD, sRGB 0-255) is reported, warned above
 --max-mad (shadows, white balance). Without --frames, or for a class no frame shows, the colour falls
 back to the cloud median stored in zones.json (source: cloud, warned) - never assumed from the class name.
+Inferred cells (zones.npz `inferred`, the cells the classifier's coverage fill added from a neighbour)
+carry no ground data of their own, so their points are never sampled: the coverage fill cannot shift a
+measured colour, which keeps coming from exactly the cells it used before the fill.
 
 Ground gate (one rule for the whole scene): with --dem (the terrain stage's dem.npz) a point is sampled
 only when it lies on the DTM surface, within --band of it - the same band the classifier uses. A cell's
@@ -135,6 +138,7 @@ def main(argv=None):
 
     z = np.load(a.zones)
     labels, normals = z["labels"], z["normals"]
+    inferred = z["inferred"] if "inferred" in z.files else None
     x0, y0, G = float(z["x0"]), float(z["y0"]), float(z["G"])
     zjson = json.loads(open(os.path.splitext(a.zones)[0] + ".json", encoding="utf-8").read())
     classes, zstats = zjson["classes"], zjson["stats"]
@@ -143,7 +147,10 @@ def main(argv=None):
     iy = np.floor((xyz[:, 1] - y0) / G).astype(np.int64)
     okc = (ix >= 0) & (ix < labels.shape[1]) & (iy >= 0) & (iy < labels.shape[0])
     lab = np.full(len(xyz), -1, np.int32)
-    lab[okc] = labels[iy[okc], ix[okc]]
+    if inferred is not None:                 # inferred cells carry no ground data: never sampled
+        lab[okc] = np.where(inferred[iy[okc], ix[okc]], -1, labels[iy[okc], ix[okc]])
+    else:
+        lab[okc] = labels[iy[okc], ix[okc]]
     nrm = np.zeros((len(xyz), 3))
     nrm[okc] = normals[iy[okc], ix[okc]]
     nrm[~okc] = (0, 0, 1)

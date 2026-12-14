@@ -5,7 +5,7 @@
                                  [--pts-per-cell 8] [--cell-min 0.25] [--cell-max 2.0] [--bin 0.05]
                                  [--min-pts 4] [--k 6] [--seed 0] [--min-share 0.03]
                                  [--shade-radius auto] [--shade-pct 95] [--shade-gain 2.5]
-                                 [--rules rules.json] [--out zones.npz] [--json zones.json]
+                                 [--dem terrain/dem.npz] [--rules rules.json] [--out zones.npz] [--json zones.json]
 
 Ground points first: with --ground (360-terrain's ground.npz) a point is ground when its cell's densest
 height E is finite and |z - E| <= --band; without it, the same densest-height rule is computed here
@@ -25,8 +25,15 @@ isolated cells keep their own label. Stats (cloud_srgb, centroid_lab) stay on th
 only clustering/naming see the lifted ones, so the reported cloud colours remain what the drone saw.
 
 Cloud: .npz (xyz + rgb), coloured .ply (red/green/blue uchar/ushort/float), .xyz/.csv/.txt with 6 columns.
-Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), normals (ny,nx,3), npts, cell_rgb,
-     cell_rgb_norm (shade-normalised medians; stats and evidence stay on cell_rgb)}
+Coverage fill (one general rule, scene-wide): with --dem (the terrain stage's dem.npz) every covered cell of
+the terrain mesh that has no class of its own gets the class of its nearest labelled cell (Euclidean nearest
+labelled neighbour), so the whole mesh is mapped, not just the ~14 % the cloud's ground data reaches. The
+cells the fill adds carry no ground data of their own: they are marked `inferred` (zones.npz `inferred`
+mask, zones.json meta) and excluded from the measure step's pixel sampling, so the fill never shifts a
+measured colour - measurement keeps using exactly the cells it used before the fill.
+Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), inferred (bool, filled from a
+neighbour, not measured), normals (ny,nx,3), npts, cell_rgb, cell_rgb_norm (shade-normalised medians; stats
+and evidence stay on cell_rgb)}
      zones.json {classes, per-class stats incl. cloud-median sRGB, meta}. Exit 0 ok, 1 no ground cells.
 numpy + scipy + stdlib only (sRGB->Lab implemented here, D65).
 """
@@ -337,6 +344,9 @@ def main(argv=None):
     ap.add_argument("--shade-pct", type=float, default=95.0, help="lit-reference percentile of the window")
     ap.add_argument("--shade-gain", type=float, default=2.5,
                     help="max shade-lift gain (shade rarely exceeds ~2-3x; more is albedo, not shade)")
+    ap.add_argument("--dem", default="",
+                    help="terrain stage dem.npz; with it every covered mesh cell with no class of its own "
+                         "gets the nearest labelled cell's class (filled cells are marked inferred, not measured)")
     ap.add_argument("--rules", default="", help="JSON overriding DEFAULT_RULES")
     ap.add_argument("--out", required=True, help="zones.npz")
     ap.add_argument("--json", default="", help="zones.json (default: <out>.json)")
@@ -398,6 +408,27 @@ def main(argv=None):
         return 1
     labels = majority_filter(labels, len(class_names))
 
+    # Coverage fill (one general rule, scene-wide): every covered cell of the terrain mesh with no class
+    # of its own gets the class of its nearest labelled cell. The cells the fill adds are marked inferred -
+    # they carry no ground data of their own, so the measure step never samples them and the fill cannot
+    # shift a measured colour (measurement keeps using the cells it used before the fill).
+    mesh_cells = ny * nx
+    pre = labels >= 0
+    if a.dem:
+        d = np.load(a.dem)
+        dx0, dy0, dG = float(d["x0"]), float(d["y0"]), float(d["G"])
+        if max(abs(dx0 - x0), abs(dy0 - y0), abs(dG - G)) > 1e-3:
+            raise SystemExit(f"terrain_materials_classify: dem grid ({dx0}, {dy0}, {dG}) != zones grid "
+                             f"({x0}, {y0}, {G}); the DTM and the zones must share one grid")
+        mesh = d["covered"] if "covered" in d.files else np.isfinite(d["dem"])
+        mesh_cells = int(mesh.sum())
+        if pre.any():
+            _, (niy, nix) = ndimage.distance_transform_edt(~pre, return_indices=True)
+            targets = (labels < 0) & mesh
+            labels[targets] = labels[niy[targets], nix[targets]]
+    inferred = (labels >= 0) & ~pre      # cells the coverage fill added: never measured
+    n_measured = int((labels >= 0).sum()) - int(inferred.sum())
+
     stats = {}
     for ci, nm in enumerate(class_names):
         m = (labels == ci) & have          # stats over cells with ground data only; the majority
@@ -410,15 +441,19 @@ def main(argv=None):
             "min_share": a.min_share, "shade_radius": radius, "shade_pct": a.shade_pct,
             "shade_gain": a.shade_gain,
             "ground_points": n_ground, "classified_cells": int((labels >= 0).sum()),
-            "unclassified_cells": int(((labels == -1) & have).sum())}
+            "unclassified_cells": int(((labels == -1) & have).sum()),
+            "mesh_cells": mesh_cells, "measured_cells": n_measured, "inferred_cells": int(inferred.sum()),
+            "coverage": round(int((labels >= 0).sum()) / max(mesh_cells, 1), 3)}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, normals=normals, npts=npts,
-                        cell_rgb=cell_rgb, cell_rgb_norm=cell_rgb_n)
+    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, inferred=inferred, normals=normals,
+                        npts=npts, cell_rgb=cell_rgb, cell_rgb_norm=cell_rgb_n)
     jpath = a.json or (os.path.splitext(a.out)[0] + ".json")
     with open(jpath, "w", encoding="utf-8") as fh:
         json.dump({"classes": class_names, "stats": stats, "meta": meta}, fh, indent=1)
     print(f"terrain_materials_classify: {n_ground} ground points, {int((labels >= 0).sum())} classified cells "
           f"of {ny * nx}, {int(((labels == -1) & have).sum())} unclassified -> {a.out}")
+    print(f"terrain_materials_classify: coverage {n_measured} measured + {int(inferred.sum())} inferred "
+          f"of {mesh_cells} mesh cells ({int((labels >= 0).sum()) / max(mesh_cells, 1):.0%})")
     for nm in class_names:
         s = stats[nm]
         print(f"  {nm:<14} {s['n_cells']:>6} cells ({s['share']:.0%})  cloud sRGB {s['cloud_srgb']}")

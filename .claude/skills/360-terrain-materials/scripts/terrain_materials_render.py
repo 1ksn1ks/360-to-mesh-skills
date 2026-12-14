@@ -8,7 +8,9 @@ Builds one mesh from the zone label grid (a quad per classified cell, material `
 heights from --dem when given (flat 0 otherwise), then renders: one top-down ortho view of the whole
 zone map and two eye-level views (~1.7 m) from opposite corners of the extent, looking across the
 zones. Sun + Nishita sky, Standard view transform (color_mgmt.apply_qa_view), like the library preview.
-Renders only - nothing is saved. numpy + bpy.
+Next to the material render it writes `zones_top_debug.png`: the same top-down map with one strong false
+colour per class (flat emission, vivid distinct hues), so the zone split reads regardless of lighting or
+measured colour. Renders only - nothing is saved. numpy + bpy.
 """
 import argparse
 import math
@@ -24,7 +26,7 @@ import color_mgmt                      # noqa: E402
 import terrain_materials_lib as tmlib  # noqa: E402
 
 
-def build_zone_mesh(z, mats, dem):
+def build_zone_mesh(z, mats, dem, builder=None):
     import bpy
     import numpy as np
     labels = z["labels"]
@@ -55,14 +57,76 @@ def build_zone_mesh(z, mats, dem):
             fmat.append(names.index(names[c]) if c < len(names) else 0)
     mesh = bpy.data.meshes.new("zones")
     mesh.from_pydata(verts, [], faces)
+    build = builder or (lambda n, e: tmlib.build_material(n, e, 1.0))
     for nm in mats:
-        mesh.materials.append(tmlib.build_material(f"tm_{nm}", mats[nm], 1.0))
+        mesh.materials.append(build(f"tm_{nm}", mats[nm]))
     for poly, mi in zip(mesh.polygons, fmat):
         poly.material_index = mi
     mesh.update()
     ob = bpy.data.objects.new("zones", mesh)
     bpy.context.scene.collection.objects.link(ob)
     return ob
+
+
+FALSE_PALETTE = [(230, 25, 25), (25, 160, 25), (30, 70, 230), (240, 200, 20),
+                 (230, 20, 200), (20, 200, 200), (240, 120, 20), (120, 60, 200)]
+
+
+def _srgb_to_linear(c):
+    import numpy as np
+    c = np.asarray(c, float) / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _debug_builder(name, entry):
+    import bpy
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*_srgb_to_linear(entry["srgb"]), 1.0)
+    em.inputs["Strength"].default_value = 1.0
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def render_debug_top(ob, out_dir, res):
+    """Top-down ortho of the zone map in strong false colours per class (flat emission), Standard view."""
+    import bpy
+    import mathutils
+    scene = bpy.context.scene
+    bb = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    xs = [p.x for p in bb]
+    ys = [p.y for p in bb]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    span = max(max(xs) - min(xs), max(ys) - min(ys))
+    cam_data = bpy.data.cameras.new("cam_dbg")
+    cam = bpy.data.objects.new("cam_dbg", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    cam.location = (cx, cy, span * 1.2)
+    d = mathutils.Vector((cx, cy, 0)) - mathutils.Vector(cam.location)
+    cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = span * 1.05
+    scene.render.resolution_x = scene.render.resolution_y = res
+    scene.render.image_settings.file_format = "PNG"
+    hidden = [o for o in scene.objects if o.type == "MESH" and o is not ob]
+    for o in hidden:
+        o.hide_render = True
+    snap = color_mgmt.snapshot_view(scene)
+    color_mgmt.apply_qa_view(scene)
+    path = os.path.join(out_dir, "zones_top_debug.png")
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    color_mgmt.restore_view(scene, snap)
+    for o in hidden:
+        o.hide_render = False
+    print(f"terrain_materials_render: {path}")
+    return path
 
 
 def render_views(ob, out_dir, res):
@@ -145,6 +209,9 @@ def main(argv=None):
     mats = json.loads(open(a.materials, encoding="utf-8").read())
     ob = build_zone_mesh(z, mats, a.dem or None)
     render_views(ob, os.path.abspath(a.out_dir), a.res)
+    debug_mats = {nm: {"srgb": FALSE_PALETTE[i % len(FALSE_PALETTE)]} for i, nm in enumerate(mats)}
+    dbg = build_zone_mesh(z, debug_mats, a.dem or None, builder=_debug_builder)
+    render_debug_top(dbg, os.path.abspath(a.out_dir), a.res)
     return 0
 
 

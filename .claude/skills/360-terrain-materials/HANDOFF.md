@@ -7,6 +7,10 @@ before k-means + chroma naming before brightness, log #68) applied and re-run th
 Log #69 (same day): the measure step's near-grey convergence was wrong-pixel sampling - roofs, walls,
 canopies and vehicles inherit their cell's label and were averaged into every class; fixed with one
 scene-wide ground gate (`--dem` DTM band + `--bases` base boxes) and re-run (below).
+Log #70 (same day): the zone map covered only ~19 % of the terrain mesh (scattered dots, black gaps);
+added a scene-wide coverage fill (`--dem`: every uncovered mesh cell gets the nearest labelled cell's
+class, fill-added cells marked `inferred` and never sampled by measure) plus a false-colour
+`zones_top_debug.png` next to the material render; re-run (below).
 Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Files (all new; nothing of the terrain branch touched)
@@ -15,18 +19,22 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   bright-reference percentile, auto radius 1/40 of the grid's long side, pct 95, gain cap 2.5) before
   seeded k-means; centroid naming with chroma classes (soil, paving) before the brightness one
   (asphalt); 3x3 majority filter; unclassified stays unclassified; stats on the original colours.
+  With `--dem` a coverage fill (log #70) gives every covered mesh cell with no class the nearest labelled
+  cell's class; fill-added cells are marked `inferred` in zones.npz/zones.json and never sampled by measure.
 - `scripts/terrain_materials_measure.py` — zones + cloud + frames.json -> materials.json: the 5-photo
   rule per class (sample_materials conventions), nearest-hit occlusion, cloud-median fallback flagged.
   Ground gate (log #69, one rule scene-wide): `--dem` (terrain dem.npz) samples only points within
   `--band` (0.6 m) of the DTM; `--bases` (terrain bases.json) drops points inside a building base box,
-  because there the DTM carries the roof height. Without both flags the gate is off.
+  because there the DTM carries the roof height. Without both flags the gate is off. Inferred cells (the
+  classifier's fill, log #70) are never sampled, so the fill cannot shift a measured colour.
 - `scripts/terrain_materials_lib.py` — Blender (bridge `BL_PORT=9877`): `tm_<class>` materials via
   `color_mgmt.apply_measured_color` + Noise->Bump, optional grass cross-cards (4 tris each), optional
   sun+sky swatch preview (Standard view transform); saves via `save_new.save(dir, "terrain_materials")`.
 - `scripts/terrain_materials_selftest.py` — synthetic patch, no Blender: known-good passes, injected
   wrong colours fail (recall collapse), grey patch refuses to guess.
 - `scripts/terrain_materials_render.py` — Blender: zone mesh (quad per classified cell, `tm_<class>`
-  per face, heights from `--dem`) + top-down ortho and two eye-level renders, sun+sky, Standard view.
+  per face, heights from `--dem`) + top-down ortho and two eye-level renders, sun+sky, Standard view,
+  plus a false-colour `zones_top_debug.png` top render (log #70) next to the material render.
 - `references/sources.md` — research citations with licences (AmbientCG/Poly Haven CC0 verified live;
   Semantic3D CC BY-NC-SA verified; nothing copied).
 
@@ -58,11 +66,27 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   gravel #696d6f -> #9f6f60 (9.8 -> 14.7, warned). The four classes are distinct hues now, not one grey.
 - #68 outputs kept in `terrain_materials/materials_v68.json` and `terrain_materials/renders/v68/`.
 
+### #70 coverage-fill re-run (2026-12-14)
+- Coverage before -> after: 32800 labelled cells (14.0 % of the 234398-cell grid, 19.2 % of the
+  170966-cell mesh) -> 170976 labelled = 32800 measured + 138176 inferred = 100 % of the mesh.
+- Cells per class after (total / measured / inferred): soil 86279 / 18896 / 67383; asphalt 32823 / 4152 /
+  28671; grass 22429 / 4731 / 17698; gravel 29445 / 5021 / 24424.
+- Measured sRGB unchanged from #69 (soil #996952 MAD 8.9, asphalt #5b514b 4.0, grass #907d5b 10.1,
+  gravel #9f6f60 14.7 warned): the fill's cells are excluded from measure's sampling, so the fill cannot
+  shift a measured colour. A first attempt that excluded every no-ground-data cell (including the
+  majority-filter's spread cells) regressed soil MAD to 12.4 / gravel to 20.4; restricting the exclusion
+  to the cells the fill added restored the #69 colours.
+- Renders through bridge 9877 with `--dem`: `zones_top.png` (material) + `zones_top_debug.png` (strong
+  false colour per class) + eye_a/b; the whole mesh is mapped, black only outside the DTM.
+- #69 outputs kept in `terrain_materials/v69/`.
+
 ## Verified runs (2026-12-14)
 - Self-test: 21/21 PASS after the #69 gate as well (the gate is off without `--dem`, so the synthetic
   cases exercise the unchanged path).
 - #69: self-test 21/21 PASS; measure re-run with `--dem` + `--bases` (numbers above); zones_top/eye_a/
   eye_b re-rendered through bridge 9877 with the gated materials (`--dem terrain/dem.npz`).
+- #70: self-test 21/21 PASS (no `--dem`, fill off); classify+measure+render re-run with the coverage fill
+  and `--dem` (numbers above); zones_top_debug.png written next to the material render.
 - Self-test: 21/21 PASS with the shade-lift on (recall 1.00 every class; colours within 14/255 of
   truth; swapped grass/asphalt recall collapses to 0.00 and is caught; grey patch exits "every
   cluster stayed unclassified").
@@ -80,6 +104,9 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Open
 - Naming thresholds are synthetic-calibrated defaults; calibrate on the real scene's zones (`--rules`).
+- Zone coverage is filled scene-wide (#70): filled cells are `inferred`, so their class is the nearest
+  measured cell's class, not a measurement of that cell - honest for a zone map, but a filled cell's
+  material inherits its neighbour's, not its own.
 - Soil/paving/concrete can merge in deep shadow — honest compromise, shown in the preview.
 - The lighting split (#67) is fixed globally (#68: one-sided shade-lift before k-means + chroma
   naming before brightness). Remaining honest limits: ground farther than the gain cap (2.5x) from
