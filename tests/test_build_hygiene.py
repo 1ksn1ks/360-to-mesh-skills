@@ -19,6 +19,8 @@
    rakes, stretched roof, annex through the wall, no eave overhang, short downpipe, unequal _L/_R pair, a second
    scene, an <own>_<other> name) fails for its own rule only; a logic_exempt variant passes and is reported. One roof
    slab is always inside out: the rules must not depend on face winding.
+3c. roof_kit.py: a gable, a hip with gutters, a lean-to, a gable with an outshot and gutters, a partial outshot and a
+   flat roof with parapet, all rotated, pass mesh_check with no failure; ridges meet with one pitch.
 4. artifact_gate.py --mesh-check on a copy of the example building with an S04_ mesh saved into it -> FAIL (bleed).
 """
 import argparse
@@ -422,6 +424,47 @@ def test_roof_logic(bl, tmp):
     check(rc == 0, f"eave0 with --no-logic passes ({rc})")
 
 
+# ----------------------------------------------------------------------------- 3c. roof kit
+KIT = r'''
+import bpy, os, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+here, scripts = args[0], args[1]
+sys.path.insert(0, scripts)
+import roof_kit as K
+CASES = {
+    "gable": lambda: K.gable_house("B01", 3, -2, 30, 9.0, 6.0, 3.0, 35),
+    "hip": lambda: K.hip_case(),
+    "lean_to": lambda: K.lean_to_house("B01", 0, 0, 0, 6.0, 4.0, 2.6, 12),
+    "outshot": lambda: (lambda h: (K.outshot("B01", h, side=1, depth=2.5, pitch_deg=14),
+                                   K.gutters("B01", h, sides=(-1,))))(K.gable_house("B01", -5, 4, 75, 10.0, 6.5, 3.2, 40)),
+    "outshot_s": lambda: K.outshot("B01", K.gable_house("B01", 0, 0, 0, 8.0, 5.0, 3.0, 30), side=-1, depth=2.0,
+                                   pitch_deg=20, span=(-2.0, 3.0)),
+    "flat": lambda: K.flat_house("B01", 1, 1, 10, 12.0, 8.0, 6.0),
+}
+K.hip_case = lambda: K.gutters("B01", K.gable_house("B01", 0, 0, -20, 11.0, 7.0, 3.0, 30, hip=True))
+for name, make in CASES.items():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    make()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(here, f"k_{name}.blend"))
+print("KIT_OK " + ",".join(CASES))
+'''
+
+
+def test_roof_kit(bl, tmp):
+    print("3c. roof_kit: every generated roof type passes mesh_check and the roof/volume rules, rotated")
+    tmp.mkdir(parents=True)
+    out = blender_run(bl, None, KIT, tmp, SK / "360-staged-modelling" / "scripts")
+    names = out.split("KIT_OK ", 1)[1].split()[0].split(",") if "KIT_OK " in out else []
+    check(len(names) == 6, f"six kit cases built ({names})")
+    for n in names:
+        rc, rep, txt = mesh_check(bl, tmp / f"k_{n}.blend", "--building-id", "b01")
+        ridges = rep.get("logic", {}).get("roof_info", {}).get("ridges", [])
+        check(rc == 0 and not rep.get("failures"), f"{n}: passes ({rc}) {rep.get('failures')} {txt[-300:] if rc else ''}")
+        if n in ("gable", "hip", "outshot"):
+            check(ridges and all(r["ridge_mismatch_m"] < 0.005 and r["pitch"][0] == r["pitch"][1] for r in ridges),
+                  f"{n}: ridge found, both planes meet on it, one pitch ({ridges})")
+
+
 # ----------------------------------------------------------------------------- 4. gate
 ADD_BLEED = r'''
 import bpy
@@ -463,6 +506,7 @@ def main():
         test_factory_reset(a.blender, tmp / "factory")
         test_mesh_check(a.blender, tmp / "mesh")
         test_roof_logic(a.blender, tmp / "roof")
+        test_roof_kit(a.blender, tmp / "kit")
         test_gate(a.blender, tmp / "gate")
     finally:
         if not FAILS:

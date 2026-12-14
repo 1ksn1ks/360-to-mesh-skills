@@ -346,13 +346,14 @@ class Checker:
             e = [p.dot(A.h) for p in P.eave]
             eave_s = min(e) if sign > 0 else max(e)
             zlim = P.zmin + 0.05
+            ea = P.span(P.eave, A.ax)                              # the whole eave edge (a hip eave outruns its ridge)
             best = None
             for sp in self.supports():
                 for v in sp.verts:
                     if v.z > zlim or v.z < P.zmin - 6.0:
                         continue
                     t = v.dot(A.ax)
-                    if not (ov[0] - 0.3 <= t <= ov[1] + 0.3):
+                    if not (ea[0] - 0.3 <= t <= ea[1] + 0.3):
                         continue
                     s_ = v.dot(A.h)
                     if (s_ - eave_s) * sign < -0.05:                  # outside the eave line: not under this roof

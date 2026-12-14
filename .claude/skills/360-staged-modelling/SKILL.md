@@ -27,6 +27,10 @@ After each stage: render, compare to photos (`sbs.py`), save a new version, upda
 
 ## Symmetry and shared parts
 - Repeated parts of one type (downpipes, hoods, roofs, ridge crosses, windows of one kind) come from **one** `parts_lib.py` function; tie symmetric overhangs/ridges in code so siblings cannot drift. One instance differing from its siblings = defect.
+- Simple roofs (gable, hip, lean-to, outshot under an eave, flat with parapet) come from ONE call of
+  [scripts/roof_kit.py](scripts/roof_kit.py), which builds the walls and gables from the same numbers (wall plate,
+  one pitch, one overhang), plus `roof_kit.gutters` for eave gutters and downpipes. Hand-model only what it cannot
+  express (L/T plans, valleys, towers); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
 - Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?"
 - Ignore shadows, stains and lighting — they never become geometry or asymmetry.
 - Never paste hard-coded OS paths into scripts; take paths as CLI arguments.
