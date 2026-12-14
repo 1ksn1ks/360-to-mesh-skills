@@ -15,6 +15,9 @@ What it does (domain "building")
   4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
      least-squares refit. A hypothesis is scored only on cells with a normal within --normal-deg
      (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5). A cell with no normal does not vote.
+     The distance threshold and the cell-planarity gate scale with the cloud's own point spacing
+     (--ref-spacing is the spacing they are tuned for), so a sparse splat cloud is not rejected by
+     dense-cloud tolerances.
      The winning plane then keeps every point within the distance threshold, so the eave is not dropped.
      Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
@@ -44,13 +47,15 @@ import sys
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 SCHEMA = "structure-card/1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, ransac_thr=0.12, ransac_iter=400, min_plane_pts=40,
                 max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, normal_rms=0.05, merge_deg=15.0, merge_off=0.25,
                 merge_gap=2.0, step_m=0.35,
-                level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0, min_explained=0.6, seed=0)
+                level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0,
+                min_explained=0.6, ref_spacing=0.06, seed=0)
 
 
 # ----------------------------------------------------------------------------- cloud crop (bounded RAM)
@@ -149,6 +154,17 @@ def fit_plane(Q):
     if n[2] < 0:
         n = -n
     return n, -float(n @ c)
+
+
+def median_spacing(R, seed, k=6, cap=20000):
+    """median nearest-neighbour distance of the roof points: the cloud's own point spacing, measured
+    on a seeded subsample so a large crop stays bounded. The fit tolerances scale with it
+    (docs/research/roof-plane-spacing-threshold.md)."""
+    if len(R) < k + 1:
+        return 0.0
+    Q = R if len(R) <= cap else R[np.random.default_rng(seed).choice(len(R), cap, replace=False)]
+    d, _ = cKDTree(Q).query(Q, k=k + 1)
+    return float(np.median(d[:, 1:]))
 
 
 def tilt_deg(n):
@@ -667,6 +683,11 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
     if len(R) < o["min_plane_pts"]:
         card["needs_review"].append("no roof surface found in the box")
         return card
+    # the distance band and the cell-planarity gate are absolute metres tuned for a dense cloud;
+    # on a sparser one they scale with the cloud's own spacing (docs/research/roof-plane-spacing-threshold.md)
+    spacing = median_spacing(R, o["seed"])
+    f = max(1.0, spacing / o["ref_spacing"])
+    o = dict(o, ransac_thr=o["ransac_thr"] * f, normal_rms=o["normal_rms"] * f)
     planes = merge_coplanar(R, ransac_planes(R, o, rng), o)
     edges = roof_graph(R, planes, o)
     card["graph"] = {"planes": [{"id": k, "tilt_deg": round(tilt_deg(n), 1), "points": int(len(idx)),
@@ -687,7 +708,8 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
     attach_outshots(card["parts"])
     card["needs_review"] += opposed_sheds(card["parts"], o)
     symmetric_params(card["parts"])
-    card["fit"] = {"roof_points_in_planes": round(used / max(1, len(R)), 3)}
+    card["fit"] = {"roof_points_in_planes": round(used / max(1, len(R)), 3),
+                   "spacing_m": round(spacing, 3), "ransac_thr": round(o["ransac_thr"], 3)}
     if card["fit"]["roof_points_in_planes"] < o["min_explained"]:
         card["needs_review"].append(f"parts explain only {card['fit']['roof_points_in_planes']:.0%} of the roof points:"
                                     " the card is incomplete (thin cloud, clutter or a shape the planes missed)")

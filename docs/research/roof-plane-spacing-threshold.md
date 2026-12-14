@@ -80,11 +80,11 @@ Written as general rules, never as one building, file or machine.
 Known-good (must pass):
 - the existing dense synthetic suite (houses at ~60 pts/m², 0.02 m noise) is unchanged: f ≈ 1,
   kits, pitches and footprints as before;
-- a sparse, noisy roof (≈ 0.24 m spacing, ≈ 0.09 m scatter) is still a kit and explains ≥ 0.6.
+- a sparse, noisy roof (≈ 0.24 m spacing, ≈ 0.15 m scatter) is still a kit and explains ≥ 0.6.
 
 Known-bad (real failures, must fail):
 - a card on a sparse noisy roof must not report the "parts explain only …" flag that the fixed
-  0.12 m band produced on nearly every regress card (measured 0.41 before the fix on the synthetic
+  0.12 m band produced on nearly every regress card (measured 0% before the fix on the synthetic
   case, 0% on 29 of 53 real cards).
 
 Heavy run (not in CI): `regress.py` over the reference scene with the baseline's exact arguments,

@@ -158,6 +158,17 @@ def test_schema_and_review_flag():
         assert sc.approve(str(p), "tester")["review"]["status"] == "approved"
 
 
+def test_sparse_noisy_roof_still_explained():
+    """A splat-like cloud (roof points ~0.24 m apart, ~0.15 m scatter): the fixed 0.12 m RANSAC band
+    and the 0.05 m cell-planarity gate reject the cloud — the card explains 0% and is flagged, the
+    failure that fired on nearly every card in the regress baseline. Both scale with the cloud's own
+    spacing, so the card explains it. docs/research/roof-plane-spacing-threshold.md"""
+    P = scene(house(0, 0, 0, 10, 6, 2.2, 35, dens=24), extent=20.0)
+    P = P + RNG.normal(0, 0.15, P.shape)
+    c = card_of(P)
+    assert c["fit"]["roof_points_in_planes"] >= 0.6, c["fit"]
+
+
 def test_crop_reads_only_the_box():
     with tempfile.TemporaryDirectory() as tmp:
         P = RNG.uniform(-50, 50, (5000, 3)).astype(np.float32)

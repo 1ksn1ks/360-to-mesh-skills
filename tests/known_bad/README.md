@@ -24,3 +24,5 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 
 | Rule broken | Research note | Test |
 |---|---|---|
+| The re-audit finds the outline-fit model where pf_fit writes it (`work/planefit/<ID>`, case-insensitive), never skips a building that has one | [outline-model-lookup](../../docs/research/outline-model-lookup.md) | [test_line_edges.py](../test_line_edges.py) `test_model_found_in_work_planefit` |
+| The card's RANSAC band and cell-planarity gate scale with the cloud's own point spacing, so a sparse splat cloud is not flagged "explains only 0%" | [roof-plane-spacing-threshold](../../docs/research/roof-plane-spacing-threshold.md) | [test_structure_card.py](../test_structure_card.py) `test_sparse_noisy_roof_still_explained` |
