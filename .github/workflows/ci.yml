@@ -67,6 +67,8 @@ jobs:
         run: python tests/test_synthetic_site.py
       - name: Site lift (multi-view vote lift scored on truth; shifted road, missing curb, wrong tree height fail)
         run: python tests/test_site_lift.py
+      - name: Site card (identify + per-kit fitters scored on truth; shifted road, missing curb, wrong tree height fail)
+        run: python tests/test_site_card.py
       - name: Terrain materials self-test (known classes pass, swapped colours fail, grey patch refuses)
         run: python .claude/skills/360-terrain-materials/scripts/terrain_materials_selftest.py
       - name: Learning stores (lessons, local parts library, training log)

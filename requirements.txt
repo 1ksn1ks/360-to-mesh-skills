@@ -4,3 +4,5 @@ numpy>=1.21
 Pillow>=9.0                    # metric-grid toolkit, contact sheets, gate image decode, sections
 scipy>=1.8                     # outline fit (least squares, distance transforms)
 opencv-python-headless>=4.6    # outline fit (gradients, Canny), critic sheets
+scikit-image>=0.20             # site card: skeletonize (BSD-3-Clause, some files BSD-2-Clause)
+skan>=0.9                      # site card: skeleton -> junction/edge graph (BSD-3-Clause)
