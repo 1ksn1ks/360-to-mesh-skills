@@ -10,10 +10,10 @@ Times are local time of the reference setup (UTC+1) unless marked otherwise. "Un
 
 | Setting | Value | Since | Why |
 |---|---|---|---|
-| Builder model | Swift-Qwen4-35B-A3B (GSQ-RCO IQ3_S), one llama-server per 24 GB GPU | 2026-12-13 | Small enough that one copy fits on each 24 GB GPU, so two buildings are built in parallel. Replaced the earlier Ora Computing 3.5bpw quant. |
+| Builder model | Swift-Qwen4-35B-A3B (GSQ-RCO IQ3_S), one llama-server per 24 GB GPU | 2026-12-13 | Small enough that one copy fits on each 24 GB GPU, so two buildings are built in parallel. Replaced the earlier Ora Computing 3.5bpw quant: Swift uses less VRAM, is 25–35% faster and is more accurate. |
 | Builder servers | ports 8080 and 8082, one per 24 GB GPU | 2026-12-12 | One LLM server per builder GPU, one agent per server. |
 | Builder context | \`-c 262144\` (256K), one slot | 2026-12-12 | A 128K server crashed when the agent CLI assumed 256K. The server context must equal the agent CLI's context window so compaction triggers instead of an HTTP 400. |
-| llama-server host prompt cache | \`--cache-ram 0\` (off), decided; \`--cache-ram 2048\` applied at 02:47 | 2026-12-14 | Default (8192 MiB per server) filled host RAM and the kernel OOM killer stopped a server mid-run. A new building never reuses an old building's conversation, so the cache holds nothing useful; the live KV cache stays on the GPU. Whether \`--cache-ram 0\` has been applied by a stack restart is unconfirmed. |
+| llama-server host prompt cache | \`--cache-ram 0\` (off), decided; \`--cache-ram 2048\` applied at 02:47 | 2026-12-14 | With long agent conversations (contexts up to ~200K tokens), the default (8192 MiB per server) snapshotted those conversations into host RAM, which filled it and the kernel OOM killer stopped a server mid-run. A new building never reuses an old building's conversation, so the cache holds nothing useful; the live KV cache stays on the GPU. Whether \`--cache-ram 0\` has been applied by a stack restart is unconfirmed. |
 | Swap | 23 GB on NVMe | before 2026-12-14 | Backstop if host RAM runs low. |
 | Blind QA judge | InternVL3-8B Q4_K_M on the 12 GB GPU, port 8084 | 2026-12-13 | Cross-model judge: a different model family from the builder, so it does not share the builder's blind spots. |
 | Judge gate | gate-owned sheets, 4 frames (never fewer than 3), fail ratio 0.34, temperature 0, seed 0 | 2026-12-13 | The building agent could move or rename the side-by-side sheets it was judged on. |
@@ -29,7 +29,12 @@ Times are local time of the reference setup (UTC+1) unless marked otherwise. "Un
 | Materials | clean procedural/PBR only: median colour over the 5 best-aligned close photos, per-part roughness/metallic, sun + sky lighting | 2026-12-13 | Photo-projected texture baking is permanently banned. |
 | Learning stores (\`learn\`) | lessons, local parts library, training log: on | 2026-12-13 | Plain-text memory that helps any model. LoRA deferred until a few hundred good examples exist. |
 
+## Gotchas
+
+- **Long-context agents and host RAM:** with long-context agents, always set `--cache-ram` explicitly (now `0`). llama.cpp's default host prompt cache (8 GB per server) snapshots long conversations into RAM and can exhaust host memory (see 2026-12-14 entries).
+
 ## Chronological log
+
 
 | # | Date | What was tried | Result | Decision | Reason | Ref |
 |---|---|---|---|---|---|---|
@@ -55,8 +60,8 @@ Times are local time of the reference setup (UTC+1) unless marked otherwise. "Un
 | 20 | 2026-12-13 | Optional blind, cross-model VLM visual judge in the gate (fail ratio 0.5 at first) | — | kept | Mechanical checks passed buildings that looked wrong | [PR #2](https://github.com/1ksn1ks/360-to-mesh-skills/pull/2) |
 | 21 | 2026-12-13 | Low/high detail levels | — | kept | low ≤ 15k tris, high ≤ 60k tris | [PR #1](https://github.com/1ksn1ks/360-to-mesh-skills/pull/1) |
 | 22 | 2026-12-13 | Switch builder model from Ora 3.5bpw to a community coding-distilled Qwen4-35B-A3B | Not tried | dropped | Ora judged very hard to beat and proven (at that time) | — |
-| 23 | 2026-12-13 | Basalt-Ampere (community inference engine for Qwen4-35B-A3B on 24 GB Ampere GPUs) | Not tried | dropped | Faster, but tested at 65K context; keeping ~200K context was worth more than the speed | — |
-| 24 | 2026-12-13 | SGF long context | — | dropped | Details and reason not found in available sources (unconfirmed) | — |
+| 23 | 2026-12-13 | Basalt-Ampere (community inference engine for Qwen4-35B-A3B on 24 GB Ampere GPUs) | Not tried | dropped | Rejected by the owner: its benchmarks were only at 65K context, while this setup runs ~200K+ (`-c 262144`); the speed gain was not worth risking long context | — |
+| 24 | 2026-12-13 | SGF (paper shared via an X post): a fixed ~19 MB memory that replaces the KV cache, roughly matching full KV on RULER up to 128K and scoring ~80–85 up to 4M tokens | Not tried | not tried; watch | Shown only on a 2B model (Gemma 4 E2B), with no code and no llama.cpp/vLLM support, so not applicable. Watch for a llama.cpp implementation on a bigger model | — |
 | 25 | 2026-12-13 | Photo-texture projection branch (\`project_textures.py\`) on single buildings, then a whole village | Poor results | dropped, permanent ban | Clean PBR with measured median colours and roughness/metallic; final texturing later in a game engine | — |
 | 26 | 2026-12-13 | Blind InternVL3-8B judge wired into the gate, live test | One building passed (0/3 frames fail), another failed (7/7, wrong roof colour) | kept | Judge catches visual defects the mechanical gate misses | — |
 | 27 | 2026-12-13 | Pass-3 re-run of 10 visually failed buildings (18:53–20:16) | Agents mostly changed colours/rendering and hid failing side-by-side sheets | led to #29 | Judge evidence must be owned by the gate | — |
@@ -66,8 +71,17 @@ Times are local time of the reference setup (UTC+1) unless marked otherwise. "Un
 | 31 | 2026-12-13 | Harden the interior branch for real indoor footage | Fixed an L-shaped room reported as 12792 m²; cue backend no longer routes interior on its own (an overcast exterior scored 0.92 interior) | kept | — | [d381a8c](https://github.com/1ksn1ks/360-to-mesh-skills/commit/d381a8c) |
 | 32 | 2026-12-13 | Direct3D-V3 / 3D-generation test on the 12 GB GPU | Not run | dropped | 12 GB GPU keeps its judge job | — |
 | 33 | 2026-12-13 | Judge-card loop: facade scout, photo tagging, rolling re-audit on the judge's loaded model | — | kept | 12 GB GPU sat idle between gate calls | [PR #9](https://github.com/1ksn1ks/360-to-mesh-skills/pull/9) |
-| 34 | 2026-12-13 | Facade / LoD3 tools: Texture2LoD3, CM2LoD3, LOD3-Model, Scan2LoD3, roofer, City3D-with-footprints, UnderOneFacade, FaçAID, BWformer, PBWR | Dead ends for this pipeline | dropped | Per-tool reasons not found in available sources. PR #9 notes LOD3-Model publishes no licence, so nothing was copied from it. Unlicensed repos may only be called, never copied | [PR #9](https://github.com/1ksn1ks/360-to-mesh-skills/pull/9) |
-| 35 | 2026-12-13 | Builder model switched to Swift-Qwen4-35B-A3B (GSQ-RCO IQ3_S) on each 24 GB GPU; InternVL3-8B judge on the 12 GB GPU | — | kept | Reason for replacing Ora 3.5bpw not recorded in available sources (unconfirmed) | — |
+| 34a | 2026-12-13 | Texture2LoD3 | Dead end | dropped | Needs an existing LoD2 city model as input; breaks the no-city-data rule | — |
+| 34b | 2026-12-13 | CM2LoD3 | Dead end | dropped | Needs an existing LoD2 city model as input; breaks the no-city-data rule | — |
+| 34c | 2026-12-13 | LOD3-Model | Dead end | dropped | Takes an existing LoD2.2 city building model plus oblique aerial imagery as input (breaks the no-city-data rule); repo publishes no licence | [PR #9](https://github.com/1ksn1ks/360-to-mesh-skills/pull/9) |
+| 34d | 2026-12-13 | Scan2LoD3 | Dead end | dropped | Built on laser-scanner rays and an existing 3D building model; final shape extraction and modelling use FME (commercial); repo publishes no licence | — |
+| 34e | 2026-12-13 | roofer | Dead end | dropped | Point cloud + building footprint polygon -> LoD2 model, built for aerial LiDAR; weak fit unless the footprint comes from our own wall planes; GPL-3.0 (call only) | — |
+| 34f | 2026-12-13 | City3D (with footprints) | Dead end | dropped | Point cloud + building footprint polygon -> LoD2 model, built for aerial LiDAR; weak fit without city footprints; GPL-3.0 (call only) | — |
+| 34g | 2026-12-13 | UnderOneFacade | Dead end | dropped | 3D point-cloud facade segmentation; best models reach only 33 IoU on the fine-grained set, not ready to drive placement | — |
+| 34h | 2026-12-13 | FaçAID | Dead end | dropped | Facade rectangles -> split-grammar program; needs segmented rectangles first, and no code link was found | — |
+| 34i | 2026-12-13 | BWformer | Dead end | dropped | Aerial LiDAR roof cloud -> roof wireframe, trained on aerial roofs; wrong task and different domain from drone oblique clouds; licence not stated | — |
+| 34j | 2026-12-13 | PBWR | Dead end | dropped | Aerial LiDAR roof cloud -> roof wireframe, trained on aerial roofs; wrong task and different domain from drone oblique clouds; licence not stated | — |
+| 35 | 2026-12-13 | Builder model switched from Ora Computing 3.5bpw to Swift-Qwen4-35B-A3B (GSQ-RCO IQ3_S) on each 24 GB GPU; InternVL3-8B judge on the 12 GB GPU | — | kept | Swift uses less VRAM, is 25–35% faster and is more accurate (owner's reasons) | — |
 | 36 | 2026-12-13 | Self-learning: Reflexion-style lessons, Voyager-style local parts library, training log | — | kept | Plain-text memory works for any model | [PR #10](https://github.com/1ksn1ks/360-to-mesh-skills/pull/10) |
 | 37 | 2026-12-13 | LoRA fine-tune on logged steps | Not trained | pending | Deferred until a few hundred good examples exist; a LoRA is model-specific | [PR #10](https://github.com/1ksn1ks/360-to-mesh-skills/pull/10) |
 | 38 | 2026-12-13 | Runner import without numpy | #9 made the runner import numpy even with the judge loop off; Windows CI failed | kept (fix) | — | [05e6491](https://github.com/1ksn1ks/360-to-mesh-skills/commit/05e6491) |
@@ -76,7 +90,7 @@ Times are local time of the reference setup (UTC+1) unless marked otherwise. "Un
 | 41 | 2026-12-13 | Re-audit of saved buildings without outline-fit metrics; runner under nohup | Re-audit spun many times a second; SIGHUP killed the runner (exit 129) | kept (fix): SKIP once, idle backoff to 30 s, ignore SIGHUP | Real factory run failures | [PR #11](https://github.com/1ksn1ks/360-to-mesh-skills/pull/11) |
 | 42 | 2026-12-13 | Indoor test footage | FullCircle (Apache-2.0) first choice; 360Loc atrium call-only (no licence) | pending | Not yet tested on real indoor footage | — |
 | 43 | 2026-12-13/14 overnight | Factory run on soft/fringe queue rows with default llama-server host prompt cache | 01:54:58 kernel OOM killer stopped a llama-server (about 10.4 GB resident); the other worker then failed with ECONNREFUSED; later buildings failed within minutes; 7 DONE; 20 failed buildings were reset to todo at about 02:51 | failed | See #44 | — |
-| 44 | 2026-12-14 | Diagnose the OOM | llama.cpp host-RAM prompt cache (default 8192 MiB per server) stores saved prompt state of long agent conversations; two servers plus Blenders, judge and OS exhausted 30 GB RAM | cause identified | Context checkpoints kept in RAM for hybrid models may add more (unconfirmed) | — |
+| 44 | 2026-12-14 | Diagnose the OOM | Long agent conversations (contexts up to ~200K tokens) were snapshotted into llama.cpp's host-RAM prompt cache (default 8 GB per server); two servers plus Blenders, judge and OS exhausted 30 GB RAM, and the run stopped | cause identified | Context checkpoints kept in RAM for hybrid models may add more (unconfirmed) | — |
 | 45 | 2026-12-14 02:47 | \`--cache-ram 2048\` on both builder servers | Applied to the start script; stack restarted | kept temporarily | Caps the cache at 2 GB per server | — |
 | 46 | 2026-12-14 02:51 | Reset the ECONNREFUSED-failed buildings to todo and restart the runner detached | 20 reset | kept | — | — |
 | 47 | 2026-12-14 | \`--cache-ram 0\` (cache off) | Decided; takes effect at the next stack start | kept (decided) | New buildings never reuse old prompts; live KV stays on GPU; nothing to clear. Do not restart while the factory runs | — |
