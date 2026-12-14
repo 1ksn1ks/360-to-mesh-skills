@@ -962,11 +962,33 @@ def scene_root(bdir):
     return parent
 
 
+def _planefit_dir(root, bid):
+    """<root>/work/planefit/<ID> for this building. <ID> is matched case-insensitively: pf_fit writes
+    the fit folders with one casing and the building folders may use another."""
+    direct = os.path.join(root, "work", "planefit", bid)
+    if os.path.isdir(direct):
+        return direct
+    pf = os.path.join(root, "work", "planefit")
+    if os.path.isdir(pf):
+        for name in sorted(os.listdir(pf)):
+            if name.lower() == bid.lower():
+                return os.path.join(pf, name)
+    return None
+
+
 def find_model(bdir):
+    """model.py lookup, one documented order: (1) <building>/scripts/planefit/model.py, the skill's
+    own layout; (2) <scene>/work/planefit/<ID>/model.py, where pf_fit.py --out-dir writes by default,
+    <ID> matched case-insensitively; (3) any model.py under <building>/scripts."""
     scripts = os.path.join(bdir, "scripts")
     prefer = os.path.join(scripts, "planefit", "model.py")
     if os.path.isfile(prefer):
         return prefer
+    pf = _planefit_dir(scene_root(bdir), os.path.basename(os.path.abspath(bdir)))
+    if pf:
+        model = os.path.join(pf, "model.py")
+        if os.path.isfile(model):
+            return model
     found = []
     if os.path.isdir(scripts):
         for root, _dirs, files in os.walk(scripts):
@@ -987,8 +1009,11 @@ def find_frames(bdir):
 def find_params(bdir, model):
     root = scene_root(bdir)
     bid = os.path.basename(os.path.abspath(bdir))
-    cands = [os.path.join(root, "work", "planefit", bid, "params.json"),
-             os.path.join(root, "work", bid, "params.json")]
+    cands = []
+    pf = _planefit_dir(root, bid)
+    if pf:
+        cands.append(os.path.join(pf, "params.json"))
+    cands.append(os.path.join(root, "work", bid, "params.json"))
     if model:
         cands.append(os.path.join(os.path.dirname(model), "params.json"))
     for path in cands:
@@ -1019,9 +1044,12 @@ def find_dem(bdir):
 def find_metrics_names(bdir):
     root = scene_root(bdir)
     bid = os.path.basename(os.path.abspath(bdir))
-    cands = [os.path.join(root, "work", "planefit", bid, "metrics.json"),
-             os.path.join(root, "work", bid, "metrics.json"),
-             os.path.join(bdir, "fit", "metrics.json")]
+    cands = []
+    pf = _planefit_dir(root, bid)
+    if pf:
+        cands.append(os.path.join(pf, "metrics.json"))
+    cands.append(os.path.join(root, "work", bid, "metrics.json"))
+    cands.append(os.path.join(bdir, "fit", "metrics.json"))
     for path in cands:
         if not os.path.isfile(path):
             continue

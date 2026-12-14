@@ -275,6 +275,26 @@ def test_model_lint_refuses_tilt_and_split_sides():
     assert pflib.model_lint(model(base + [("hv_front", 2, 1, 3), ("hv_back", 2, 1, 3)])) != []
 
 
+def test_model_found_in_work_planefit():
+    """The re-audit must find the model where pf_fit writes it: <scene>/work/planefit/<ID>/model.py,
+    matched case-insensitively (docs/research/outline-model-lookup.md)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bdir = root / "e02b"
+        bdir.mkdir()
+        pf = root / "work" / "planefit" / "E02B"
+        pf.mkdir(parents=True)
+        (pf / "model.py").write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(pf / "model.py"), "work/planefit model not found")
+        (pf / "params.json").write_text("{}", encoding="utf-8")
+        _must(le.find_params(str(bdir), None) == str(pf / "params.json"), "params not found case-insensitively")
+        # the skill's own layout still wins when both exist
+        own = bdir / "scripts" / "planefit" / "model.py"
+        own.parent.mkdir(parents=True)
+        own.write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(own), "scripts/planefit should win")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0

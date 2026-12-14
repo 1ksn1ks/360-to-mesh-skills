@@ -36,3 +36,4 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 | A wall 4 m high is not a low wall | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_taller_than_a_low_wall` |
 | A wall with one face keeps a null thickness | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_one_face` |
 | 0.20 m of clear air between a seated bollard and a seated bench is not a support gap | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_horizontal_separation_is_not_a_support_gap` |
+| The re-audit finds the outline-fit model where pf_fit writes it (`work/planefit/<ID>`, case-insensitive), never skips a building that has one | [outline-model-lookup](../../docs/research/outline-model-lookup.md) | [test_line_edges.py](../test_line_edges.py) `test_model_found_in_work_planefit` |
