@@ -10,6 +10,8 @@ interior checklist. The exterior queue with no scene_type column stays exterior.
 import json
 import os
 import subprocess
+
+os.environ["OMP_NUM_THREADS"] = "1"
 import sys
 import tempfile
 import threading
@@ -359,6 +361,12 @@ def test_room_shapes(np, td):
     noisy = _room_cloud(np, box, lambda x, y: np.ones_like(x, bool), (0, 4, 0, 3), h=2.5, noise=0.03)
     body = room_planes.extract(noisy)
     check("noisy walls merge", len(body["walls"]) == 4 and not body["needs_review"], body["reason"])
+    fine = _room_cloud(np, box, lambda x, y: np.ones_like(x, bool), (0, 4, 0, 3), h=2.5, noise=0.02, seed=11)
+    body = room_planes.extract(fine)
+    area = body["floor_area_m2"]
+    check("2 cm noise closes within 2 percent",
+          body["floor_polygon_closed"] and area is not None and abs(area - 12.0) <= 0.24,
+          "%s %s" % (area, body["reason"]))
     ang = np.radians(30)
     rot = np.array([[1, 0, 0], [0, np.cos(ang), -np.sin(ang)], [0, np.sin(ang), np.cos(ang)]])
     tilted = make_room.room_points() @ rot.T

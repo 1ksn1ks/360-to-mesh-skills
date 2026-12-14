@@ -24,3 +24,7 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 
 | Rule broken | Research note | Test |
 |---|---|---|
+| Noise above a fixed residual limit must not silence the plane finder | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B1 | `test_known_bad_noise_above_fixed_limit_finds_planes` |
+| A level eave ring is never a flat volume | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B2 | `test_hip_and_flat` |
+| One slope split in two is never a third shed | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B3 | `test_opposed_sheds_are_flagged` |
+| The eave stays part of its slope | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B4 | `test_gable_numbers` |

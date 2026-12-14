@@ -17,6 +17,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+os.environ["OMP_NUM_THREADS"] = "1"
+
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,25 +31,27 @@ BLENDER = None
 RNG = np.random.default_rng(1)
 
 
-def sample_quad(p0, p1, p2, dens):
+def sample_quad(p0, p1, p2, dens, rng=None):
     """parallelogram p0 + s(p1-p0) + t(p2-p0) sampled at dens points / m2."""
+    rng = RNG if rng is None else rng
     a, b = np.subtract(p1, p0), np.subtract(p2, p0)
     area = np.linalg.norm(np.cross(a, b))
     n = max(3, int(area * dens))
-    s, t = RNG.random(n), RNG.random(n)
+    s, t = rng.random(n), rng.random(n)
     return np.asarray(p0) + s[:, None] * a + t[:, None] * b
 
 
-def sample_tri(p0, p1, p2, dens):
-    Q = sample_quad(p0, p1, p2, dens)
+def sample_tri(p0, p1, p2, dens, rng=None):
+    Q = sample_quad(p0, p1, p2, dens, rng)
     s = (Q - p0)
     a, b = np.subtract(p1, p0), np.subtract(p2, p0)
     M = np.linalg.lstsq(np.c_[a, b], s.T, rcond=None)[0].T
     return Q[M.sum(1) <= 1]
 
 
-def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, dens=60):
+def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, dens=60, rng=None):
     """cloud of one volume: walls (to wall_h), roof planes with overhang ov, in world coords."""
+    rng = RNG if rng is None else rng
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
 
     def w(u, v, z):
@@ -56,23 +60,23 @@ def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, de
     t = math.tan(math.radians(pitch))
     pts = []
     for (u0, v0), (u1, v1) in (((-hl, -hw), (hl, -hw)), ((hl, -hw), (hl, hw)), ((hl, hw), (-hl, hw)), ((-hl, hw), (-hl, -hw))):
-        pts.append(sample_quad(w(u0, v0, 0), w(u1, v1, 0), w(u0, v0, wall_h), dens / 3))
+        pts.append(sample_quad(w(u0, v0, 0), w(u1, v1, 0), w(u0, v0, wall_h), dens / 3, rng))
     ze = wall_h - ov * t
     if kind == "flat":
-        pts.append(sample_quad(w(-hl, -hw, wall_h), w(hl, -hw, wall_h), w(-hl, hw, wall_h), dens))
+        pts.append(sample_quad(w(-hl, -hw, wall_h), w(hl, -hw, wall_h), w(-hl, hw, wall_h), dens, rng))
     elif kind == "shed":
         zt = wall_h + W * t
-        pts.append(sample_quad(w(-hl - ov, -hw - ov, ze), w(hl + ov, -hw - ov, ze), w(-hl - ov, hw, zt), dens))
+        pts.append(sample_quad(w(-hl - ov, -hw - ov, ze), w(hl + ov, -hw - ov, ze), w(-hl - ov, hw, zt), dens, rng))
     elif kind == "gable":
         zr = wall_h + hw * t
         for sgn in (-1, 1):
             pts.append(sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze),
-                                   w(-hl - ov, 0, zr), dens))
+                                   w(-hl - ov, 0, zr), dens, rng))
     elif kind == "hip":
         zr = wall_h + hw * t
         r = hl - hw
         for sgn in (-1, 1):
-            Q = sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze), w(-hl - ov, 0, zr), dens)
+            Q = sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze), w(-hl - ov, 0, zr), dens, rng)
             pts.append(Q)
         # trim the long sides to trapezoids (wide at the eave, ridge shorter by the width) and add the hip ends.
         # same plan as roof_kit.gable_house(hip=True): at local y the half-length is r + |y|.
@@ -81,14 +85,16 @@ def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, de
         keep = np.abs(loc[:, 0]) <= r + np.abs(loc[:, 1])
         pts[-2:] = [P[keep]]
         for sgn in (-1, 1):
-            pts.append(sample_tri(w(sgn * (hl + ov), -hw - ov, ze), w(sgn * (hl + ov), hw + ov, ze), w(sgn * r, 0, zr), dens))
+            pts.append(sample_tri(w(sgn * (hl + ov), -hw - ov, ze), w(sgn * (hl + ov), hw + ov, ze), w(sgn * r, 0, zr), dens, rng))
     return np.concatenate(pts)
 
 
-def scene(*vols, extent=40.0):
-    g = np.c_[RNG.uniform(-extent / 2, extent / 2, (int(extent ** 2 * 8), 2)), np.zeros(int(extent ** 2 * 8))]
+def scene(*vols, extent=40.0, rng=None, sigma=0.02):
+    rng = RNG if rng is None else rng
+    n = int(extent ** 2 * 8)
+    g = np.c_[rng.uniform(-extent / 2, extent / 2, (n, 2)), np.zeros(n)]
     P = np.concatenate([g] + list(vols))
-    return P + RNG.normal(0, 0.02, P.shape)
+    return P + rng.normal(0, sigma, P.shape)
 
 
 def card_of(P, oid="b01"):
@@ -115,6 +121,7 @@ def test_gable_numbers():
     assert near(p["pitch_deg"], 35, 2) and yaw_near(p["yaw_deg"], 30, 3), p
     assert near(p["length"], 10, 0.4) and near(p["width"], 6, 0.4) and near(p["wall_h"], 3.0, 0.4), p
     assert near(p["eave_over"], 0.4, 0.25), p
+    assert near(p["eave_over"], 0.4, 0.1), p          # B4: the eave stays on its slope (was 0.124 m)
 
 
 def test_hip_and_flat():
@@ -284,6 +291,152 @@ def test_review_pause_holds_unapproved_cards():
         cmd = fr.gate_cmd(g, "wiki/b01")
         assert "--card-check auto" in cmd and "--card-stage roof" in cmd and cmd.count("--blender") == 1, cmd
         assert "--card-check" not in fr.gate_cmd(dict(g, gate={}), "wiki/b01")
+
+
+def _card_bytes(card):
+    body = json.loads(json.dumps(card))
+    body.pop("timing_s", None)
+    return json.dumps(body, indent=1).encode("utf-8")
+
+
+def _no_wrong_kit(card, allowed):
+    return [p["kit"] for p in card["parts"] if p["kit"] and p["kit"] not in allowed]
+
+
+def _gable_numbers(card, overhang_tol=0.25):
+    assert kits(card) == ["building.gable"], kits(card)
+    p = card["parts"][0]["params"]
+    assert near(p["pitch_deg"], 35, 2) and yaw_near(p["yaw_deg"], 30, 3), p
+    assert near(p["length"], 10, 0.4) and near(p["width"], 6, 0.4) and near(p["wall_h"], 3.0, 0.4), p
+    assert near(p["eave_over"], 0.4, overhang_tol), p
+
+
+def _hip_kit(card):
+    assert kits(card) == ["building.hip"], kits(card)
+
+
+def _flat_numbers(card):
+    assert kits(card) == ["building.flat"], kits(card)
+    assert near(card["parts"][0]["params"]["wall_h"], 4.0 - 0.15, 0.3), card["parts"][0]["params"]
+
+
+def _outshot_numbers(card):
+    assert kits(card) == ["building.gable", "building.outshot"], kits(card)
+    out = next(p for p in card["parts"] if p["kit"] == "building.outshot")
+    parent = next(p["id"] for p in card["parts"] if p["kit"] == "building.gable")
+    assert out["parent"] == parent and out["joint"] == "contact"
+
+
+def _stepped_kits(card):
+    assert kits(card) == ["building.flat", "building.flat"], kits(card)
+
+
+def _fixture_clouds():
+    """Same houses as the G1 tests. Each call takes a private rng and does not touch RNG."""
+    def gable(rng):
+        return (house(2, 1, 30, 10, 6, 3.0, 35, rng=rng),)
+
+    def hip(rng):
+        return (house(0, 0, -20, 12, 7, 3.0, 30, kind="hip", rng=rng),)
+
+    def flat(rng):
+        return (house(0, 0, 10, 9, 7, 4.0, 0, kind="flat", rng=rng),)
+
+    def outshot(rng):
+        return (house(0, 0, 0, 10, 6, 4.0, 40, rng=rng),
+                house(0, -4.6, 0, 8, 3, 2.2, 15, kind="shed", rng=rng))
+
+    def stepped(rng):
+        return (house(-4, 0, 0, 8, 8, 6.0, 0, kind="flat", rng=rng),
+                house(4.5, 0, 0, 8, 8, 3.0, 0, kind="flat", rng=rng))
+
+    return (
+        ("gable", gable, ["building.gable"], {"building.gable"}, _gable_numbers),
+        ("hip", hip, ["building.hip"], {"building.hip"}, _hip_kit),
+        ("flat", flat, ["building.flat"], {"building.flat"}, _flat_numbers),
+        ("outshot", outshot, ["building.gable", "building.outshot"], {"building.gable", "building.outshot"}, _outshot_numbers),
+        ("stepped", stepped, ["building.flat", "building.flat"], {"building.flat"}, _stepped_kits),
+    )
+
+
+def test_deterministic():
+    """G4: two runs, same structure.json except timing_s (a clock)."""
+    P = scene(house(2, 1, 30, 10, 6, 3.0, 35, rng=np.random.default_rng(4)),
+              rng=np.random.default_rng(5))
+    first = card_of(P)
+    assert "timing_s" in first
+    assert _card_bytes(first) == _card_bytes(card_of(P))
+
+
+def test_known_bad_noise_above_fixed_limit_finds_planes():
+    """B1: noise above the old fixed residual limit must still name the gable. plane-detection-open3d.md."""
+    P = scene(house(2, 1, 30, 10, 6, 3.0, 35, rng=np.random.default_rng(7)),
+              rng=np.random.default_rng(8), sigma=0.07)
+    assert kits(card_of(P)) == ["building.gable"]
+
+
+def test_missing_open3d_exits_2():
+    """G5: a missing Open3D import exits 2 and names the install line. Both scripts."""
+    import builtins
+    import io
+
+    real_import = builtins.__import__
+
+    def blocked(name, *args, **kwargs):
+        if name == "open3d" or name.startswith("open3d."):
+            raise ImportError("blocked for test")
+        return real_import(name, *args, **kwargs)
+
+    saved = {}
+    for key in list(sys.modules):
+        if key == "open3d" or key.startswith("open3d."):
+            saved[key] = sys.modules.pop(key)
+    builtins.__import__ = blocked
+    old_err = sys.stderr
+    try:
+        err = io.StringIO()
+        sys.stderr = err
+        try:
+            sc.main(["--cloud", "x.ply", "--box", "0,0,1,1", "--out", "y.json"])
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("structure_card.main did not exit")
+        assert "pip install open3d" in err.getvalue(), err.getvalue()
+
+        interior = ROOT / ".claude" / "skills" / "360-interior" / "scripts"
+        sys.path.insert(0, str(interior))
+        import room_planes
+        err = io.StringIO()
+        sys.stderr = err
+        try:
+            room_planes.main(["--points", "nope.npz"])
+        except SystemExit as exc:
+            assert exc.code == 2, exc.code
+        else:
+            raise AssertionError("room_planes.main did not exit")
+        assert "pip install open3d" in err.getvalue(), err.getvalue()
+    finally:
+        sys.stderr = old_err
+        builtins.__import__ = real_import
+        sys.modules.update(saved)
+
+
+def test_noise_sweep():
+    """G2: same kits at 2, 5, 7 and 10 cm. At 15 cm the right kit or needs-review, never a wrong kit."""
+    for i, (name, make, expected, allowed, check) in enumerate(_fixture_clouds()):
+        for j, sigma in enumerate((0.02, 0.05, 0.07, 0.10, 0.15)):
+            vols = make(np.random.default_rng(1000 + 10 * i + j))
+            P = scene(*vols, rng=np.random.default_rng(2000 + 10 * i + j), sigma=sigma)
+            card = card_of(P)
+            wrong = _no_wrong_kit(card, allowed)
+            assert not wrong, (name, sigma, wrong, kits(card))
+            if sigma < 0.15:
+                assert kits(card) == expected, (name, sigma, kits(card), card["needs_review"])
+                check(card)
+            else:
+                reviewed = "needs-review" in kits(card) or bool(card["needs_review"])
+                assert kits(card) == expected or reviewed, (name, sigma, kits(card), card["needs_review"])
 
 
 def main():
