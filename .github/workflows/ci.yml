@@ -116,7 +116,7 @@ jobs:
         run: python tests/test_claims.py
       - name: LLM circuit breaker
         run: python tests/test_llm_breaker.py
-      - name: Job pool (marker files, kernel lock, open readers, lock-free leases, swarms, real processes)
+      - name: Job pool (SQLite WAL, BEGIN IMMEDIATE claims, open readers, killed holders, swarms, real processes)
         run: python tests/test_job_pool.py
       - name: Job pool again, other seeds
         run: python tests/test_job_pool.py --sizes 8,64 --seeds 1,2

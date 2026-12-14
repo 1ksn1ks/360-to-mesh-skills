@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Universal job pool: simulated swarms of 1, 8, 64 and 1000 identical workers, plus 8 real processes.
 
-    python tests/test_job_pool.py [--sizes 1,8,64,1000]
+    python tests/test_job_pool.py [--sizes 1,8,64,1000] [--seeds 0,1,2]
 
 Each run: a job graph with dependencies (needs), shared write sets (writes), background jobs and short fake work.
 Some workers are killed mid-job (no release, no more heartbeats), as a crashed process would be. Printed and
@@ -13,9 +13,12 @@ scheduler change; fencing tokens stop a worker that lost its lease from finishin
 attempts and fail the job at max_attempts. The process run uses the real CLI worker with --exit-when-done and kills
 2 of 8 processes.
 """
+import contextlib
 import json
 import os
 import random
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,6 +30,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import job_pool as jp  # noqa: E402
+
+
+@contextlib.contextmanager
+def pool_dir():
+    """a temporary pool folder; this process's database connections are closed before it is removed."""
+    d = tempfile.mkdtemp(prefix="jobpool-")
+    try:
+        yield d
+    finally:
+        jp.close(d)
+        shutil.rmtree(d, ignore_errors=True)
 
 
 class Killed(BaseException):
@@ -69,7 +83,7 @@ def simulate(n_workers, seed=0, ttl=None):
     rng = random.Random(seed)
     ttl = ttl or max(0.5, 0.01 * n_workers)       # the lease must outlast one lock round over the whole swarm
     n_jobs = min(1500, max(60, 2 * n_workers))
-    with tempfile.TemporaryDirectory() as pool:
+    with pool_dir() as pool:
         Path(pool, "kinds.json").write_text(json.dumps({"sim": {"call": "test_job_pool:sim_job",
                                                                 "resources": {"cpu": 1}}}))
         jp.add_jobs(pool, make_jobs(n_jobs, rng))
@@ -122,6 +136,7 @@ def simulate(n_workers, seed=0, ttl=None):
         stop.set()
         for t in threads:
             t.join(5)
+        sm.join(5)
         jp.claim = orig_claim
         makespan = time.time() - t0
         st = jp.load(pool)
@@ -176,7 +191,7 @@ def test_swarms():
 
 
 def test_fencing_expiry_and_registry():
-    with tempfile.TemporaryDirectory() as pool:
+    with pool_dir() as pool:
         jp.add_jobs(pool, [{"id": "a", "kind": "sleep", "max_attempts": 2, "writes": ["wiki/b01"]},
                            {"id": "b", "kind": "sleep", "writes": ["wiki/b01/qa"]},
                            {"id": "c", "kind": "sleep", "needs": ["a"]}])
@@ -211,95 +226,90 @@ def test_fencing_expiry_and_registry():
 
 
 # ----------------------------------------------------------------------------- known-bad cases
-# Real failures of the first pool (docs/research/job-claim-locking.md, section 4). Each must stay caught.
+# Real failures of the earlier pools (docs/research/job-claim-locking.md, section 4). Each must stay caught.
 
-def test_known_bad_renewal_and_release_never_wait_for_the_pool_lock():
-    """1000-worker failure: heartbeats queued behind the pool lock for longer than the lease, the job ran twice.
-    Rule: renewing and releasing a lease never wait for the pool lock."""
-    with tempfile.TemporaryDirectory() as pool:
+def test_known_bad_heartbeat_is_served_before_later_claims():
+    """1000-worker failure: a heartbeat waited behind the lock queue (threading.Lock is not first-come first-served)
+    while later claims expired its lease, so the job ran twice. Rule: a renewal that is waiting for the write lock
+    is served before a claim that started waiting after it, so a held lease is never expired by that claim."""
+    with pool_dir() as pool:
         jp.add_jobs(pool, [{"id": "long", "kind": "sleep"}, {"id": "other", "kind": "sleep"}])
         j = jp.claim(pool, "w1", {"cpu": 1}, ttl=0.3)
         assert j["id"] == "long", j
         held, out = threading.Event(), {}
 
         def hold():
-            with jp.PoolLock(pool):
+            with jp.write_lock(pool):
                 held.set()
-                time.sleep(1.2)                                         # four leases long
-        t = threading.Thread(target=hold)
-        t.start()
+                time.sleep(1.0)                                         # longer than the lease
+
+        def beat():
+            out["beat"] = jp.heartbeat(pool, "long", j["lease"]["token"], 0.3)
+            out["beat_t"] = time.time()
+
+        def take():
+            out["claim"] = jp.claim(pool, "w2", {"cpu": 1}, ttl=5)
+            out["claim_t"] = time.time()
+        th = threading.Thread(target=hold)
+        th.start()
         held.wait(5)
-        while t.is_alive():                                             # renew every 0.1 s through the whole hold
-            t0 = time.time()
-            out.setdefault("beat", []).append((jp.heartbeat(pool, "long", j["lease"]["token"], 0.3), time.time() - t0))
-            time.sleep(0.1)
-        t.join()
-        assert jp.heartbeat(pool, "long", j["lease"]["token"], 0.3)
-        assert all(ok for ok, _ in out["beat"]), out
-        assert max(dt for _, dt in out["beat"]) < 0.25, f"heartbeat waited for the pool lock: {out}"
-        j2 = jp.claim(pool, "w2", {"cpu": 1}, ttl=5)                    # sweeps: the renewed lease is alive
-        assert j2 is not None and j2["id"] == "other", j2
-        assert jp.load(pool)["jobs"]["long"]["status"] == "running"
-        with jp.PoolLock(pool):                                         # release while another holds the lock
-            t0 = time.time()
-            ok = jp.release(pool, "long", j["lease"]["token"], True, {"n": 1})
-            assert ok and time.time() - t0 < 0.25, (ok, time.time() - t0)
-        assert jp.load(pool)["jobs"]["long"]["status"] == "done"
+        tb = threading.Thread(target=beat)
+        tb.start()
+        time.sleep(0.2)                                                 # the heartbeat is queued first
+        tc = threading.Thread(target=take)
+        tc.start()
+        for t in (th, tb, tc):
+            t.join(30)
+        assert out.get("beat") is True, out
+        assert out["beat_t"] <= out["claim_t"], out
+        assert out.get("claim") and out["claim"]["id"] == "other", out
+        st = jp.load(pool)
+        assert st["jobs"]["long"]["status"] == "running" and st["jobs"]["long"]["attempts"] == 1, st["jobs"]["long"]
+        assert jp.release(pool, "long", j["lease"]["token"], True, {"n": 1})
 
 
 def test_known_bad_open_readers_never_block_a_write():
-    """WinError 5: a reader held the pool file open and os.replace failed. Rule: any program may hold any pool file
-    open (a plain open(), no share-delete) while workers claim, renew and release."""
-    with tempfile.TemporaryDirectory() as pool:
+    """WinError 5: a reader held pool.json open and os.replace failed. Rule: a reader with an open read transaction,
+    and a plain open() on the pool database, never make a claim, heartbeat or release fail."""
+    with pool_dir() as pool:
         jp.add_jobs(pool, [{"id": f"r{i}", "kind": "sleep"} for i in range(6)])
-        handles, seen = [], set()
-
-        def hold_all():
-            for root, _, files in os.walk(pool):
-                if os.path.basename(root) == "tmp":
-                    continue
-                for f in files:
-                    p = os.path.join(root, f)
-                    if p not in seen:
-                        try:
-                            handles.append(open(p, "rb"))
-                            seen.add(p)
-                        except OSError:
-                            pass
+        rd = sqlite3.connect(os.path.join(pool, jp.DB), isolation_level=None, check_same_thread=False)
+        fh = open(os.path.join(pool, jp.DB), "rb")
         try:
-            hold_all()
+            rd.execute("BEGIN")
+            assert rd.execute("SELECT count(*) FROM jobs").fetchone()[0] == 6   # a read snapshot stays open
             for i in range(6):
                 j = jp.claim(pool, f"w{i}", {"cpu": 1}, ttl=5)
                 assert j is not None, i
-                hold_all()
                 assert jp.heartbeat(pool, j["id"], j["lease"]["token"], 5)
-                hold_all()
                 assert jp.release(pool, j["id"], j["lease"]["token"], i % 2 == 0, {"i": i})
-                hold_all()
             n = jp.summary(jp.load(pool))
             assert n["done"] == 3 and n["ready"] == 3, n
-            assert len(handles) > 10, len(handles)
+            assert rd.execute("SELECT count(*) FROM jobs WHERE status = 'done'").fetchone()[0] == 0   # snapshot
+            rd.execute("COMMIT")
         finally:
-            for fh in handles:
-                fh.close()
+            fh.close()
+            rd.close()
 
 
 HOLDER = ("import sys, time\nsys.path.insert(0, sys.argv[1])\nimport job_pool as jp\n"
-          "with jp.PoolLock(sys.argv[2]):\n    print('held', flush=True)\n    time.sleep(float(sys.argv[3]))\n")
+          "with jp.write_lock(sys.argv[2]):\n    print('held', flush=True)\n    time.sleep(float(sys.argv[3]))\n")
 
 
 def test_known_bad_lock_is_never_stolen_and_dies_with_its_holder():
     """Lost log lines on Windows: an O_EXCL lock file older than a stale limit was deleted while its holder lived.
-    Rule: a slow holder keeps the lock; a killed holder frees it at once, with no timer."""
-    with tempfile.TemporaryDirectory() as pool:
+    Rule: a slow holder keeps the write lock; a killed holder frees it at once, with no timer."""
+    with pool_dir() as pool:
+        jp.add_jobs(pool, [{"id": "x", "kind": "sleep"}])
+        jp.close(pool)
         p = subprocess.Popen([sys.executable, "-c", HOLDER, str(SCRIPTS), pool, "3"], stdout=subprocess.PIPE,
-                             text=True, env=dict(os.environ, JOB_POOL_LOCK_STALE="0.5"))
+                             text=True)
         try:
             assert p.stdout.readline().strip() == "held"
             t0 = time.time()
-            with jp.PoolLock(pool):
+            with jp.write_lock(pool):
                 waited = time.time() - t0
-            assert waited > 2.0, f"took a lock another process held, after {waited:.2f} s"
+            assert waited > 2.0, f"took a write lock another process held, after {waited:.2f} s"
         finally:
             p.wait(30)
         p = subprocess.Popen([sys.executable, "-c", HOLDER, str(SCRIPTS), pool, "120"], stdout=subprocess.PIPE,
@@ -309,9 +319,10 @@ def test_known_bad_lock_is_never_stolen_and_dies_with_its_holder():
             p.kill()
             p.wait(30)
             t0 = time.time()
-            with jp.PoolLock(pool):
-                waited = time.time() - t0
-            assert waited < 2.0, f"a killed holder kept the lock for {waited:.2f} s"
+            j = jp.claim(pool, "w", {"cpu": 1}, ttl=5)
+            waited = time.time() - t0
+            assert j and j["id"] == "x", j
+            assert waited < 2.0, f"a killed holder kept the write lock for {waited:.2f} s"
         finally:
             if p.poll() is None:
                 p.kill()
@@ -320,7 +331,7 @@ def test_known_bad_lock_is_never_stolen_and_dies_with_its_holder():
 def test_known_bad_one_completion_per_job():
     """1072 double completions. Rule: however many releases race, a job is recorded done exactly once, and a holder
     whose lease moved on cannot finish it."""
-    with tempfile.TemporaryDirectory() as pool:
+    with pool_dir() as pool:
         jp.add_jobs(pool, [{"id": "once", "kind": "sleep"}, {"id": "race", "kind": "sleep"}])
         j1 = jp.claim(pool, "w1", {"cpu": 1}, ttl=0.05)
         assert j1["id"] == "once", j1
@@ -331,7 +342,7 @@ def test_known_bad_one_completion_per_job():
         assert not jp.release(pool, "once", j1["lease"]["token"], True, {"by": "w1"})
         assert not jp.release(pool, "once", j2["lease"]["token"], True, {"by": "w2 again"})
         assert not jp.heartbeat(pool, "once", j2["lease"]["token"], 5)
-        st = jp.load(pool, detail=True)
+        st = jp.load(pool)
         assert st["jobs"]["once"]["status"] == "done" and st["jobs"]["once"]["result"] == {"by": "w2"}, st["jobs"]
         j3 = jp.claim(pool, "w3", {"cpu": 1}, ttl=5)
         assert j3["id"] == "race", j3
@@ -347,12 +358,12 @@ def test_known_bad_one_completion_per_job():
         for t in ts:
             t.join()
         assert sum(wins) == 1, wins
-        assert len(os.listdir(os.path.join(pool, "done"))) == 2
+        assert jp.summary(jp.load(pool))["done"] == 2
 
 
 def test_real_processes():
     """8 CLI workers in separate processes; 2 are killed mid-run; every job still finishes exactly once."""
-    with tempfile.TemporaryDirectory() as pool:
+    with pool_dir() as pool:
         logf = Path(pool, "runs.log")
         rows = [{"id": f"p{i:03d}", "kind": "sleep", "args": {"seconds": 0.15, "log": str(logf)},
                  "writes": [f"wiki/b{i % 12:02d}"]} for i in range(80)]

@@ -24,7 +24,7 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 
 | Rule broken | Research note | Test |
 |---|---|---|
-| Renewing or releasing a lease never waits for the pool lock (1000-worker run: 1072 double completions) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_renewal_and_release_never_wait_for_the_pool_lock` |
-| A reader holding any pool file open never makes a write fail (WinError 5 at os.replace) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_open_readers_never_block_a_write` |
-| A slow lock holder keeps its lock; a killed one frees it at once (lost log lines on Windows) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_lock_is_never_stolen_and_dies_with_its_holder` |
+| A waiting lease renewal is served before later claims (1000-worker run: 1072 double completions) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_heartbeat_is_served_before_later_claims` |
+| An open reader of the pool database never makes a write fail (WinError 5 at os.replace) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_open_readers_never_block_a_write` |
+| A slow write-lock holder keeps it; a killed one frees it at once (lost log lines on Windows) | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_lock_is_never_stolen_and_dies_with_its_holder` |
 | A job is recorded done exactly once, whatever races | [job-claim-locking.md](../../docs/research/job-claim-locking.md) | `tests/test_job_pool.py::test_known_bad_one_completion_per_job` |

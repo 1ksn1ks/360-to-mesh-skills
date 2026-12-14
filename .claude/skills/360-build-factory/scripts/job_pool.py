@@ -5,28 +5,29 @@ Identical, stateless workers claim jobs atomically, heartbeat while they run and
 cased by job kind: a kind is an entry in the registry (built-ins below plus <pool>/kinds.json), so adding a kind
 needs no scheduler change. Python 3.8+, stdlib only. Research note: docs/research/job-claim-locking.md.
 
-Job spec <pool>/jobs/<key>.json, written once: id, kind, args, needs [job ids that must be done first], writes
-[paths/keys the job writes: two jobs whose writes overlap (equal, or one inside the other) never run at once],
-resources {cpu: 1, gpu: 1, blender: 1, llm: 1 ...} (a worker takes a job only when its offers cover them), priority
-(lower runs first; background kinds 1000), max_attempts, created.
+State is one SQLite table, <pool>/pool.db (Python's built-in sqlite3; SQLite is public domain), in WAL mode on a
+LOCAL disk. Row: id, kind, args, needs [job ids that must be done first], writes [paths/keys the job writes: two jobs
+whose writes overlap (equal, or one inside the other) never run at once], resources {cpu: 1, gpu: 1, blender: 1,
+llm: 1 ...} (a worker takes a job only when its offers cover them), priority (lower runs first; background kinds
+1000), max_attempts, attempts, status (queued | claimed | done | failed; the API reports queued as "ready" and
+claimed as "running"), worker, token, expiry, heartbeat, result, created.
 
-State is one immutable marker file per event, created atomically (O_EXCL or a hard link) and never rewritten or
-replaced, so no reader in any program can make a write fail:
-  leases/<key>.<n>   attempt n was claimed (owner, token, ttl); its mtime is the holder's last heartbeat
-  ends/<key>.<n>     attempt n is over without success (the job failed, or the lease expired)
-  done/<key>         the job is done; exactly one release can create it
-  resets/<key>.<n>   a failed job was requeued: attempts up to n no longer count
-Status follows from the names alone: done; else the latest attempt n is ready (no attempt, or ended below
-max_attempts), failed (ended at max_attempts) or running (open lease). The attempt number is the fencing token
-(Kleppmann 2016; Kubernetes Lease leaseTransitions): a worker that lost its lease can neither renew it nor finish.
+Every change is one short write transaction (BEGIN IMMEDIATE), so SQLite serialises them across threads and
+processes, and a killed process's transaction rolls back and its lock goes with it:
+  claim     expire claimed rows whose expiry passed (back to queued, or failed at max_attempts), pick the best queued
+            job whose needs are done, whose writes overlap no claimed job and whose resources the worker offers, then
+            UPDATE ... SET status='claimed' ... WHERE id=? AND status='queued' (exactly one claim per attempt)
+  heartbeat UPDATE ... SET expiry=? WHERE id=? AND status='claimed' AND token=?
+  release   UPDATE ... SET status='done' (or back to queued / failed) WHERE id=? AND status='claimed' AND token=?
+            (exactly one completion; a worker that lost its lease matches no row: fencing, Kleppmann 2016)
+Readers (looks, status, load) never block a writer in WAL mode. Threads of one process share one writer connection
+and take turns first-come first-served, so a heartbeat never waits behind claims that arrived after it. Idle workers
+look without writing and wake when PRAGMA data_version changes (poll_min .. poll_max). Low-priority background kinds
+are claimed only when nothing more urgent is claimable, so idle capacity goes to them.
 
-Locking: only the choice of which job to claim, the expiry sweep, add and requeue take the pool lock, a kernel lock
-on <pool>/pool.lock (flock on POSIX, msvcrt.locking on byte 0 on Windows) that the OS drops when its process dies,
-so no lock is ever stolen on a timer. Heartbeat (os.utime on the worker's own lease) and release (create done/ or
-ends/) take no lock, so a long queue of claimers cannot starve a lease. The sweep marks a lease expired when its
-mtime, read on the filesystem's own clock, is older than its ttl. Idle workers look without the lock and wake when a
-state folder changes (poll_min .. poll_max). Low-priority background kinds are claimed only when nothing more urgent
-is claimable, so idle capacity goes to them.
+Not for network shares: SQLite's locking and WAL's shared memory need every process on the machine that holds the
+disk (https://www.sqlite.org/wal.html, https://www.sqlite.org/useovernet.html). Workers on other machines use git
+branch claims (execution-modes.md).
 
 LLM workers take a list of OpenAI-compatible endpoints (--llm URL[,URL...] --model NAME): the first that answers
 GET <url>/models is handed to the job as llm_base_url; no provider-specific code.
@@ -39,12 +40,13 @@ GET <url>/models is handed to the job as llm_base_url; no provider-specific code
     python3 job_pool.py requeue --pool P --id ID                                     # failed -> ready
 """
 import argparse
-import hashlib
+import collections
+import contextlib
 import importlib
 import json
 import os
-import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -53,16 +55,11 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-try:
-    import fcntl  # POSIX
-except ImportError:  # pragma: no cover - Windows
-    fcntl = None
-
 SKILLS = Path(__file__).resolve().parents[2]
+DB = "pool.db"
 BACKGROUND_PRIORITY = 1000
-STATE_DIRS = ("jobs", "leases", "ends", "done", "resets")
-LOOK_CACHE_S = 0.005          # an unlocked look is reused for at most this long: below any poll_min (test: 0.01 s)
-UNREADABLE_LEASE_TTL = 900.0  # a lease whose record cannot be read (crash mid-write, no hard links) expires after this
+BUSY_TIMEOUT_S = 60.0          # SQLite waits this long for the write lock before one retry round
+API_STATUS = {"queued": "ready", "claimed": "running", "done": "done", "failed": "failed"}
 
 # kind -> how it runs. "cmd": argv template ({arg} from the job's args, plus {skills} {pool} {worker} {job}
 # {llm_base_url} {model}); "call": "module:function" called with (job, ctx) -> result dict.
@@ -85,269 +82,190 @@ KINDS = {
                     "background": True},
 }
 
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    args TEXT NOT NULL,
+    needs TEXT NOT NULL,
+    writes TEXT NOT NULL,
+    resources TEXT NOT NULL,
+    priority REAL NOT NULL,
+    max_attempts INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'queued',
+    worker TEXT,
+    token TEXT,
+    expiry REAL,
+    heartbeat REAL,
+    result TEXT,
+    created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
+"""
 
-# ----------------------------------------------------------------------------- kernel lock
-class _FileLock:
-    """Exclusive kernel lock on a lock file: flock on POSIX, msvcrt.locking on byte 0 on Windows (as filelock and
-    portalocker do). The OS releases it when the holder's process dies, so there is no stale timer and nothing is
-    ever stolen from a slow holder. A per-path thread lock in front keeps threads of one process apart."""
-    _threads = {}
-    _meta = threading.Lock()
 
-    def __init__(self, path):
-        self.path = str(path)
-        self.fd = None
-        self._t = None
+# ----------------------------------------------------------------------------- connections
+class _FifoLock:
+    """first come, first served among the threads of one process (threading.Lock is not FIFO). Ownership is handed
+    to the oldest waiter on release, so a heartbeat queued before a burst of claims runs before them."""
 
-    def __enter__(self):
-        with _FileLock._meta:
-            t = _FileLock._threads.setdefault(os.path.abspath(self.path), threading.Lock())
-        t.acquire()
-        try:
-            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
-            try:
-                if fcntl is not None:
-                    fcntl.flock(fd, fcntl.LOCK_EX)
-                else:
-                    import msvcrt
-                    delay = 0.0005
-                    while True:
-                        try:
-                            os.lseek(fd, 0, os.SEEK_SET)
-                            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                            break
-                        except OSError:
-                            time.sleep(delay)
-                            delay = min(0.01, delay * 2)
-            except BaseException:
-                os.close(fd)
-                raise
-        except BaseException:
-            t.release()
-            raise
-        self.fd, self._t = fd, t
-        return self
+    def __init__(self):
+        self._m = threading.Lock()
+        self._q = collections.deque()
+        self._held = False
 
-    def __exit__(self, *exc):
-        try:
-            if fcntl is not None:
-                fcntl.flock(self.fd, fcntl.LOCK_UN)
+    def acquire(self):
+        with self._m:
+            if not self._held:
+                self._held = True
+                return
+            ev = threading.Event()
+            self._q.append(ev)
+        ev.wait()
+
+    def release(self):
+        with self._m:
+            if self._q:
+                self._q.popleft().set()
             else:
-                import msvcrt
-                os.lseek(self.fd, 0, os.SEEK_SET)
-                msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
-        finally:
-            os.close(self.fd)
-            self.fd = None
-            self._t.release()
+                self._held = False
 
 
-class PoolLock(_FileLock):
-    """the pool lock: <pool>/pool.lock."""
-
-    def __init__(self, pool):
-        super().__init__(Path(pool) / "pool.lock")
+_CONNS = {}                    # (pid, pool, role) -> sqlite3.Connection
+_LOCKS = {}                    # (pid, pool, role) -> lock serialising the threads that share that connection
+_META = threading.Lock()
 
 
-# ----------------------------------------------------------------------------- marker files
-def _key(job_id):
-    """filename-safe and unique: the id's safe characters plus 12 hex of its SHA-1 (ids with ':' or that differ
-    only in case stay distinct on Windows)."""
-    job_id = str(job_id)
-    safe = re.sub(r"[^A-Za-z0-9_-]", "_", job_id)[:40]
-    return f"{safe}-{hashlib.sha1(job_id.encode('utf-8')).hexdigest()[:12]}"
+def _abs(pool):
+    return os.path.abspath(str(pool))
 
 
-def _attempt(token):
-    try:
-        return int(str(token).split(".", 1)[0])
-    except ValueError:
-        return None
-
-
-def _p(pool, sub, name):
-    return os.path.join(str(pool), sub, name)
-
-
-def _init(pool):
-    for d in STATE_DIRS + ("tmp",):
-        os.makedirs(os.path.join(str(pool), d), exist_ok=True)
-
-
-def _names(pool, sub):
-    try:
-        return os.listdir(os.path.join(str(pool), sub))
-    except FileNotFoundError:
-        return []
-
-
-def _tmp_path(pool, stem):
-    return _p(pool, "tmp", f"{stem}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp")
-
-
-def _retry(fn, *args):
-    """retry a call that an antivirus scan or another open can hold off for a moment on Windows."""
-    for _ in range(200):
+def _open(pool):
+    Path(pool).mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(os.path.join(pool, DB), timeout=BUSY_TIMEOUT_S, isolation_level=None,
+                        check_same_thread=False)
+    for _ in range(100):
         try:
-            return fn(*args)
-        except PermissionError:
-            time.sleep(0.005)
-    return fn(*args)
+            c.execute("PRAGMA busy_timeout=%d" % int(BUSY_TIMEOUT_S * 1000))
+            if c.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
+                raise sqlite3.OperationalError("journal_mode WAL refused")
+            c.execute("PRAGMA synchronous=NORMAL")
+            c.execute("PRAGMA cache_size=-2048")
+            c.executescript(SCHEMA)
+            return c
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) and "busy" not in str(exc) and "WAL" not in str(exc):
+                raise
+            time.sleep(0.05)
+    raise sqlite3.OperationalError(f"cannot open {pool}/{DB} in WAL mode")
 
 
-def _create(pool, sub, name, obj):
-    """Create <pool>/<sub>/<name> holding obj, only if it does not exist yet. -> True when this call created it.
+def _conn(pool, role):
+    """one connection per process, pool and role ("w" writer, "r" and "l" readers), with its lock."""
+    k = (os.getpid(), _abs(pool), role)
+    with _META:
+        c = _CONNS.get(k)
+        if c is None:
+            c = _CONNS[k] = _open(k[1])
+            _LOCKS[k] = _FifoLock() if role == "w" else threading.Lock()
+        return c, _LOCKS[k]
 
-    The record is written to tmp/ first and hard-linked into place, so the name appears complete or not at all
-    (Maildir). A link fails when the name exists: one creator wins. Without hard links: O_CREAT|O_EXCL, then write."""
-    path = _p(pool, sub, name)
-    data = json.dumps(obj, separators=(",", ":"), default=str).encode("utf-8")
-    tmp = _tmp_path(pool, name)
-    try:
-        with open(tmp, "wb") as fh:
-            fh.write(data)
-    except FileNotFoundError:
-        _init(pool)
-        with open(tmp, "wb") as fh:
-            fh.write(data)
-    try:
-        try:
-            os.link(tmp, path)
-            return True
-        except FileExistsError:
-            return False
-        except (AttributeError, NotImplementedError, OSError):     # no hard links on this filesystem
+
+def close(pool):
+    """close this process's connections to the pool (tests: before the folder is removed)."""
+    p = _abs(pool)
+    with _META:
+        for k in [k for k in _CONNS if k[1] == p]:
+            lk = _LOCKS.pop(k)
+            lk.acquire()
             try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o644)
-            except FileExistsError:
-                return False
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(data)
-            return True
+                _CONNS.pop(k).close()
+            finally:
+                lk.release()
+    _LOOK.pop(p, None)
+
+
+@contextlib.contextmanager
+def write_lock(pool):
+    """one write transaction: BEGIN IMMEDIATE takes SQLite's write lock (waits; the OS frees it if its holder dies),
+    COMMIT on success, ROLLBACK on any exception. -> the connection."""
+    c, lk = _conn(pool, "w")
+    lk.acquire()
+    try:
+        while True:
+            try:
+                c.execute("BEGIN IMMEDIATE")
+                break
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) and "busy" not in str(exc):
+                    raise
+        try:
+            yield c
+        except BaseException:
+            c.execute("ROLLBACK")
+            raise
+        c.execute("COMMIT")
     finally:
+        lk.release()
+
+
+@contextlib.contextmanager
+def _read(pool, role="r"):
+    """a read connection: "r" for workers' looks, "l" for load() and status, so a status poll never holds up a look."""
+    c, lk = _conn(pool, role)
+    with lk:
+        yield c
+
+
+# ----------------------------------------------------------------------------- rows
+_SPEC = {}                     # (pool, id) -> parsed immutable fields (needs, writes, resources, priority, created, max)
+
+
+def _fixed(pool, r):
+    """parsed immutable fields of a row (kind, args, needs, writes, resources, priority, created, max_attempts),
+    cached per process: they never change after add_jobs."""
+    k = (_abs(pool), r["id"])
+    s = _SPEC.get(k)
+    if s is None:
+        s = _SPEC[k] = {"id": r["id"], "kind": r["kind"], "args": json.loads(r["args"]),
+                        "needs": json.loads(r["needs"]), "writes": json.loads(r["writes"]),
+                        "resources": json.loads(r["resources"]), "priority": r["priority"], "created": r["created"],
+                        "max_attempts": r["max_attempts"]}
+    return s
+
+
+def _spec(pool, c, job_id):
+    s = _SPEC.get((_abs(pool), job_id))
+    if s is None:
+        c.row_factory = sqlite3.Row
         try:
-            os.unlink(tmp)        # once: a reader that opened the new name may hold it; a stray tmp file is harmless
-        except OSError:
-            pass
+            s = _fixed(pool, c.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone())
+        finally:
+            c.row_factory = None
+    return s
 
 
-def _read_json(path):
+def _row(pool, r, detail=True):
+    """a full row (sqlite3.Row) -> the API dict."""
+    st = r["status"]
+    row = dict(_fixed(pool, r))
+    row.update(attempts=r["attempts"], status=API_STATUS.get(st, st), lease=None,
+               result=json.loads(r["result"]) if (detail and r["result"]) else None)
+    row["args"] = dict(row["args"])
+    if st == "claimed":
+        row["lease"] = {"owner": r["worker"], "token": r["token"], "expiry": r["expiry"], "heartbeat": r["heartbeat"]}
+    return row
+
+
+def _all_rows(c):
+    c.row_factory = sqlite3.Row
     try:
-        with open(path, "rb") as fh:
-            return json.loads(fh.read().decode("utf-8"))
-    except (OSError, ValueError):
-        return {}
+        return c.execute("SELECT * FROM jobs ORDER BY rowid").fetchall()
+    finally:
+        c.row_factory = None
 
 
-def _exists(pool, sub, name):
-    return os.path.exists(_p(pool, sub, name))
-
-
-# ----------------------------------------------------------------------------- snapshot of the pool
-_SPECS = {}          # (pool, dev, ino of jobs/) -> {key: spec}; specs never change once written
-_LEASE_TTL = {}      # (pool, key, n) -> ttl seconds read from the lease record
-_SWEPT = {}          # pool -> time.monotonic() of this process's last expiry sweep
-_LOOK = {}           # pool -> (monotonic, signal, snapshot) for unlocked looks
-_CACHE_LOCK = threading.Lock()
-
-
-def _specs(pool):
-    pool = os.path.abspath(str(pool))
-    try:
-        st = os.stat(os.path.join(pool, "jobs"))
-    except FileNotFoundError:
-        return {}
-    with _CACHE_LOCK:
-        cache = _SPECS.setdefault((pool, st.st_dev, st.st_ino), {})
-    out = {}
-    for name in _names(pool, "jobs"):
-        if not name.endswith(".json"):
-            continue
-        k = name[:-5]
-        spec = cache.get(k)
-        if spec is None:
-            spec = _read_json(os.path.join(pool, "jobs", name))
-            if not spec.get("id"):
-                continue
-            cache[k] = spec
-        out[k] = spec
-    return out
-
-
-def _scan(pool):
-    """names only (plus spec files the process has not seen yet). Under the pool lock no claim or expiry can happen
-    during the scan; a release that lands mid-scan can only make a job look running a moment longer."""
-    specs = _specs(pool)
-    latest, ends, resets = {}, set(), {}
-    for name in _names(pool, "leases"):
-        k, _, n = name.rpartition(".")
-        if n.isdigit() and int(n) > latest.get(k, 0):
-            latest[k] = int(n)
-    for name in _names(pool, "ends"):
-        k, _, n = name.rpartition(".")
-        if n.isdigit():
-            ends.add((k, int(n)))
-    for name in _names(pool, "resets"):
-        k, _, n = name.rpartition(".")
-        if n.isdigit():
-            resets[k] = max(resets.get(k, 0), int(n))
-    done = set(_names(pool, "done"))
-    return {"specs": specs, "latest": latest, "ends": ends, "done": done, "resets": resets}
-
-
-def _state(snap, key, spec):
-    """-> (status, attempts, latest attempt n)."""
-    n = snap["latest"].get(key, 0)
-    attempts = max(0, n - snap["resets"].get(key, 0))
-    if key in snap["done"]:
-        return "done", attempts, n
-    if attempts == 0:
-        return "ready", 0, n
-    if (key, n) in snap["ends"]:
-        return ("failed" if attempts >= int(spec.get("max_attempts") or 3) else "ready"), attempts, n
-    return "running", attempts, n
-
-
-def _items(snap):
-    return [(spec, _state(snap, k, spec)[0]) for k, spec in snap["specs"].items()]
-
-
-_SIG = {}            # pool -> (monotonic, signal)
-
-
-def _signal(pool):
-    """changes whenever a state folder gets a new entry: a wake-up hint only, never a correctness input. Shared by
-    the threads of a process for 2 ms, so a thousand idle threads do not stat the same folders a thousand times."""
-    pool = os.path.abspath(str(pool))
-    now = time.monotonic()
-    hit = _SIG.get(pool)
-    if hit and now - hit[0] < 0.002:
-        return hit[1]
-    out = []
-    for d in STATE_DIRS:
-        try:
-            out.append(os.stat(os.path.join(pool, d)).st_mtime_ns)
-        except OSError:
-            out.append(None)
-    sig = tuple(out)
-    _SIG[pool] = (now, sig)
-    return sig
-
-
-def _look(pool):
-    """an unlocked snapshot, shared by the threads of this process for at most LOOK_CACHE_S and only while the
-    state folders are unchanged. It decides whether to take the lock, never what to claim."""
-    pool = os.path.abspath(str(pool))
-    now, sig = time.monotonic(), _signal(pool)
-    hit = _LOOK.get(pool)
-    if hit and hit[1] == sig and now - hit[0] < LOOK_CACHE_S:
-        return hit[2]
-    snap = _scan(pool)
-    _LOOK[pool] = (now, sig, snap)
-    return snap
-
-
-# ----------------------------------------------------------------------------- jobs
 def kinds(pool):
     reg = {k: dict(v) for k, v in KINDS.items()}
     f = Path(pool) / "kinds.json"
@@ -366,9 +284,8 @@ def _ancestors(w):
 
 
 def _ready_first(items, offers, first=False):
-    """items [(row, status)] -> the ready rows a worker with these offers may take now, best first (or the first
-    one found when first=True). Write overlap is checked against sets of running paths and their ancestors:
-    O(depth) per path, the same rule as overlaps()."""
+    """items [(row, api status)] -> ready rows a worker with these offers may take now, best first (or the first found
+    when first=True). Write overlap uses sets of running paths and their ancestors (the same rule as overlaps())."""
     done = {r["id"] for r, s in items if s == "done"}
     exact, below = set(), set()
     for r, s in items:
@@ -383,13 +300,8 @@ def _ready_first(items, offers, first=False):
             continue
         if any(offers.get(k, 0) < v for k, v in (r.get("resources") or {}).items()):
             continue
-        blocked = False
-        for w in r.get("writes") or []:
-            w = w.rstrip("/")
-            if w in exact or w in below or any(a in exact for a in _ancestors(w)):
-                blocked = True
-                break
-        if blocked:
+        if any((w.rstrip("/") in exact or w.rstrip("/") in below
+                or any(a in exact for a in _ancestors(w.rstrip("/")))) for w in r.get("writes") or []):
             continue
         out.append(r)
         if first:
@@ -402,33 +314,27 @@ def claimable(st, offers):
     return _ready_first([(r, r["status"]) for r in st["jobs"].values()], offers)
 
 
+# ----------------------------------------------------------------------------- jobs
 def add_jobs(pool, rows):
     """add job rows (ids already present are kept as they are). -> ids added."""
-    _init(pool)
     reg = kinds(pool)
     for r in rows:
         if reg.get(r["kind"]) is None:
             raise ValueError(f"unknown kind {r['kind']} (register it in {pool}/kinds.json)")
     added = []
-    with PoolLock(pool):
-        present = set(_names(pool, "jobs"))
+    with write_lock(pool) as c:
         for r in rows:
-            key = _key(r["id"])
-            if key + ".json" in present:
-                continue
             k = reg[r["kind"]]
-            spec = {
-                "id": r["id"], "kind": r["kind"], "args": r.get("args") or {}, "needs": list(r.get("needs") or []),
-                "writes": list(r.get("writes") or []),
-                "resources": dict(r.get("resources") or k.get("resources") or {}),
-                "priority": r.get("priority", k.get("priority", BACKGROUND_PRIORITY if k.get("background") else 100)),
-                "max_attempts": int(r.get("max_attempts") or k.get("max_attempts") or 3), "created": time.time()}
-            tmp = _tmp_path(pool, key)
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(spec, fh, separators=(",", ":"))
-            _retry(os.replace, tmp, _p(pool, "jobs", key + ".json"))   # a new name: nothing is replaced
-            present.add(key + ".json")
-            added.append(r["id"])
+            prio = r.get("priority", k.get("priority", BACKGROUND_PRIORITY if k.get("background") else 100))
+            cur = c.execute(
+                "INSERT OR IGNORE INTO jobs (id, kind, args, needs, writes, resources, priority, max_attempts, created)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (r["id"], r["kind"], json.dumps(r.get("args") or {}), json.dumps(list(r.get("needs") or [])),
+                 json.dumps(list(r.get("writes") or [])),
+                 json.dumps(dict(r.get("resources") or k.get("resources") or {})), prio,
+                 int(r.get("max_attempts") or k.get("max_attempts") or 3), time.time()))
+            if cur.rowcount == 1:
+                added.append(r["id"])
     return added
 
 
@@ -448,194 +354,115 @@ def plan(recipe, items):
     return rows
 
 
-# ----------------------------------------------------------------------------- leases
-def _lease_ttl(pool, key, n):
-    """ttl of attempt n, from its record (cached: a record never changes). None while it cannot be read."""
-    ck = (os.path.abspath(str(pool)), key, n)
-    t = _LEASE_TTL.get(ck)
-    if t is None:
-        rec = _read_json(_p(pool, "leases", f"{key}.{n}"))
-        if "ttl" in rec:
-            t = _LEASE_TTL[ck] = float(rec["ttl"])
-    return t
-
-
-def _running(snap):
-    return {k: n for k, spec in snap["specs"].items() for st, _, n in [_state(snap, k, spec)] if st == "running"}
-
-
-def _sweep_interval(pool, snap):
-    """min(ttl)/4 over the running leases (an expired lease is noticed within 1.25 ttl), or None when none run."""
-    run = _running(snap)
-    if not run:
-        return None
-    ttls = [t for t in (_lease_ttl(pool, k, n) for k, n in run.items()) if t is not None]
-    return max(0.005, min(ttls or [UNREADABLE_LEASE_TTL]) / 4)
-
-
-def _sweep_due(pool, snap, interval=False):
-    iv = _sweep_interval(pool, snap) if interval is False else interval
-    if iv is None:
-        return False
-    last = _SWEPT.get(os.path.abspath(str(pool)))
-    return last is None or time.monotonic() - last >= iv
-
-
-def _look_says_lock(pool, offers):
-    """unlocked: is there a job for these offers, or is an expiry sweep due? Answers are kept with the cached look,
-    so the threads of one process compute each once per look."""
-    snap = _look(pool)
-    memo = snap.setdefault("memo", {})
-    k = ("any",) + tuple(sorted(offers.items()))
-    if k not in memo:
-        memo[k] = bool(_ready_first(_items(snap), offers, first=True))
-    if memo[k]:
-        return True
-    if "interval" not in memo:
-        memo["interval"] = _sweep_interval(pool, snap)
-    return _sweep_due(pool, snap, memo["interval"])
-
-
-def _fs_now(pool):
-    """the filesystem's clock (lease mtimes are on it): touch <pool>/.clock and read its mtime."""
-    p = os.path.join(str(pool), ".clock")
-    try:
-        _retry(os.utime, p, None)
-    except FileNotFoundError:
-        with open(p, "ab"):
-            pass
-        _retry(os.utime, p, None)
-    return os.stat(p).st_mtime
-
-
-def _sweep(pool, snap):
-    """under the pool lock: every running lease whose last heartbeat is older than its ttl gets ends/<key>.<n>.
-    -> keys expired."""
-    now = _fs_now(pool)
+def _expire(c, now):
+    """inside a write transaction: claimed rows whose lease ran out go back to queued, or fail at max_attempts.
+    -> ids expired."""
     out = []
-    for key, n in _running(snap).items():
-        path = _p(pool, "leases", f"{key}.{n}")
-        try:
-            age = now - os.stat(path).st_mtime
-        except FileNotFoundError:
-            continue
-        ttl = _lease_ttl(pool, key, n)
-        if age <= (UNREADABLE_LEASE_TTL if ttl is None else ttl):
-            continue
-        owner = _read_json(path).get("owner", "?")
-        if _create(pool, "ends", f"{key}.{n}", {"error": f"lease of {owner} expired", "expired": True,
-                                                  "attempt": n, "t": time.time()}):
-            snap["ends"].add((key, n))
-            out.append(key)
-    _SWEPT[os.path.abspath(str(pool))] = time.monotonic()
+    for job_id, worker_id, attempts, max_attempts in c.execute(
+            "SELECT id, worker, attempts, max_attempts FROM jobs WHERE status = 'claimed' AND expiry < ?",
+            (now,)).fetchall():
+        failed = attempts >= max_attempts
+        c.execute("UPDATE jobs SET status = ?, result = CASE WHEN ? THEN ? ELSE result END, token = NULL,"
+                  " expiry = NULL WHERE id = ? AND status = 'claimed'",
+                  ("failed" if failed else "queued", 1 if failed else 0,
+                   json.dumps({"error": f"lease of {worker_id} expired"}), job_id))
+        out.append(job_id)
     return out
 
 
-def _row(spec, status, attempts):
-    return dict(spec, status=status, attempts=attempts, lease=None, result=None)
+def _items(pool, c, states):
+    """[(spec, api status)] from [(id, db status)]."""
+    return [(_spec(pool, c, i), API_STATUS[s]) for i, s in states]
+
+
+# unlocked looks, shared by the threads of a process while PRAGMA data_version is unchanged
+_LOOK = {}                     # pool -> {"v": data_version, "states": [(id, status)], "next_expiry": t, "memo": {}}
+
+
+def _version(pool):
+    with _read(pool) as c:
+        return c.execute("PRAGMA data_version").fetchone()[0]
+
+
+def _look(pool):
+    p = _abs(pool)
+    with _read(pool) as c:
+        v = c.execute("PRAGMA data_version").fetchone()[0]
+        hit = _LOOK.get(p)
+        if hit is not None and hit["v"] == v:
+            return hit
+        states = c.execute("SELECT id, status FROM jobs ORDER BY rowid").fetchall()
+        nxt = c.execute("SELECT min(expiry) FROM jobs WHERE status = 'claimed'").fetchone()[0]
+        look = {"v": v, "states": states, "next_expiry": nxt, "memo": {},
+                "items": _items(pool, c, states)}
+        _LOOK[p] = look
+        return look
+
+
+def _look_says_write(pool, offers):
+    look = _look(pool)
+    k = tuple(sorted(offers.items()))
+    if k not in look["memo"]:
+        look["memo"][k] = bool(_ready_first(look["items"], offers, first=True))
+    if look["memo"][k]:
+        return True
+    return look["next_expiry"] is not None and look["next_expiry"] < time.time()
 
 
 def claim(pool, owner, offers, ttl):
-    """take the best claimable job: create leases/<key>.<n+1> under the pool lock. -> job row with its lease, or None."""
-    if not _look_says_lock(pool, offers):
-        return None                                         # nothing for us: do not queue on the lock
-    with PoolLock(pool):
-        snap = _scan(pool)
-        if _sweep_due(pool, snap):
-            _sweep(pool, snap)
-        for spec in _ready_first(_items(snap), offers):
-            key = _key(spec["id"])
-            n = snap["latest"].get(key, 0) + 1
-            now = time.time()
-            token = f"{n}.{uuid.uuid4().hex}"
-            if not _create(pool, "leases", f"{key}.{n}", {"id": spec["id"], "owner": owner, "token": token,
-                                                         "ttl": float(ttl), "t": now}):
-                continue                                    # cannot happen under the lock; O_EXCL is the second guard
-            _LEASE_TTL[(os.path.abspath(str(pool)), key, n)] = float(ttl)
-            row = _row(spec, "running", n - snap["resets"].get(key, 0))
-            row["lease"] = {"owner": owner, "token": token, "expiry": now + ttl, "heartbeat": now}
-            return row
+    """take the best claimable job in one write transaction. -> job row with its lease, or None."""
+    if not _look_says_write(pool, offers):
+        return None                                        # nothing for us: no write transaction
+    with write_lock(pool) as c:
+        now = time.time()
+        _expire(c, now)
+        states = c.execute("SELECT id, status FROM jobs ORDER BY rowid").fetchall()
+        for spec in _ready_first(_items(pool, c, states), offers):
+            token = uuid.uuid4().hex
+            cur = c.execute(
+                "UPDATE jobs SET status = 'claimed', worker = ?, token = ?, attempts = attempts + 1, expiry = ?,"
+                " heartbeat = ? WHERE id = ? AND status = 'queued'", (owner, token, now + ttl, now, spec["id"]))
+            if cur.rowcount != 1:                           # cannot happen inside the transaction; checked anyway
+                continue
+            c.row_factory = sqlite3.Row
+            try:
+                return _row(pool, c.execute("SELECT * FROM jobs WHERE id = ?", (spec["id"],)).fetchone(), detail=False)
+            finally:
+                c.row_factory = None
         return None
 
 
-def _holds(pool, job_id, token):
-    """-> (key, n, lease path) when this token still holds the job, else None."""
-    key, n = _key(job_id), _attempt(token)
-    if n is None or _exists(pool, "done", key) or _exists(pool, "ends", f"{key}.{n}"):
-        return None
-    path = _p(pool, "leases", f"{key}.{n}")
-    if _read_json(path).get("token") != token:
-        return None
-    return key, n, path
-
-
-def heartbeat(pool, job_id, token, ttl=None):
-    """renew the lease (no lock: touch our own lease file). False once it was lost (expired, or the job ended).
-    The ttl is the one set at claim time; the argument is kept for callers of the old API."""
-    held = _holds(pool, job_id, token)
-    if held is None:
-        return False
-    try:
-        _retry(os.utime, held[2], None)
-    except FileNotFoundError:
-        return False
-    return True
+def heartbeat(pool, job_id, token, ttl):
+    """extend the lease; False when it was lost (expired and taken back, or the job ended)."""
+    with write_lock(pool) as c:
+        now = time.time()
+        return c.execute("UPDATE jobs SET expiry = ?, heartbeat = ? WHERE id = ? AND status = 'claimed' AND token = ?",
+                         (now + ttl, now, job_id, token)).rowcount == 1
 
 
 def release(pool, job_id, token, ok, result=None):
-    """finish a job with its lease token (no lock). ok creates done/<key>: exactly one release can. A failure creates
-    ends/<key>.<n>; the job goes back to ready until max_attempts. False = the lease was lost; the result is dropped."""
-    held = _holds(pool, job_id, token)
-    if held is None:
-        return False
-    key, n, path = held
-    rec = {"id": job_id, "attempt": n, "owner": _read_json(path).get("owner"), "result": result, "t": time.time()}
-    if ok:
-        return _create(pool, "done", key, rec)
-    rec["error"] = (result or {}).get("error") if isinstance(result, dict) else None
-    return _create(pool, "ends", f"{key}.{n}", rec)
+    """finish a job with its lease token: done, or back to queued until max_attempts (then failed). False = the
+    lease was lost and the result is dropped. Only one release per claim can match the row."""
+    with write_lock(pool) as c:
+        return c.execute(
+            "UPDATE jobs SET status = CASE WHEN ? THEN 'done' WHEN attempts >= max_attempts THEN 'failed'"
+            " ELSE 'queued' END, result = ?, token = NULL, expiry = NULL"
+            " WHERE id = ? AND status = 'claimed' AND token = ?",
+            (1 if ok else 0, json.dumps(result, default=str), job_id, token)).rowcount == 1
 
 
 def requeue(pool, job_id):
-    """a failed job goes back to ready with its attempts forgiven. A done or running job is refused."""
-    with PoolLock(pool):
-        snap = _scan(pool)
-        key = _key(job_id)
-        spec = snap["specs"][key]
-        status, _, n = _state(snap, key, spec)
-        if status == "ready":
-            return
-        if status != "failed":
-            raise ValueError(f"{job_id} is {status}; only a failed job can be requeued")
-        _create(pool, "resets", f"{key}.{n}", {"id": job_id, "t": time.time()})
+    """failed (or any) job -> queued with its attempts reset. KeyError for an unknown id."""
+    with write_lock(pool) as c:
+        if c.execute("UPDATE jobs SET status = 'queued', attempts = 0, worker = NULL, token = NULL, expiry = NULL"
+                     " WHERE id = ?", (job_id,)).rowcount != 1:
+            raise KeyError(job_id)
 
 
-def load(pool, detail=False):
-    """-> {"jobs": {id: row}}: spec fields plus status, attempts, lease, result. Without the lock and without opening
-    lease records; detail=True adds owner, token, heartbeat and expiry of running leases and the stored results."""
-    snap = _scan(pool)
-    jobs = {}
-    for key, spec in snap["specs"].items():
-        status, attempts, n = _state(snap, key, spec)
-        row = _row(spec, status, attempts)
-        if status == "running":
-            row["lease"] = {"attempt": n}
-            if detail:
-                path = _p(pool, "leases", f"{key}.{n}")
-                rec = _read_json(path)
-                try:
-                    hb = os.stat(path).st_mtime
-                except OSError:
-                    hb = None
-                row["lease"].update(owner=rec.get("owner"), token=rec.get("token"), heartbeat=hb,
-                                    expiry=None if hb is None or "ttl" not in rec else hb + float(rec["ttl"]))
-        elif detail and status == "done":
-            row["result"] = _read_json(_p(pool, "done", key)).get("result")
-        elif detail and attempts and (key, n) in snap["ends"]:
-            rec = _read_json(_p(pool, "ends", f"{key}.{n}"))
-            row["result"] = rec.get("result") if rec.get("result") is not None else {"error": rec.get("error")}
-        jobs[spec["id"]] = row
-    return {"jobs": jobs}
+def load(pool, detail=True):
+    """-> {"jobs": {id: row}} (a read; never blocks a writer). status is ready | running | done | failed."""
+    with _read(pool, "l") as c:
+        return {"jobs": {r["id"]: _row(pool, r, detail) for r in _all_rows(c)}}
 
 
 def summary(st):
@@ -646,18 +473,21 @@ def summary(st):
 
 
 def _all_finished(pool):
-    snap = _look(pool)
-    memo = snap.setdefault("memo", {})
-    if "finished" not in memo:
-        memo["finished"] = all(_state(snap, k, s)[0] in ("done", "failed") for k, s in snap["specs"].items())
-    return memo["finished"]
+    look = _look(pool)
+    if "finished" not in look["memo"]:
+        look["memo"]["finished"] = all(s in ("done", "failed") for _, s in look["states"])
+    return look["memo"]["finished"]
 
 
 # ----------------------------------------------------------------------------- running a job
-def _append_line(path, line):
-    """Append one complete line under a kernel lock beside the file (a bare append from several processes on
-    Windows seeks to the end and writes, and two writers can land on the same offset). A killed holder frees it."""
-    with _FileLock(str(path) + ".lock"):
+def _append_line(path, line, pool=None):
+    """append one line while holding the pool's write lock (SQLite's lock, freed if the process dies): appends from
+    several processes on Windows would otherwise land on the same offset and drop lines."""
+    if pool is None:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+        return
+    with write_lock(pool):
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(line)
 
@@ -667,7 +497,7 @@ def _sleep_job(job, ctx):
     t0 = time.time()
     time.sleep(float(job["args"].get("seconds", 0.01)))
     if job["args"].get("log"):
-        _append_line(job["args"]["log"], f"{job['id']} {ctx['worker']} {t0:.6f} {time.time():.6f}\n")
+        _append_line(job["args"]["log"], f"{job['id']} {ctx['worker']} {t0:.6f} {time.time():.6f}\n", ctx.get("pool"))
     return {"slept": job["args"].get("seconds", 0.01)}
 
 
@@ -733,8 +563,8 @@ def worker(pool, owner, offers, ttl=900.0, llm=(), model="", exit_when_done=Fals
             if on_idle:
                 on_idle()
             t0 = time.time()
-            while not stop.is_set() and time.time() - t0 < wait:  # wake early when a state folder changes
-                m = _signal(pool)
+            while not stop.is_set() and time.time() - t0 < wait:  # wake early when another connection commits
+                m = _version(pool)
                 if last is not None and m != last:
                     last = m
                     break
@@ -820,9 +650,9 @@ def main(argv=None):
         worker(a.pool, a.id, offers, a.ttl, llm, a.model, a.exit_when_done)
     elif a.cmd == "status":
         while True:
-            st = load(a.pool, detail=True)
+            st = load(a.pool)
             n = summary(st)
-            run = [f"{j['id']}@{j['lease'].get('owner')}" for j in st["jobs"].values() if j["status"] == "running"]
+            run = [f"{j['id']}@{j['lease']['owner']}" for j in st["jobs"].values() if j["status"] == "running"]
             print(time.strftime("%H:%M:%S"), " ".join(f"{k}={v}" for k, v in n.items()), "| running:", ", ".join(run[:12]),
                   flush=True)
             for j in st["jobs"].values():
