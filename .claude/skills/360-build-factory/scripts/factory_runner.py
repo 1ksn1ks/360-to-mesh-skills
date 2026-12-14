@@ -1473,6 +1473,8 @@ def main(argv=None):
 
     if a.dry_run:
         rows = queue.rows()
+        dqset = ({q.strip() for q in a.quality.split(",")} if a.quality
+                 else {q.strip() for w in workers for q in w["qualities"]})
         for r in rows:
             su = r.get("status", "").upper()
             why = None
@@ -1482,6 +1484,8 @@ def main(argv=None):
                 why = "0 photos -> skipped"
             elif su.startswith("SKIP"):
                 why = "SKIP row"
+            elif "quality" in r and r["quality"] not in dqset:
+                why = f"quality {r['quality']} not in {sorted(dqset)}"
             elif claim_state(cfg["_wiki"] / r["id"].lower())[1] == "live":
                 info = claim_state(cfg["_wiki"] / r["id"].lower())[0] or {}
                 why = f"claimed by {info.get('worker')}@{info.get('host')} pid {info.get('pid')}"
@@ -1489,6 +1493,8 @@ def main(argv=None):
                 why = "RUNNING with no live claim -> would be recovered"
             elif su.startswith("DONE"):
                 why = "done"
+            elif not su.startswith(("TODO", "RUNNING", "PASS2", "IN PROGRESS")):
+                why = "status not claimable in normal mode"
             import detail_levels
             lv, note = detail_levels.level_for(r, cfg)
             shown = scene_route.cell(r).strip() or "exterior"
