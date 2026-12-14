@@ -16,7 +16,7 @@ Work in the open Blender scene (via Blender MCP or a scripted session). Add **on
 No MCP in your agent? Start Blender with [scripts/blender_bridge_startup.py](scripts/blender_bridge_startup.py) (GUI or headless, one port per worker) and run scripts in it with [scripts/blender_client.py](scripts/blender_client.py) (`blender_client.py stage1_shell.py -- --args`). The same client also talks to the blender-mcp add-on. Setup, ports and security: [references/blender-bridge.md](references/blender-bridge.md). Each stage is a script in `scripts/` so the model can be rebuilt from scratch in order (record the order in HANDOFF field 2).
 
 ## The 6 stages (strict order)
-1. **Shell** — walls on the local ground plane from the locked outline parameters.
+1. **Shell** — walls on the local ground plane from the locked outline parameters. A building of several volumes (a taller block beside a lower one, a roof step, parapets) is several volumes. One bounding box is a fail.
 2. **Infill** — recessed doors, windows, frames, sills, lintels, boards, vents, gates. Coordinates from the wall grid. **Doors and gates are CLOSED**, in their real closed position, even if the photo shows them open (a security gate covers its door, not hangs 1 m beside it).
 3. **Roof** — proper overhangs, ridge/hip caps, sheet ribs or tiles, gable trim. Symmetrical roofs are built by one function.
 4. **Ends & attached structures** — lean-tos, extensions, porches, fences, steps. Check `neighbors.md` so a neighbour isn't merged in by mistake.

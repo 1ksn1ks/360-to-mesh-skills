@@ -473,7 +473,8 @@ def _loop(tmp, body, **gpu):
     return jg.Loop(cfg, fr.Queue(path), None, None, log=lines.append), lines, wiki, path
 
 
-def test_reaudit_without_metrics_is_skipped_once():
+def test_reaudit_without_camera_is_no_edge_overlay():
+    """No photo-matched camera is a hard fail, not a skip. A skip by itself does not change status."""
     with tempfile.TemporaryDirectory() as tmp:
         wiki = Path(tmp) / "wiki"
         bdir = wiki / "e01"
@@ -483,21 +484,25 @@ def test_reaudit_without_metrics_is_skipped_once():
             "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
             encoding="utf-8")
         loop, lines, wiki, path = _loop(tmp, (wiki / "index.md").read_text(), scout=False, photo_tag=False, reaudit=True)
+        loop._skip_tier("reaudit", "e01", "recorded skip")
+        _ok("NEEDS_REVIEW" not in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+        _ok("| SKIP |" in (wiki / "reaudit_queue.md").read_text(encoding="utf-8"), "skip should be recorded")
+        loop._skip["reaudit"].clear()
         calls = []
         import visual_judge
         real = visual_judge.judge_building
         visual_judge.judge_building = lambda *a, **k: calls.append(1) or {"ok": False, "summary": "should not run"}
         try:
-            kinds = [loop.step() for _ in range(6)]
+            kinds = [loop.step() for _ in range(4)]
         finally:
             visual_judge.judge_building = real
         text = "\n".join(lines)
         _ok(calls == [], calls)
-        _ok(text.count("no outline-fit metrics") == 1, text)
-        _ok(all(k == "idle" for k in kinds), kinds)
+        _ok(text.count("no edge overlay") >= 1, text)
+        _ok(kinds[0] == "reaudit" and all(k == "idle" for k in kinds[1:]), kinds)
         queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
-        _ok("| e01 |" in queue and "| SKIP |" in queue, queue)
-        _ok("NEEDS_REVIEW" not in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+        _ok("| e01 |" in queue and "| FAIL |" in queue, queue)
+        _ok("NEEDS_REVIEW" in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
 
 
 def test_building_frames_json_is_found_and_missing_is_logged_once():

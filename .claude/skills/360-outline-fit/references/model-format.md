@@ -20,7 +20,7 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 (Or give `NAMES`, `X0`, `LO`, `HI` arrays and `todict(x)` instead of `PARAMS`.)
 
 - **Faces** are used for self-occlusion (an edge hidden behind the model's own roof is not matched), the model silhouette (IoU), the critic sheet and photo_index. Use closed shells: walls, gables, roof top + underside + fascia + verge ends.
-- **Edges** are matched to photo gradients and scored. Name them uniquely and give each a **group**: `eave`, `verge`, `ridge`, `hip`, `valley`, `wall_corner`, `roof_wall`, `ground`, `window`, `chimney`, ... Groups weight the fit and summarise the scores.
+- **Edges** are matched to photo gradients and scored. Name them uniquely and give each a **group**: `eave`, `verge`, `ridge`, `hip`, `valley`, `wall_corner`, `roof_wall`, `ground`, `window`, `chimney`, ... Groups weight the fit and summarise the scores. The critic also draws every boundary edge and every crease steeper than about 25° (hidden lines removed), whether or not it is listed here.
 
 ## Optional
 | name | default | meaning |

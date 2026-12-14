@@ -8,7 +8,7 @@ description: Visually QA every built part of a drone-to-mesh building with the t
 Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this after **every change** to a part and again for the whole building. Interior and mixed buildings add the checklist in [`360-interior`](../360-interior/SKILL.md) (door swing recorded but the mesh closed, ceiling height versus `scale.json`, rooms connected, shell thickness versus the exterior where both exist). The walk-around inside a room is `views.py --mode room` (24 looks plus ceiling and floor), not an outdoor orbit. Interior materials are judged under practicals and light through openings, the indoor equivalent of sun + sky. Colour is still the median of the 5 best photos. Shadows are never geometry.
 
 ## The two-question rule (every part, every time)
-1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence.
+1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence. On every critic image, read **red** model edges, **cyan** photo lines and **magenta** unexplained lines. A magenta line is missing geometry (roof step, parapet, second volume, dormer) unless it is a shadow, a stain or an open door. Several volumes are several volumes, not one box.
 2. **In a straight-on eye-level close-up, would a stranger recognise it as the real thing?** If **NO → FAIL**, fix, and re-check **before saving**.
 
 ## Mandatory views

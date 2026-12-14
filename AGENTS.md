@@ -17,7 +17,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 - Exterior scale and position come only from the drone's own GPS telemetry. Interior scale comes from a tape or a known-size object recorded in `wiki/<id>/scale.json`. Never use city/GIS data. A low-confidence frame stays `mixed/needs-review`; do not guess it.
 - Original uncropped frames are the only source evidence. Crops/re-renders are for viewing only.
 - Numbered 1 m wall grid on the original photos **before** any opening is placed.
-- Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame.
+- Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame. Every critic view draws red model edges, cyan photo lines and magenta unexplained lines; several volumes are several volumes. No overlay image is a hard fail (`no edge overlay`). `edge_gate_mode` defaults to `warn`.
 - 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
 - Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. Solid meshes `nm 0` and closed (open cards/planes excepted).
 - Every building starts from an empty Blender scene (`blender_client.py --reset`); never append another building's objects; name objects `<id>_<part>`.
