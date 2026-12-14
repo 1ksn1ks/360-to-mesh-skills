@@ -59,6 +59,8 @@ jobs:
           python tests/test_colour_check.py
       - name: Structure card (gable/hip/flat/outshot numbers, L-plan needs review, opposed sheds flagged, registry, review pause)
         run: python tests/test_structure_card.py
+      - name: Per-stage sessions (order, repair with failures, per-stage attempts, card hold, resume, fit result)
+        run: python tests/test_stage_sessions.py
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
       - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)

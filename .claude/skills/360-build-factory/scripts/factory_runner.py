@@ -68,6 +68,7 @@ from artifact_gate import check_building  # noqa: E402
 import repair_loop  # noqa: E402
 import visual_judge  # noqa: E402
 import learn  # noqa: E402  lessons, local parts library, training-example log (never a gate input)
+import stage_sessions  # noqa: E402  one fresh agent session per build stage
 
 try:
     import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
@@ -424,10 +425,12 @@ DEFAULTS = {
     # structure card (360-outline-fit/scripts/structure_card.py): with review_pause a building whose structure.json
     # is not approved yet is held (queue status NEEDS_REVIEW card) instead of modelled on an unchecked card
     "structure": {"review_pause": True},
+    # per-stage sessions (stage_sessions.py): a fresh agent call per stage, the factory's checks between stages
+    "sessions": {"per_stage": False, "stage_timeout_sec": 0, "stages": []},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
-             "colour_check", "colour_max_de", "card_check", "card_stage")
+             "colour_check", "colour_max_de", "card_check", "card_stage", "require_fit_pass")
 
 
 def resolve_toolkit(td, root, base):
@@ -499,6 +502,8 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
+    if g.get("require_fit_pass"):
+        flags.append("--require-fit-pass")
     if g.get("card_check") in ("auto", "require"):
         flags.append(f"--card-check {g['card_check']}")
         if g.get("card_stage"):
@@ -1090,8 +1095,8 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row, lease=Non
 
 
 # ----------------------------------------------------------------------------- prompts
-def build_prompt(cfg, worker, row, pass2):
-    bid, low = row["id"], row["id"].lower()
+def isolation_lines(cfg, worker, bid):
+    low = bid.lower()
     wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
     bl = worker.get("blender_port")
     iso = [f"- Work only inside {wiki}/{low}/ (scripts/, qa/, HANDOFF.md). Never edit another building's folder or the queue file.",
@@ -1101,6 +1106,13 @@ def build_prompt(cfg, worker, row, pass2):
         iso.append(f"- That Blender was wiped to an empty, unsaved scene for {bid} and claimed for {bid}. Open or build only {bid}'s own files; never append, link or import another building's .blend or objects. Name every object {bid}_<part> and always save with save_new.py. A save is aborted when the open file or an object name belongs to another building.")
     else:
         iso.append(f"- Use TEMP={worker['tmp']} for scratch files. Never touch other workers' folders.")
+    return iso
+
+
+def build_prompt(cfg, worker, row, pass2):
+    bid, low = row["id"], row["id"].lower()
+    wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
+    iso = isolation_lines(cfg, worker, bid)
     st = scene_route.route_type(scene_route.cell(row))
     if pass2:
         miss = "\n".join("  - " + m for m in row.get("gate_before", {}).get("missing", []))
@@ -1391,6 +1403,8 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         write_report(cfg, queue)
         return
     max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
+    if stage_sessions.enabled(cfg) and not pass2:
+        return build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts)
     blender = repair_loop.blender_bin(cfg)
     worker["tmp"].mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -1467,6 +1481,56 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         RECORDS[bid].update(state=state, minutes=mins)
     write_report(cfg, queue)
     log(f"[W{wid}] finished {bid} -> {state} in {mins:.1f} min (blends={gate['checks']['blends']}, qa={gate['checks']['qa_images']})")
+
+
+def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts):
+    """one fresh agent session per stage (stage_sessions.py); the factory checks each stage before the next."""
+    import artifact_gate
+    wid, bid, low = worker["id"], row["id"], row["id"].lower()
+    wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
+    stages = stage_sessions.stages_of(cfg)
+    header = (f"You are autonomous worker {wid} of a 360-to-mesh build factory, running in {cfg['_root']}. Your ONLY "
+              f"assigned building is {bid}. Never ask questions; never work on another building.\nISOLATION (strict):\n"
+              + "\n".join(isolation_lines(cfg, worker, bid)))
+    ccfg = dict(cfg, _gate_check=lambda b: gate_check(cfg, b))
+    check = stage_sessions.make_checker(bdir, artifact_gate, ccfg)
+    stage_limit = int((cfg.get("sessions") or {}).get("stage_timeout_sec") or cfg["repair_timeout_sec"])
+    t0, first = time.time(), [True]
+
+    def start(stage, i, failures):
+        lines = stage_sessions.check_lines(stage, f"{wiki}/{low}", bid, gate_cmd(cfg, f"{wiki}/{low}"))
+        prompt = stage_sessions.stage_prompt(header, stage, i, len(stages), bdir, lines, failures)
+        left = timeout_sec - (time.time() - t0)
+        if left < 60:
+            return "timeout"
+        with STATE_LOCK:
+            RECORDS[bid]["state"] = f"STAGE {stage['name']}{' REPAIR' if failures else ''}"
+        write_report(cfg, queue)
+        rc, timed_out = run_agent(cfg, worker, prompt, lf, int(min(stage_limit, left)), not first[0], row, lease)
+        first[0] = False
+        if rc == LLM_DOWN_RC:
+            return "llm_down"
+        return "timeout" if timed_out else "ok"
+
+    res = stage_sessions.run_building(bdir, stages, start, check, max_attempts,
+                                      log=lambda m: log(f"[W{wid}] {bid} {m}"), hold=lambda: card_hold(cfg, bdir))
+    if res["status"] == "llm_down":
+        return give_back(cfg, queue, worker, row, lease, res["attempts"])
+    mins = (time.time() - t0) / 60.0
+    state, status = {
+        "done": ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)"),
+        "held": ("CARD REVIEW", f"NEEDS_REVIEW card (W{wid})"),
+        "timeout": ("TIMEOUT", f"NEEDS_REVIEW timeout stage-{res['stage']} (W{wid}, {mins:.0f}m)"),
+    }.get(res["status"], ("NEEDS_HUMAN", f"NEEDS_REVIEW stage-{res['stage']} x{res['attempts']} (W{wid}, {mins:.0f}m)"))
+    if lease.lost:
+        log(f"[W{wid}] WARNING: lost the lease on {bid} during the run; leaving its queue row to the new holder")
+    else:
+        queue.set_status(bid, status)
+    with STATE_LOCK:
+        RECORDS[bid].update(state=state, minutes=mins)
+    write_report(cfg, queue)
+    log(f"[W{wid}] finished {bid} -> {state} at stage {res['stage']} in {mins:.1f} min")
+    return res["status"]
 
 
 def main(argv=None):
@@ -1572,6 +1636,11 @@ def main(argv=None):
         qset = {q.strip() for q in a.quality.split(",")} if a.quality else None
         for line in judge_gpu.plan_lines(cfg, queue, qset, a.only):
             print(line)
+        if stage_sessions.enabled(cfg):
+            print("sessions: one fresh agent call per stage: "
+                  + " -> ".join(f"{st['name']}[{','.join(st.get('checks') or [])}]" for st in stage_sessions.stages_of(cfg)))
+        else:
+            print("sessions: one agent call per building (sessions.per_stage false)")
         print("dry-run OK; report written to", cfg["_report"])
         return 0
 

@@ -303,7 +303,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
-                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all"):
+                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -422,6 +422,13 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    checks["fit_pass"] = None
+    if require_fit_pass:                                    # the critic RESULT, not only a critic image
+        import stage_sessions
+        ok, line = stage_sessions.fit_result(bdir)
+        checks["fit_pass"] = ok
+        if not ok:
+            missing.append(line)
     checks["card_check"] = None
     card_report = None
     has_card = (bdir / CARD_FILE).is_file()
@@ -473,6 +480,9 @@ def main(argv=None):
     ap.add_argument("--card-check", choices=("off", "auto", "require"), default="off",
                     help="the newest .blend against the building's structure.json (card_check.py): auto = when the "
                          "file exists, require = fail without it (default off)")
+    ap.add_argument("--require-fit-pass", action="store_true",
+                    help="the newest outline-fit metrics.json (pf_fit.py; in the building folder or "
+                         "<scene>/work/planefit/<id>/) must exist with every frame PASS: a critic image alone is not proof")
     ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
                     help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
@@ -524,7 +534,7 @@ def main(argv=None):
             a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
-                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage)
+                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -553,6 +563,8 @@ def main(argv=None):
             print(f"  [{'x' if c[k] else ' '}] {k}")
         if c["mesh_check"] is not None:
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        if c.get("fit_pass") is not None:
+            print(f"  [{'x' if c['fit_pass'] else ' '}] fit_pass")
         if c.get("card_check") is not None:
             print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:

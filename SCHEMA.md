@@ -26,6 +26,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │       ├── FAILURE.md    #     latest repair note (EXPECTED / SAW / FENCE / DEAD ENDS); absent when the gate is green
 │       ├── repair_state.json  # attempts, dead ends, locked-part fingerprints
 │       ├── structure.json     # structure card (volumes, roof kits, kit numbers), approved before modelling
+│       ├── stage_state.json   # factory-owned: per-stage check results and attempts (per-stage sessions)
 │       ├── <id>_v1.blend … _vN.blend
 │       ├── scripts/      #     rebuild scripts, parts_lib.py, toolkit copies
 │       └── qa/           #     section*, grid*, critic*/fit*, sbs*, closeup*, walk* images
