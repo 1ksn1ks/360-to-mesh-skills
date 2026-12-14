@@ -584,8 +584,6 @@ def with_line_edges(check):
     return run
 
 
-@with_visual_judge
-@with_line_edges
 def card_hold(cfg, bdir):
     """reason to hold a building before modelling, or None. With structure.review_pause on (default), a
     structure.json that is not approved holds the building: a person checks the card, then runs
@@ -606,6 +604,8 @@ def card_hold(cfg, bdir):
     return f"structure card awaiting review ({status or 'no status'}; {len(flags)} flag(s))"
 
 
+@with_visual_judge
+@with_line_edges
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)

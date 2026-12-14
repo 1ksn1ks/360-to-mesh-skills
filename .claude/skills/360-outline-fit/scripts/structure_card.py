@@ -203,7 +203,33 @@ def ransac_planes(R, o, rng):
             continue
         planes.append([n, d, left[inl]])
         left = np.delete(left, inl)
-    return drop_under(R, planes, o)
+    return absorb_on_larger(R, drop_under(R, planes, o), o)
+
+
+def absorb_on_larger(R, planes, o):
+    """a smaller patch whose points already lie on a larger plane is that plane, not a second face.
+
+    Schnabel, Wahl and Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape, and the
+    shape is refit on its support. A real neighbouring roof (hip end, lean-to, step) sits outside that band.
+    Original code; their reference implementation is research-only and is not used.
+    """
+    changed = True
+    while changed and len(planes) > 1:
+        changed = False
+        big = max(range(len(planes)), key=lambda i: len(planes[i][2]))
+        nb, db, ib = planes[big]
+        for j in range(len(planes)):
+            if j == big:
+                continue
+            Q = R[planes[j][2]]
+            if np.median(np.abs(Q @ nb + db)) >= o["ransac_thr"]:
+                continue
+            n, d = fit_plane(R[np.r_[ib, planes[j][2]]])
+            planes[big] = [n, d, np.r_[ib, planes[j][2]]]
+            del planes[j]
+            changed = True
+            break
+    return planes
 
 
 def drop_under(R, planes, o):
@@ -261,17 +287,10 @@ def edge_type(pa, pb, boundary_xy, o):
     if np.linalg.norm(line) < 1e-6:
         return "coplanar"
     line /= np.linalg.norm(line)
-    mid = boundary_xy.mean(0)
-    perp = np.array([-line[1], line[0]])
-    if np.linalg.norm(perp) < 1e-6:
-        perp = np.array([1.0, 0.0])
-    perp /= np.linalg.norm(perp)
-
-    def falls_away(n, c):
-        side = (c - mid) @ perp
-        up = np.array([-n[0] / n[2], -n[1] / n[2]]) @ perp      # height gain per metre along perp
-        return side * up < 0
-    convex = falls_away(na, ca) and falls_away(nb, cb)
+    # convex (ridge/hip) when the upward normals lean apart: na·d > nb·d for d from centroid b to centroid a
+    # (Hu, Miao and Hou 2021, Remote Sensing 13(10) 1946, F_con; Elberink and Vosselman 2009 label the same way).
+    d = np.asarray(ca, float) - np.asarray(cb, float)
+    convex = float(na @ d) > float(nb @ d)
     level = math.degrees(math.asin(min(1.0, abs(line[2])))) < o["level_deg"]
     if level:
         return "ridge" if convex else "valley"
@@ -280,7 +299,7 @@ def edge_type(pa, pb, boundary_xy, o):
 
 def roof_graph(R, planes, o, pair=True):
     lab, lo = label_grid(R, planes, o["cell"])
-    cents = [R[idx, :2].mean(0) for _n, _d, idx in planes]
+    cents = [R[idx].mean(0) for _n, _d, idx in planes]
     pairs = {}
     for di, dj in ((1, 0), (0, 1)):
         a = lab[: lab.shape[0] - di, : lab.shape[1] - dj]

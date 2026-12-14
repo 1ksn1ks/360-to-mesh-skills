@@ -74,10 +74,11 @@ def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, de
         for sgn in (-1, 1):
             Q = sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze), w(-hl - ov, 0, zr), dens)
             pts.append(Q)
-        # trim the long sides to trapezoids and add the hip ends
+        # trim the long sides to trapezoids (wide at the eave, ridge shorter by the width) and add the hip ends.
+        # same plan as roof_kit.gable_house(hip=True): at local y the half-length is r + |y|.
         P = np.concatenate(pts[-2:])
         loc = np.c_[(P[:, 0] - cx) * c + (P[:, 1] - cy) * s, -(P[:, 0] - cx) * s + (P[:, 1] - cy) * c]
-        keep = np.abs(loc[:, 0]) <= r + (hw + ov - np.abs(loc[:, 1]))
+        keep = np.abs(loc[:, 0]) <= r + np.abs(loc[:, 1])
         pts[-2:] = [P[keep]]
         for sgn in (-1, 1):
             pts.append(sample_tri(w(sgn * (hl + ov), -hw - ov, ze), w(sgn * (hl + ov), hw + ov, ze), w(sgn * r, 0, zr), dens))
