@@ -59,6 +59,21 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
 - Open the village `.blend`, look from eye level along every street and from above: buildings sit on the same
   ground level, neighbours line up (`wiki/neighbors.md`), no gaps or overlaps at shared walls.
 - Run `360-staged-modelling/scripts/mesh_check.py` with `--collection <ID>` on any building that looks wrong.
+- **Splat check** ([scripts/splat_check.py](scripts/splat_check.py)): does every mesh sit where the splat says? Sample in
+  Blender, then check in plain Python:
+  ```bash
+  blender -b --python scripts/splat_check.py -- sample --blends "wiki/*/*_v*.blend" --out samples.npz   # or: -b village.blend ... sample
+  python3 scripts/splat_check.py check --samples samples.npz --cloud raw/reconstruction/splat.ply \
+          --align raw/reconstruction/world_align.json --out factory_logs/splat_check.json --md wiki/splat_check.md
+  ```
+  Flags: a gross misfit (median > 1 m), a consistent offset > 0.4 m, a part of >= 10 m2 with median > 1.5 m (stretched
+  or misplaced, e.g. a roof that runs on to the next building), a box mostly holding other geometry (< 20 % of its splat
+  points near the mesh), and a building blend whose active scene holds no `<id>_*` mesh. Keep `--min-opacity` low (0.1).
+  With the report at `factory_logs/splat_check.json`, the runner's re-audit restore holds flagged rows back as
+  `NEEDS_REVIEW splat-check`, and `--pass2` resends them with the flags. It checks placement and size; a missing roof
+  step is the edge-line gate's job. Pass `--align` when the splat is still in the reconstruction's training frame.
+- Read the merge report's `intersections` and per-building `bbox`: a house whose box spans tens of metres, or
+  thousands of triangle pairs intersecting a neighbour, is a stretched part, not a merge artefact.
 - Log the merge (version, building count, warnings) in `wiki/log.md`.
 
 Surroundings (terrain, roads, fences, vegetation) are a separate job. Building materials stay clean procedural

@@ -136,14 +136,36 @@ def verdict_of(entry, max_fail_ratio):
     return "infra"
 
 
-def restore_unverdicted(queue, report_path, max_fail_ratio, dry=False):
+SPLAT_MARK = "NEEDS_REVIEW splat-check"
+
+
+def splat_flags(splat_report_path):
+    """{id: [flag, ...]} for the buildings splat_check.py flagged; {} when there is no report."""
+    if not splat_report_path:
+        return {}
+    path = Path(splat_report_path)
+    if not path.is_file():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+    rows = doc.get("buildings") or {}
+    return {bid: list(rows.get(bid, {}).get("flags") or ["flagged by splat_check"]) for bid in doc.get("flagged") or []}
+
+
+def restore_unverdicted(queue, report_path, max_fail_ratio, dry=False, splat_report=None):
     """Set NEEDS_REVIEW reaudit rows back to DONE unless the report holds a judge_fail for them.
+
+    A row that splat_check.py flagged (stretched part, gross misfit, consistent offset) is not restored: it becomes
+    NEEDS_REVIEW splat-check, which --pass2 resends with the flags as the repair reason.
 
     `queue` needs rows() and set_status(id, status). Returns [(id, why)] for the rows restored
     (or that would be, with dry=True). A row with a live claim or a running build is not one of them,
     because its cell is not the reaudit mark.
     """
     buildings = load_report(report_path).get("buildings") or {}
+    held = splat_flags(splat_report)
     out = []
     for row in queue.rows():
         if not str(row.get("status") or "").strip().upper().startswith(REAUDIT_MARK):
@@ -153,6 +175,11 @@ def restore_unverdicted(queue, report_path, max_fail_ratio, dry=False):
         if kind == "judge_fail":
             continue
         why = f"re-audit verdict {kind}" if kind else "no re-audit verdict in the report"
+        if row["id"] in held:
+            out.append((row["id"], f"{why}; held back by the splat check: {'; '.join(held[row['id']])}"))
+            if not dry:
+                queue.set_status(row["id"], SPLAT_MARK)
+            continue
         out.append((row["id"], why))
         if not dry:
             queue.set_status(row["id"], "DONE")

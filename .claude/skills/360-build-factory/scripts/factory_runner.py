@@ -29,8 +29,9 @@ What it does
      Those are prompt text only. They do not change the gate. --export on parts_library.py does not upload.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones. A NEEDS_REVIEW reaudit
   row is resent only when factory_logs/reaudit_report.json holds a judge FAIL for it. Before every run (queue or
-  --pass2) the runner sets NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE; --restore-reaudit does only
-  that and exits (with --dry-run it only lists them).
+  --pass2) the runner sets NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE, except rows that
+  factory_logs/splat_check.json (360-scene-merge/scripts/splat_check.py) flags: those become NEEDS_REVIEW splat-check
+  and --pass2 resends them with the flags. --restore-reaudit does only that and exits (--dry-run only lists them).
   Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
   "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
   4x build time. The level reaches the builder prompt, the worker's gate command and every gate check of the runner.
@@ -723,6 +724,13 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
         if pass2:
             if not bdir.is_dir():
                 continue
+            if su.startswith("NEEDS_REVIEW") and "SPLAT" in su:
+                import reaudit
+                flags = reaudit.splat_flags(report_path.parent / "splat_check.json" if report_path else None)
+                r["gate_before"] = {"ok": False, "missing": ["splat check: " + f for f in
+                                                             flags.get(r["id"], ["see factory_logs/splat_check.json"])]}
+                cands.append(r)
+                continue
             if su.startswith("NEEDS_REVIEW") and "REAUDIT" in su:
                 import reaudit
                 if report_path is None or not reaudit.judge_failed(report_path, r["id"], reaudit_ratio(cfg)):
@@ -752,9 +760,11 @@ def reaudit_ratio(cfg):
 def restore_reaudit(cfg, queue, dry=False):
     """NEEDS_REVIEW reaudit rows with no judge FAIL in the report go back to DONE (before any --pass2)."""
     import reaudit
-    done = reaudit.restore_unverdicted(queue, Path(cfg["_logs"]) / "reaudit_report.json", reaudit_ratio(cfg), dry=dry)
+    done = reaudit.restore_unverdicted(queue, Path(cfg["_logs"]) / "reaudit_report.json", reaudit_ratio(cfg), dry=dry,
+                                       splat_report=Path(cfg["_logs"]) / "splat_check.json")
     for bid, why in done:
-        log(f"reaudit restore: {bid} {'would go' if dry else 'set'} back to DONE ({why})")
+        target = reaudit.SPLAT_MARK if "held back by the splat check" in why else "DONE"
+        log(f"reaudit restore: {bid} {'would go' if dry else 'set'} to {target} ({why})")
     return done
 
 
