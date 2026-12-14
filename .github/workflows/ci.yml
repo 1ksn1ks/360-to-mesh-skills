@@ -84,6 +84,8 @@ jobs:
         run: python tests/test_check_rules.py
       - name: Job pool (leases, fencing, known-bad races, swarms of 1, 8, 64 and 1000, real processes)
         run: python tests/test_job_pool.py
+      - name: Job pool again, other seeds (a timing flake must show up here, not after the merge)
+        run: python tests/test_job_pool.py --sizes 8,64 --seeds 1,2
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
       - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
@@ -116,6 +118,8 @@ jobs:
         run: python tests/test_llm_breaker.py
       - name: Job pool (marker files, kernel lock, open readers, lock-free leases, swarms, real processes)
         run: python tests/test_job_pool.py
+      - name: Job pool again, other seeds
+        run: python tests/test_job_pool.py --sizes 8,64 --seeds 1,2
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)

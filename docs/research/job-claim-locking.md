@@ -3,6 +3,7 @@
 Status: method chosen, implemented on branch `step-g-pool`
 Fix attempts: 2 before this note (fd25245, 843dd0e). Per the rule, the root cause below was rewritten before attempt 3.
 Attempt 3 (cad115f, this method): CI 49390067248 failed the job-pool step on Linux and Windows. The run log needs a token and the annotations said only "exit code 1", so the failing test is not known yet. The test now writes each failure and each swarm result as a GitHub annotation, which the public checks API can read. No code change is made until that annotation names the failure.
+a1dae16 (same pool code, annotations added): CI 49391220403 passed on both OSes. 1000 workers: Linux 1500/1500, 0 double completions, 56.4 s; Windows 1500/1500, 0 double completions, 57.2 s. So cad115f's failure was intermittent. CI now runs the whole file a second time (seeds 1 and 2, sizes 8 and 64, every known-bad test again), so a flake is caught and annotated before the merge.
 
 ## 1. Root cause
 
