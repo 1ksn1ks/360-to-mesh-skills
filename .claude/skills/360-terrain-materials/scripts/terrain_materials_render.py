@@ -5,12 +5,14 @@
         [--dem terrain/dem.npz] [--res 1600]
 
 Builds one mesh from the zone label grid (a quad per classified cell, material `tm_<class>` per face),
-heights from --dem when given (flat 0 otherwise), then renders: one top-down ortho view of the whole
-zone map and two eye-level views (~1.7 m) from opposite corners of the extent, looking across the
-zones. Sun + Nishita sky, Standard view transform (color_mgmt.apply_qa_view), like the library preview.
-Next to the material render it writes `zones_top_debug.png`: the same top-down map with one strong false
-colour per class (flat emission, vivid distinct hues), so the zone split reads regardless of lighting or
-measured colour. Renders only - nothing is saved. numpy + bpy.
+heights from --dem when given (flat 0 otherwise), then renders: two eye-level views (~1.7 m) from
+opposite corners of the extent under sun + Nishita sky (Standard view transform, color_mgmt.apply_qa_view),
+and two top-down ortho maps of the whole zone grid: `zones_top.png` in the measured sRGB of each class as
+flat emission - under the Standard view that reproduces the measured colour exactly, where a lit top view
+overexposes it (sun 3.5 W/m2 plus sky clipped soil #996952 to a pale peach) - and `zones_top_debug.png`
+in one strong false colour per class, so the zone split reads regardless of lighting or measured colour.
+The grid is `zmap` (the classifier's smooth zone map) when zones.npz carries one, else `labels`.
+Renders only - nothing is saved. numpy + bpy.
 """
 import argparse
 import math
@@ -29,7 +31,7 @@ import terrain_materials_lib as tmlib  # noqa: E402
 def build_zone_mesh(z, mats, dem, builder=None):
     import bpy
     import numpy as np
-    labels = z["labels"]
+    labels = z["zmap"] if "zmap" in z.files else z["labels"]
     x0, y0, G = float(z["x0"]), float(z["y0"]), float(z["G"])
     ny, nx = labels.shape
     names = list(mats.keys())
@@ -93,8 +95,8 @@ def _debug_builder(name, entry):
     return mat
 
 
-def render_debug_top(ob, out_dir, res):
-    """Top-down ortho of the zone map in strong false colours per class (flat emission), Standard view."""
+def render_flat_top(ob, out_dir, res, fname):
+    """Top-down ortho of one zone mesh (its own flat materials), Standard view; every other mesh hidden."""
     import bpy
     import mathutils
     scene = bpy.context.scene
@@ -103,8 +105,8 @@ def render_debug_top(ob, out_dir, res):
     ys = [p.y for p in bb]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     span = max(max(xs) - min(xs), max(ys) - min(ys))
-    cam_data = bpy.data.cameras.new("cam_dbg")
-    cam = bpy.data.objects.new("cam_dbg", cam_data)
+    cam_data = bpy.data.cameras.new("cam_top")
+    cam = bpy.data.objects.new("cam_top", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
     cam.location = (cx, cy, span * 1.2)
@@ -119,7 +121,7 @@ def render_debug_top(ob, out_dir, res):
         o.hide_render = True
     snap = color_mgmt.snapshot_view(scene)
     color_mgmt.apply_qa_view(scene)
-    path = os.path.join(out_dir, "zones_top_debug.png")
+    path = os.path.join(out_dir, fname)
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     color_mgmt.restore_view(scene, snap)
@@ -169,20 +171,15 @@ def render_views(ob, out_dir, res):
     snap = color_mgmt.snapshot_view(scene)
     color_mgmt.apply_qa_view(scene)
     import mathutils
-    views = [("top", (cx, cy, span * 1.2), (cx, cy, 0), "ORTHO", span * 1.05),
-             ("eye_a", (min(xs) + span * 0.05, min(ys) + span * 0.05, 1.7), (cx, cy, 0.5), "PERSP", None),
-             ("eye_b", (max(xs) - span * 0.05, max(ys) - span * 0.05, 1.7), (cx, cy, 0.5), "PERSP", None)]
+    views = [("eye_a", (min(xs) + span * 0.05, min(ys) + span * 0.05, 1.7), (cx, cy, 0.5)),
+             ("eye_b", (max(xs) - span * 0.05, max(ys) - span * 0.05, 1.7), (cx, cy, 0.5))]
     made = []
-    for tag, loc, look, kind, ortho in views:
+    for tag, loc, look in views:
         cam.location = loc
         d = mathutils.Vector(look) - mathutils.Vector(loc)
         cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
-        if kind == "ORTHO":
-            cam.data.type = "ORTHO"
-            cam.data.ortho_scale = ortho
-        else:
-            cam.data.type = "PERSP"
-            cam.data.lens = 28.0
+        cam.data.type = "PERSP"
+        cam.data.lens = 28.0
         path = os.path.join(out_dir, f"zones_{tag}.png")
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
@@ -209,9 +206,12 @@ def main(argv=None):
     mats = json.loads(open(a.materials, encoding="utf-8").read())
     ob = build_zone_mesh(z, mats, a.dem or None)
     render_views(ob, os.path.abspath(a.out_dir), a.res)
+    meas_mats = {nm: {"srgb": mats[nm]["srgb"]} for nm in mats}
+    ob_meas = build_zone_mesh(z, meas_mats, a.dem or None, builder=_debug_builder)
+    render_flat_top(ob_meas, os.path.abspath(a.out_dir), a.res, "zones_top.png")
     debug_mats = {nm: {"srgb": FALSE_PALETTE[i % len(FALSE_PALETTE)]} for i, nm in enumerate(mats)}
     dbg = build_zone_mesh(z, debug_mats, a.dem or None, builder=_debug_builder)
-    render_debug_top(dbg, os.path.abspath(a.out_dir), a.res)
+    render_flat_top(dbg, os.path.abspath(a.out_dir), a.res, "zones_top_debug.png")
     return 0
 
 

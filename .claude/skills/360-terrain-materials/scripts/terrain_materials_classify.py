@@ -5,7 +5,8 @@
                                  [--pts-per-cell 8] [--cell-min 0.25] [--cell-max 2.0] [--bin 0.05]
                                  [--min-pts 4] [--k 6] [--seed 0] [--min-share 0.03]
                                  [--shade-radius auto] [--shade-pct 95] [--shade-gain 2.5]
-                                 [--dem terrain/dem.npz] [--rules rules.json] [--out zones.npz] [--json zones.json]
+                                 [--dem terrain/dem.npz] [--fill-radius 0] [--fill-sigma-z 1.0]
+                                 [--min-zone-area 0] [--rules rules.json] [--out zones.npz] [--json zones.json]
 
 Ground points first: with --ground (360-terrain's ground.npz) a point is ground when its cell's densest
 height E is finite and |z - E| <= --band; without it, the same densest-height rule is computed here
@@ -31,10 +32,18 @@ labelled neighbour), so the whole mesh is mapped, not just the ~14 % the cloud's
 cells the fill adds carry no ground data of their own: they are marked `inferred` (zones.npz `inferred`
 mask, zones.json meta) and excluded from the measure step's pixel sampling, so the fill never shifts a
 measured colour - measurement keeps using exactly the cells it used before the fill.
+Zone map (`zmap`, the render's grid): the measured labels alone are speckled (43 % of this scene's measured
+cells sit in components under 36 cells), so with --dem the classifier also derives one smooth zone map
+scene-wide: a distance x DTM-height weighted vote fills every covered cell from the labelled cells within
+--fill-radius (auto: 1/32 of the grid's long side), a 3x3 majority cleans specks and borders, then every
+component under --min-zone-area (auto: 2/10000 of the mesh cells) takes the majority label of the cells
+ringing it. The map is contiguous and has no zone under the minimum; measurement still samples `labels`
+(measured cells fixed, inferred excluded), so the map never feeds a measured colour.
 Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), inferred (bool, filled from a
-neighbour, not measured), normals (ny,nx,3), npts, cell_rgb, cell_rgb_norm (shade-normalised medians; stats
-and evidence stay on cell_rgb)}
-     zones.json {classes, per-class stats incl. cloud-median sRGB, meta}. Exit 0 ok, 1 no ground cells.
+neighbour, not measured), zmap (int16, the smooth zone map for renders; = labels without --dem), normals
+(ny,nx,3), npts, cell_rgb, cell_rgb_norm (shade-normalised medians; stats and evidence stay on cell_rgb)}
+     zones.json {classes, per-class stats incl. cloud-median sRGB, meta incl. zone count and min zone area}.
+     Exit 0 ok, 1 no ground cells.
 numpy + scipy + stdlib only (sRGB->Lab implemented here, D65).
 """
 import argparse
@@ -325,6 +334,87 @@ def majority_filter(labels, n_classes):
     return out
 
 
+def _vote_fill(lab, mesh, heights, n_classes, radius, sigma_d, sigma_z):
+    """Gaussian distance x DTM-height weighted vote of the labelled cells -> per-class scores."""
+    ny, nx = lab.shape
+    ys, xs = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    w = np.exp(-(ys ** 2 + xs ** 2) / (2 * sigma_d * sigma_d)).astype(np.float32)
+    hmesh = np.where(mesh, heights, 0.0).astype(np.float32)
+    # height weight as a lookup: dz quantised in units of sigma_z, exp(-i^2/2) per unit
+    n_bin = 8                                          # |dz| beyond 8 sigma_z weights ~1e-14
+    lut = np.exp(-(np.arange(-n_bin, n_bin + 1) ** 2) / 2.0).astype(np.float32)
+
+    def shifted(a, dy, dx):
+        out = np.zeros_like(a)
+        y0, y1 = max(0, dy), min(ny, ny + dy)
+        x0, x1 = max(0, dx), min(nx, nx + dx)
+        out[y0:y1, x0:x1] = a[y0 - dy:y1 - dy, x0 - dx:x1 - dx]
+        return out
+
+    scores = np.zeros((n_classes, ny, nx), np.float32)
+    for c in range(n_classes):
+        m = (lab == c) & mesh
+        s = np.zeros((ny, nx), np.float32)
+        for dy in range(-radius, radius + 1):
+            row = w[dy + radius]
+            for dx in range(-radius, radius + 1):
+                ww = float(row[dx + radius])
+                if ww < 1e-5:
+                    continue
+                sm = shifted(m, dy, dx)
+                if sigma_z > 0:
+                    dz = hmesh - shifted(hmesh, dy, dx)
+                    idx = np.clip(np.rint(dz / sigma_z).astype(np.int32), -n_bin, n_bin) + n_bin
+                    s += sm * (ww * lut[idx]).astype(np.float32)
+                else:
+                    s += sm * ww
+        scores[c] = s
+    return scores
+
+
+def smooth_zone_map(labels, mesh, heights, n_classes, radius, sigma_d, sigma_z, min_area):
+    """One scene-wide smooth zone map: vote fill + 3x3 majority + min-area ring pass.
+
+    Starts from the measurement grid (`labels`, measured cells fixed), fills every covered cell with no
+    class from the labelled cells within `radius` (weight = Gaussian distance x Gaussian DTM-height
+    difference), then a 3x3 majority over all labelled cells cleans specks and borders, then every
+    component under `min_area` cells takes the majority label of the ring of cells around it (2 cells
+    wide, repeated until nothing is under the minimum). Returns the map; off-mesh cells stay -1.
+    """
+    ny, nx = labels.shape
+    lab = np.where(mesh, labels, -1).astype(np.int16)
+    scores = _vote_fill(lab, mesh, heights, n_classes, radius, sigma_d, sigma_z)
+    lab[(lab < 0) & mesh] = scores.argmax(0)[(lab < 0) & mesh]
+    counts = np.zeros((n_classes, ny, nx), np.float32)
+    for c in range(n_classes):
+        counts[c] = ndimage.uniform_filter((lab == c).astype(np.float32), size=3)
+    best = counts.argmax(0)
+    has = (lab >= 0) & mesh
+    lab[has] = best[has]
+    struct = np.ones((3, 3), int)
+    for _ in range(3):
+        weak = np.zeros((ny, nx), bool)
+        for c in range(n_classes):
+            comp, n = ndimage.label(lab == c, structure=struct)
+            if n == 0:
+                continue
+            sizes = np.bincount(comp.ravel())
+            small = np.flatnonzero(sizes[1:] < min_area) + 1
+            if small.size:
+                weak |= np.isin(comp, small) & mesh
+        if not weak.any():
+            break
+        wcomp, wn = ndimage.label(weak, structure=struct)
+        for cid in range(1, wn + 1):
+            m = wcomp == cid
+            ring = ndimage.binary_dilation(m, structure=np.ones((5, 5), int)) & ~weak & mesh & (lab >= 0)
+            if not ring.any():
+                continue
+            cnts = np.array([np.count_nonzero(ring & (lab == c)) for c in range(n_classes)])
+            lab[m] = cnts.argmax()
+    return lab
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cloud", required=True, help="coloured cloud (.npz xyz+rgb, coloured .ply, .xyz/.csv 6 cols)")
@@ -347,6 +437,12 @@ def main(argv=None):
     ap.add_argument("--dem", default="",
                     help="terrain stage dem.npz; with it every covered mesh cell with no class of its own "
                          "gets the nearest labelled cell's class (filled cells are marked inferred, not measured)")
+    ap.add_argument("--fill-radius", type=int, default=0,
+                    help="zone-map vote radius in cells; 0 = auto (1/32 of the grid's long side, min 6)")
+    ap.add_argument("--fill-sigma-z", type=float, default=1.0,
+                    help="zone-map vote DTM-height sigma in m (0 disables the height weight)")
+    ap.add_argument("--min-zone-area", type=int, default=0,
+                    help="zone-map minimum zone size in cells; 0 = auto (2/10000 of the mesh cells, min 16)")
     ap.add_argument("--rules", default="", help="JSON overriding DEFAULT_RULES")
     ap.add_argument("--out", required=True, help="zones.npz")
     ap.add_argument("--json", default="", help="zones.json (default: <out>.json)")
@@ -414,13 +510,14 @@ def main(argv=None):
     # shift a measured colour (measurement keeps using the cells it used before the fill).
     mesh_cells = ny * nx
     pre = labels >= 0
+    dem = None
     if a.dem:
-        d = np.load(a.dem)
-        dx0, dy0, dG = float(d["x0"]), float(d["y0"]), float(d["G"])
+        dem = np.load(a.dem)
+        dx0, dy0, dG = float(dem["x0"]), float(dem["y0"]), float(dem["G"])
         if max(abs(dx0 - x0), abs(dy0 - y0), abs(dG - G)) > 1e-3:
             raise SystemExit(f"terrain_materials_classify: dem grid ({dx0}, {dy0}, {dG}) != zones grid "
                              f"({x0}, {y0}, {G}); the DTM and the zones must share one grid")
-        mesh = d["covered"] if "covered" in d.files else np.isfinite(d["dem"])
+        mesh = dem["covered"] if "covered" in dem.files else np.isfinite(dem["dem"])
         mesh_cells = int(mesh.sum())
         if pre.any():
             _, (niy, nix) = ndimage.distance_transform_edt(~pre, return_indices=True)
@@ -428,6 +525,28 @@ def main(argv=None):
             labels[targets] = labels[niy[targets], nix[targets]]
     inferred = (labels >= 0) & ~pre      # cells the coverage fill added: never measured
     n_measured = int((labels >= 0).sum()) - int(inferred.sum())
+
+    # Zone map (one general rule, scene-wide): the measurement grid alone is speckled, so the renders get
+    # one smooth contiguous map - vote fill + 3x3 majority + min-area ring pass over the mesh. Measurement
+    # keeps sampling `labels` (measured cells fixed, inferred excluded), so the map never feeds a
+    # measured colour; without --dem the map is the measurement grid itself.
+    zone_stats, fill_radius, fill_min_area = None, 0, 0
+    if dem is not None:
+        fill_radius = a.fill_radius if a.fill_radius > 0 else max(6, int(round(max(nx, ny) / 32.0)))
+        fill_min_area = a.min_zone_area if a.min_zone_area > 0 else max(16, int(round(mesh_cells * 0.0002)))
+        heights = dem["dem"] if "dem" in dem.files else np.zeros((ny, nx), np.float32)
+        meas = np.where((labels >= 0) & ~inferred, labels, -1).astype(np.int16)   # measured grid only:
+        # the vote must not see the nearest-neighbour fill above, or the map reproduces its shards
+        zmap = smooth_zone_map(meas, mesh, heights, len(class_names), fill_radius, fill_radius / 3.0,
+                               a.fill_sigma_z, fill_min_area)
+        zone_stats = {}
+        for ci, nm in enumerate(class_names):
+            comp, n = ndimage.label(zmap == ci, structure=np.ones((3, 3), int))
+            sizes = np.bincount(comp.ravel())[1:] if n else np.array([0], np.int64)
+            zone_stats[nm] = {"zones": int(n), "min_cells": int(sizes.min()) if n else 0}
+        zone_stats["total_zones"] = sum(zone_stats[nm]["zones"] for nm in class_names)
+    else:
+        zmap = labels
 
     stats = {}
     for ci, nm in enumerate(class_names):
@@ -444,9 +563,13 @@ def main(argv=None):
             "unclassified_cells": int(((labels == -1) & have).sum()),
             "mesh_cells": mesh_cells, "measured_cells": n_measured, "inferred_cells": int(inferred.sum()),
             "coverage": round(int((labels >= 0).sum()) / max(mesh_cells, 1), 3)}
+    if zone_stats:
+        meta["zones"] = zone_stats
+        meta["zone_fill"] = {"radius": fill_radius, "sigma_z": a.fill_sigma_z,
+                             "min_zone_area": fill_min_area}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, inferred=inferred, normals=normals,
-                        npts=npts, cell_rgb=cell_rgb, cell_rgb_norm=cell_rgb_n)
+    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, inferred=inferred, zmap=zmap,
+                        normals=normals, npts=npts, cell_rgb=cell_rgb, cell_rgb_norm=cell_rgb_n)
     jpath = a.json or (os.path.splitext(a.out)[0] + ".json")
     with open(jpath, "w", encoding="utf-8") as fh:
         json.dump({"classes": class_names, "stats": stats, "meta": meta}, fh, indent=1)
@@ -454,6 +577,10 @@ def main(argv=None):
           f"of {ny * nx}, {int(((labels == -1) & have).sum())} unclassified -> {a.out}")
     print(f"terrain_materials_classify: coverage {n_measured} measured + {int(inferred.sum())} inferred "
           f"of {mesh_cells} mesh cells ({int((labels >= 0).sum()) / max(mesh_cells, 1):.0%})")
+    if zone_stats:
+        print(f"terrain_materials_classify: zone map {zone_stats['total_zones']} zones, smallest "
+              f"{min(zone_stats[nm]['min_cells'] for nm in class_names)} cells "
+              f"(fill radius {fill_radius}, min area {fill_min_area})")
     for nm in class_names:
         s = stats[nm]
         print(f"  {nm:<14} {s['n_cells']:>6} cells ({s['share']:.0%})  cloud sRGB {s['cloud_srgb']}")

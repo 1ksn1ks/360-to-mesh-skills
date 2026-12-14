@@ -11,6 +11,10 @@ Log #70 (same day): the zone map covered only ~19 % of the terrain mesh (scatter
 added a scene-wide coverage fill (`--dem`: every uncovered mesh cell gets the nearest labelled cell's
 class, fill-added cells marked `inferred` and never sampled by measure) plus a false-colour
 `zones_top_debug.png` next to the material render; re-run (below).
+Log #71 (same day): the #70 fill's nearest-neighbour map was jagged Voronoi shards (831 components,
+smallest 1 cell) and the lit top render overexposed the measured colours (soil #996952 -> pale peach);
+added one scene-wide smooth zone map (`zmap`: vote fill + 3x3 majority + min-area ring pass over the
+mesh) as the render grid and made `zones_top.png` flat emission of the measured sRGB; re-run (below).
 Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Files (all new; nothing of the terrain branch touched)
@@ -21,6 +25,10 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   (asphalt); 3x3 majority filter; unclassified stays unclassified; stats on the original colours.
   With `--dem` a coverage fill (log #70) gives every covered mesh cell with no class the nearest labelled
   cell's class; fill-added cells are marked `inferred` in zones.npz/zones.json and never sampled by measure.
+  With `--dem` the classifier also writes `zmap` (log #71), the smooth render grid: measured cells fixed,
+  distance x DTM-height weighted vote fill (`--fill-radius` auto 1/32 of the grid, `--fill-sigma-z` 1.0 m),
+  3x3 majority, then a min-area ring pass (`--min-zone-area` auto 2/10000 of the mesh cells); measurement
+  keeps sampling `labels`, so the map never feeds a measured colour.
 - `scripts/terrain_materials_measure.py` — zones + cloud + frames.json -> materials.json: the 5-photo
   rule per class (sample_materials conventions), nearest-hit occlusion, cloud-median fallback flagged.
   Ground gate (log #69, one rule scene-wide): `--dem` (terrain dem.npz) samples only points within
@@ -32,9 +40,11 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   sun+sky swatch preview (Standard view transform); saves via `save_new.save(dir, "terrain_materials")`.
 - `scripts/terrain_materials_selftest.py` — synthetic patch, no Blender: known-good passes, injected
   wrong colours fail (recall collapse), grey patch refuses to guess.
-- `scripts/terrain_materials_render.py` — Blender: zone mesh (quad per classified cell, `tm_<class>`
-  per face, heights from `--dem`) + top-down ortho and two eye-level renders, sun+sky, Standard view,
-  plus a false-colour `zones_top_debug.png` top render (log #70) next to the material render.
+- `scripts/terrain_materials_render.py` — Blender: zone mesh (quad per classified cell from `zmap`,
+  falling back to `labels`, `tm_<class>` per face, heights from `--dem`) + two eye-level renders under
+  sun+sky (Standard view) + two top-down maps: `zones_top.png` as flat emission of each class's measured
+  sRGB (reproduces the measured colour exactly; a lit top view overexposes it) and the false-colour
+  `zones_top_debug.png` next to it (log #70/#71).
 - `references/sources.md` — research citations with licences (AmbientCG/Poly Haven CC0 verified live;
   Semantic3D CC BY-NC-SA verified; nothing copied).
 
@@ -80,6 +90,23 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   false colour per class) + eye_a/b; the whole mesh is mapped, black only outside the DTM.
 - #69 outputs kept in `terrain_materials/v69/`.
 
+### #71 smooth zone map + colour-exact top render (2026-12-14)
+- Diagnosis: the #70 nearest-neighbour fill draws jagged Voronoi shards - 831 components over the four
+  classes, smallest 1 cell, salt-and-pepper in zones_top_debug - because the measured grid itself is
+  speckled (43 % of the 32790 measured cells sit in components under 36 cells). And the lit top render
+  overexposes: soil #996952 rendered [255,188,145] (clipped), asphalt [177,154,137] vs [91,81,75].
+- One scene-wide rule replaces the render grid: `zmap` = measured cells fixed + distance x DTM-height
+  weighted vote fill (radius auto 16 cells = 1/32 of the grid's long side, sigma = radius/3, height
+  sigma 1.0 m) + 3x3 majority over all labelled cells + min-area ring pass (min auto 34 cells =
+  2/10000 of the mesh; a component under it takes the majority label of the 2-cell ring around it,
+  <= 3 passes). Measurement still samples `labels` (32800 measured + 138176 inferred, unchanged), so
+  materials.json comes out byte-identical to #69/#70.
+- After: 128 zones (soil 28, asphalt 42, grass 25, gravel 33), smallest 34 cells, no component under
+  the minimum; zones contiguous, no shards. `zones_top.png` is now flat emission of the measured sRGB:
+  rendered == measured exactly on all four classes (delta 0; soil [153,105,82] = #996952, asphalt
+  [91,81,75] = #5b514b, grass [144,125,91] = #907d5b, gravel [159,111,96] = #9f6f60).
+- #70 outputs kept in `terrain_materials/v70/` (zones.npz/zones.json/materials.json + renders).
+
 ## Verified runs (2026-12-14)
 - Self-test: 21/21 PASS after the #69 gate as well (the gate is off without `--dem`, so the synthetic
   cases exercise the unchanged path).
@@ -87,6 +114,8 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   eye_b re-rendered through bridge 9877 with the gated materials (`--dem terrain/dem.npz`).
 - #70: self-test 21/21 PASS (no `--dem`, fill off); classify+measure+render re-run with the coverage fill
   and `--dem` (numbers above); zones_top_debug.png written next to the material render.
+- #71: self-test 21/21 PASS; classify+measure+render re-run with the smooth zone map and `--dem`
+  (numbers above); measured sRGB byte-identical to #70; rendered top colours delta 0 vs measured.
 - Self-test: 21/21 PASS with the shade-lift on (recall 1.00 every class; colours within 14/255 of
   truth; swapped grass/asphalt recall collapses to 0.00 and is caught; grey patch exits "every
   cluster stayed unclassified").
@@ -104,9 +133,11 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Open
 - Naming thresholds are synthetic-calibrated defaults; calibrate on the real scene's zones (`--rules`).
-- Zone coverage is filled scene-wide (#70): filled cells are `inferred`, so their class is the nearest
-  measured cell's class, not a measurement of that cell - honest for a zone map, but a filled cell's
-  material inherits its neighbour's, not its own.
+- Zone coverage is filled scene-wide (#70): on the measurement grid `labels` a filled cell is `inferred`
+  and carries its nearest measured cell's class, and measure never samples it. The render grid `zmap`
+  (#71) is smoother: its filled cells come from the vote, and its zones have a minimum area - but a
+  filled cell's material still inherits its neighbourhood's, not its own, and where the measured
+  evidence is sparse the map's zone shapes are the vote's, not a measurement.
 - Soil/paving/concrete can merge in deep shadow — honest compromise, shown in the preview.
 - The lighting split (#67) is fixed globally (#68: one-sided shade-lift before k-means + chroma
   naming before brightness). Remaining honest limits: ground farther than the gain cap (2.5x) from
