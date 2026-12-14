@@ -200,6 +200,7 @@ def detect(X, mode, split_deg=None):
 
     out = []
     eps = cfg["eps"]
+    pending = []
     for i, p in enumerate(raw):
         base = np.asarray(sorted(grouped[i]), dtype=np.int64)
         if len(base) < 3:
@@ -209,27 +210,44 @@ def detect(X, mode, split_deg=None):
             idx = base[np.asarray(local, np.int64)]
             if len(idx) < 3:
                 continue
-            if eps:
-                labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(
-                    eps=float(eps), min_points=3, print_progress=False))
-                if labels.size == 0 or not (labels >= 0).any():
-                    continue
-                counts = np.bincount(labels[labels >= 0])
-                idx = idx[labels == int(counts.argmax())]
-                if len(idx) < 3:
-                    continue
-                n, d = _fit_svd(X[idx], up)
-                sigma = _robust_sigma(X[idx] @ n + d)
-                band = 3.0 * sigma
-                limit = band if band > 0.0 else 1e-8
-                idx = idx[np.abs(X[idx] @ n + d) <= limit]
-                if len(idx) < 3:
-                    continue
-                n, d = _fit_svd(X[idx], up)
-            else:
-                n, d = p["n"], p["d"]
-                sigma, band = p["sigma"], p["band"]
-            out.append({"n": np.asarray(n, float), "d": float(d), "idx": np.asarray(idx, np.int64),
+            if not eps:
+                out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]),
+                            "idx": np.asarray(idx, np.int64), "sigma": float(p["sigma"]),
+                            "band": float(p["band"])})
+                continue
+            # The parent patch is only where the horizontal test passed. Fit the face,
+            # then take inliers from the whole cloud: the eave and the ridge lie on the
+            # face and outside that patch (plane-detection-open3d.md, run 49408202802).
+            n, d = _fit_svd(X[idx], up)
+            sigma = _robust_sigma(X[idx] @ n + d)
+            pending.append((n, float(d), 3.0 * sigma))
+    if pending:
+        limits = np.array([b if b > 0.0 else 1e-8 for _n, _d, b in pending], dtype=np.float64)
+        dist = np.column_stack([np.abs(X @ n + d) for n, d, _b in pending])
+        dist = np.where(dist <= limits, dist, np.inf)
+        nearest = dist.min(1)
+        owner = dist.argmin(1)
+        for i, (_n0, _d0, _band0) in enumerate(pending):
+            idx = np.flatnonzero((owner == i) & np.isfinite(nearest))
+            if len(idx) < 3:
+                continue
+            labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(
+                eps=float(eps), min_points=3, print_progress=False))
+            if labels.size == 0 or not (labels >= 0).any():
+                continue
+            counts = np.bincount(labels[labels >= 0])
+            idx = idx[labels == int(counts.argmax())]
+            if len(idx) < 3:
+                continue
+            n, d = _fit_svd(X[idx], up)
+            sigma = _robust_sigma(X[idx] @ n + d)
+            band = 3.0 * sigma
+            limit = band if band > 0.0 else 1e-8
+            idx = idx[np.abs(X[idx] @ n + d) <= limit]
+            if len(idx) < 3:
+                continue
+            n, d = _fit_svd(X[idx], up)
+            out.append({"n": np.asarray(n, float), "d": float(d), "idx": np.asarray(sorted(idx), np.int64),
                         "sigma": float(sigma), "band": float(band)})
     out.sort(key=lambda p: (round(float(X[p["idx"]].mean(0)[0]), 4),
                             round(float(X[p["idx"]].mean(0)[1]), 4),

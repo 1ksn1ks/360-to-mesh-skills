@@ -155,6 +155,22 @@ The spec's step 5 calls `detect_planar_patches(60, 75, 0.75, ...)`. That call is
 
 **Also seen.** The no-Blender job printed `pip install open3d` and exited 2 in the first `detect` call. `import open3d` raises `ImportError` when `libGL.so.1` is missing. The Blender job installs `libgl1` and `libegl1` (ci.yml, the Blender apt line). The no-Blender job did not. Run 49406266079 on main failed the same way on `libEGL.so.1`, and Open3D 0.20 also loads `libusb-1.0`. The spec said CI needed no workflow change. That is wrong on this runner image: the no-Blender job installs `libegl1`, `libgl1`, `libusb-1.0-0` and `libglib2.0-0` before pip. `require_open3d` prints the `ImportError` text and then `pip install open3d`.
 
+### Correction after CI run 49408202802
+
+The normal split is necessary and not sufficient. This is the second fix. 60, 75 and `merge_deg` stay as they are.
+
+**Seen.** Run 49408202802, Blender job (Open3D imported). The no-Blender job exited 2 on `libEGL.so.1`; that library is installed by the merge with main.
+- `test_gable_numbers` named `building.gable` at pitch 34.99° and yaw 30.01°. `eave_over` was 0.231 m (the 0.1 m check wants 0.4 m). `gable_over` was 0.164 m.
+- `test_gable_with_outshot_and_stepped_flats`, `test_opposed_sheds_are_flagged` and `test_known_bad_noise_above_fixed_limit_finds_planes` passed. `test_deterministic` passed.
+- `test_hip_and_flat` returned four planes joined only by hip edges, so the kit was needs-review. `ridge_ok` (`structure_card.py`) did not add a ridge.
+- `test_l_plan_is_needs_review` returned two gables joined by step edges.
+- `test_noise_sweep` at 2 cm returned three planes and two ridges.
+- `test_small_patches_are_not_parts` named the gable and left `minor_patches` empty.
+
+**Cause.** `detect_planar_patches` still returns one thick patch for a symmetric fold. The split fits each face on that patch's points only (`planes_o3d.py`, the piece loop). The patch's in-plane extent is the region that satisfied the horizontal planarity test. The eaves are on the slope and outside that region, so they never enter the face. `volume_part` then measures the overhang from a roof that stops short of the eave (`structure_card.py`, `extent` on the face points). The same missing strip is the ridge and the valley: `ridge_ok` (`structure_card.py`) requires the top of each face to reach the intersection within 0.4 m, and a hip with no ridge is not a hip. Points whose normals fall between the faces become a third plane; when it survives, the gable has two ridges. A chimney inside the thick patch is grouped with those normals and dropped when DBSCAN keeps the largest cluster.
+
+**Change.** After each face is fit, its inliers are taken from the whole cloud passed into `detect`, within that face's own band (3 × 1.4826·MAD). A point inside two bands goes to the nearer plane. DBSCAN then keeps the largest cluster of that face, as before. The band is still measured, not typed. Rooms are unchanged.
+
 ## 4. Tests
 
 Written as general rules.
