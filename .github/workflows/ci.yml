@@ -63,6 +63,8 @@ jobs:
         run: python tests/test_line_edges.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
         run: python tests/test_terrain.py
+      - name: Synthetic site fixture (truth, masks, splat-offset cloud; each broken variant carries its error)
+        run: python tests/test_synthetic_site.py
       - name: Terrain materials self-test (known classes pass, swapped colours fail, grey patch refuses)
         run: python .claude/skills/360-terrain-materials/scripts/terrain_materials_selftest.py
       - name: Learning stores (lessons, local parts library, training log)

@@ -1,0 +1,98 @@
+{
+ "background": [
+  0,
+  0,
+  0
+ ],
+ "palette": [
+  {
+   "rgb": [
+    200,
+    60,
+    60
+   ],
+   "id": "road",
+   "kit": "site.road",
+   "class": "asphalt",
+   "object": "site_road_1"
+  },
+  {
+   "rgb": [
+    230,
+    160,
+    40
+   ],
+   "id": "curb",
+   "kit": "site.curb",
+   "class": "curb",
+   "object": null
+  },
+  {
+   "rgb": [
+    60,
+    180,
+    80
+   ],
+   "id": "lawn",
+   "kit": "site.area",
+   "class": "grass",
+   "object": "site_lawn_1"
+  },
+  {
+   "rgb": [
+    40,
+    90,
+    200
+   ],
+   "id": "tree_1",
+   "kit": "site.tree",
+   "class": "tree",
+   "object": "site_tree_1"
+  },
+  {
+   "rgb": [
+    150,
+    60,
+    200
+   ],
+   "id": "tree_2",
+   "kit": "site.tree",
+   "class": "tree",
+   "object": "site_tree_2"
+  },
+  {
+   "rgb": [
+    30,
+    150,
+    150
+   ],
+   "id": "hedge_1",
+   "kit": "site.hedge",
+   "class": "hedge",
+   "object": "site_hedge_1"
+  },
+  {
+   "rgb": [
+    230,
+    230,
+    70
+   ],
+   "id": "fence_1",
+   "kit": "site.fence",
+   "class": "fence",
+   "object": "site_fence_1"
+  },
+  {
+   "rgb": [
+    230,
+    90,
+    160
+   ],
+   "id": "pole_1",
+   "kit": "site.pole",
+   "class": "pole",
+   "object": "site_pole_1"
+  }
+ ],
+ "note": "synthetic object-ID masks; nearest palette colour within 24/255 = that id, black = none"
+}
