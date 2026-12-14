@@ -153,6 +153,7 @@ def simulate(n_workers, seed=0, ttl=None):
            "killed_jobs_finished": sum(1 for k in killed if st["jobs"][k]["status"] == "done"),
            "idle_while_work": round(idle_work, 4), "makespan_s": round(makespan, 2)}
     print("   ", json.dumps(res), flush=True)
+    _annotate("notice", f"swarm {n_workers}", json.dumps(res))
     return res
 
 
@@ -385,16 +386,29 @@ def test_real_processes():
             (n, {k: v for k, v in per.items() if v != 1}, sorted(set(f"p{i:03d}" for i in range(80)) - set(per)))
 
 
+def _annotate(level, title, msg):
+    """GitHub Actions annotation: readable through the public checks API, unlike the run log."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        msg = str(msg)[:1500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::{level} title={sys.platform} {title}::{msg}", flush=True)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
     for t in tests:
+        t0 = time.time()
         try:
             t()
-            print("  ok   ", t.__name__, flush=True)
+            print("  ok   ", t.__name__, f"{time.time() - t0:.1f} s", flush=True)
         except Exception as exc:  # noqa: BLE001
             bad += 1
+            import traceback
+            tb = traceback.format_exc()
             print("  FAIL ", t.__name__, type(exc).__name__, str(exc)[:800], flush=True)
+            print(tb, flush=True)
+            _annotate("error", t.__name__, f"{type(exc).__name__}: {str(exc)[:800]} after {time.time() - t0:.1f} s\n"
+                                           + tb[-600:])
     print("ALL PASSED" if not bad else f"FAILED: {bad}")
     return 1 if bad else 0
 

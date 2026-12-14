@@ -2,6 +2,7 @@
 
 Status: method chosen, implemented on branch `step-g-pool`
 Fix attempts: 2 before this note (fd25245, 843dd0e). Per the rule, the root cause below was rewritten before attempt 3.
+Attempt 3 (cad115f, this method): CI 49390067248 failed the job-pool step on Linux and Windows. The run log needs a token and the annotations said only "exit code 1", so the failing test is not known yet. The test now writes each failure and each swarm result as a GitHub annotation, which the public checks API can read. No code change is made until that annotation names the failure.
 
 ## 1. Root cause
 
