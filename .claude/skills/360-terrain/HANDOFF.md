@@ -1,7 +1,9 @@
 # 360-terrain HANDOFF (working notes; updated after every step)
 
 ## Status
-Steps 1-3 DONE 2026-12-14 (research, ground filter, DTM). Branch `terrain`. Next: `terrain_mesh.py` (step 4).
+ALL STEPS DONE 2026-12-14 (research -> ground -> DTM -> mesh+colour -> checks -> renders -> attach).
+Branch `terrain`; SKILL.md + README.md + log entry 66 written. Village test outputs in the scene's
+terrain/ + export/village_with_terrain.blend. Nothing scene-specific is in the repo.
 
 ## Data found (reference village, test set only — nothing scene-specific goes in the repo)
 - Dense cloud: `data/splat_full.ply` — 7,539,465 3DGS splats, Brush export, COLMAP training frame
@@ -96,3 +98,21 @@ grid-in/grid-out interface stays swappable for PDAL SMRF or CSF later if either 
   and 2,623 spikes; refine 1/dev 0.9 is the chosen balance (refine 2: RMS 0.99, no further gain).
 - Earlier dem.npz cross-check: ground cells vs the prior 0.5 m dem, median +0.11 m (splat centres sit
   slightly above the surface), consistent.
+- Box-order bug fixed: inventory `box` is [x0,x1,y0,y1] (xxyy), not [x0,y0,x1,y1]. Both footprint
+  loaders now take `--box-order {xyxy,xxyy}`; bases.json + ground_material.json regenerated (C1 church
+  box [-6,-21,12,10], base 0.167; colour #685f4c from 5 frames).
+- terrain_mesh.py: 170,966 verts/167,691 quads -> 17,693 tris (planar 5 deg, budget 150k) ->
+  terrain_v2.blend with --pad-fix (27,812 cells) + measured colour. Pad boxes sorted largest-first so
+  the most specific (smallest) zone wins at its own wall line (overlapping loose boxes otherwise
+  overwrote each other: E11 inside E14, C1 inside W1).
+- terrain_check.py (DTM level): holdout RMS 0.947 m, median 0.01, p95 2.28, max 6.19 (1,790 pts);
+  spikes > 0.5 m: 181; slope p50 2.2 / p95 9.8 / max 32.7 deg; base gaps (interior median vs ring
+  median): median 0.10 m, 60/84 over 0.05 m — the membrane under zones drifts from the surrounding
+  terrain (zones span real variation; ring median is one value).
+- terrain_render.py (final mesh): wall-line gaps vs zone base: median max 0.08 m, 70/84 over 0.05 m,
+  worst E14 1.52 m (its wall line sits inside the overlapping E11 zone — zone ambiguity, not terrain
+  error). Building-derived check (church, footprint from appended mesh, base = p10 of per-object
+  min-z = -0.12 m): terrain gap max 0.187 / med 0.175 m ~= the systematic splat-centre offset
+  (~0.16 m) — contact is good, no floating; the 5 cm target is unreachable dataset-wide because of
+  that offset (effective target ~0.21 m here). Renders: terrain_top.png + 4 corner views, red
+  Freestyle edges (silhouette+border+crease), Standard view transform, workbench engine.

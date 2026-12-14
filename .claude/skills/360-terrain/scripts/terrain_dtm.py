@@ -30,7 +30,8 @@ import numpy as np
 from scipy import ndimage
 
 
-def load_footprints(path):
+def load_footprints(path, order="xyxy"):
+    """boxes as [x0,y0,x1,y1] (order xyxy) or [x0,x1,y0,y1] (order xxyy, e.g. some inventories)."""
     with open(path, "r", encoding="utf-8") as fh:
         doc = json.load(fh)
     items = doc.get("buildings", doc) if isinstance(doc, dict) else doc
@@ -40,7 +41,11 @@ def load_footprints(path):
         bid = it.get("id", "") if isinstance(it, dict) else ""
         if not b or len(b) != 4:
             continue
-        x0, y0, x1, y1 = (float(v) for v in b)
+        v = (float(x) for x in b)
+        if order == "xxyy":
+            x0, x1, y0, y1 = v
+        else:
+            x0, y0, x1, y1 = v
         out.append((bid, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
     return out
 
@@ -94,6 +99,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ground", required=True)
     ap.add_argument("--footprints", default="")
+    ap.add_argument("--box-order", default="xyxy", choices=["xyxy", "xxyy"],
+                    help="footprint box format: [x0,y0,x1,y1] or [x0,x1,y0,y1]")
     ap.add_argument("--max-fill", type=float, default=10.0, help="max hole-fill distance (m)")
     ap.add_argument("--fill-iters", type=int, default=400, help="Laplacian hole-fill iterations")
     ap.add_argument("--smooth", type=float, default=1.5, help="Gaussian sigma in cells (0 = off)")
@@ -175,7 +182,7 @@ def main(argv=None):
         xs = x0 + (np.arange(dem.shape[1]) + 0.5) * G
         ys = y0 + (np.arange(dem.shape[0]) + 0.5) * G
         XX, YY = np.meshgrid(xs, ys)
-        for bid, bx0, by0, bx1, by1 in load_footprints(a.footprints):
+        for bid, bx0, by0, bx1, by1 in load_footprints(a.footprints, a.box_order):
             outer = (XX >= bx0 - a.ring) & (XX <= bx1 + a.ring) & (YY >= by0 - a.ring) & (YY <= by1 + a.ring)
             inner = (XX >= bx0 + a.ring_in) & (XX <= bx1 - a.ring_in) & (YY >= by0 + a.ring_in) & (YY <= by1 - a.ring_in)
             ring = outer & ~inner & covered & np.isfinite(dem)
