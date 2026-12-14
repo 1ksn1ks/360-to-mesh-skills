@@ -45,6 +45,8 @@ jobs:
         run: ruff check --select F,E9 --target-version py38 .
       - name: Street measure (Open3D, synthetic clouds)
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libusb-1.0-0
           python -m pip install open3d
           python tests/test_street_measure.py
       - name: Plugin manifests are valid JSON

@@ -116,3 +116,5 @@ Known-bad (must not come back as a clean measure):
 Each known-bad row is indexed in `tests/known_bad/README.md`. The unit test is `python tests/test_street_measure.py` and must print `ALL PASSED`.
 
 Heavy runs (the detector and any real cloud) go in `HANDOFF.md` under "Run on Ubuntu". GitHub CI installs Open3D and runs the unit test. This machine does not.
+
+CI run 49406266079 failed at `import open3d` with `libEGL.so.1` missing. That is the wheel, not the measure. Open3D's Ubuntu 24.04 docker file installs `libegl1` and `libgl1`. open3d 0.20 also dlopens `libusb-1.0`. The CI step installs those three packages before the import. No measurement threshold changed.
