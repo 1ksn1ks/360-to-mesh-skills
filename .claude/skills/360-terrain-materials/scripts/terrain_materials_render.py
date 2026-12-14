@@ -137,7 +137,7 @@ def main(argv=None):
     ap.add_argument("--dem", default="")
     ap.add_argument("--res", type=int, default=1600)
     a = ap.parse_args(argv)
-    import bpy
+    import bpy  # noqa: F401  (fails fast outside Blender)
     import json
     import numpy as np
     os.makedirs(a.out_dir, exist_ok=True)
