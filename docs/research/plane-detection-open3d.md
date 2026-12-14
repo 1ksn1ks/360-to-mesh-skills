@@ -1,6 +1,6 @@
 # Plane finding with Open3D instead of hand-written RANSAC
 
-Status: implemented in PENDING_HASH. Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A. Qwen tests on Ubuntu (U1, U2).
+Status: implemented in a3b5eb600e508029dd0efdb6c4574af036678624. Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A. Qwen tests on Ubuntu (U1, U2).
 Fix attempts: the hand-written roof RANSAC had six CI rounds (settings log 74, 74b–74f). That is past the two-attempt rule, so this note rewrites the root cause instead of trying a seventh fix.
 
 Line numbers are at main f064657.
