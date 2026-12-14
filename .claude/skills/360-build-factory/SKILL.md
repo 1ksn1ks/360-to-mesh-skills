@@ -12,6 +12,7 @@ Thin deterministic glue (0 LLM tokens, 0 VRAM) around your agent. It never model
 |---|---|
 | [`scripts/artifact_gate.py`](scripts/artifact_gate.py) | the only thing allowed to say "done": exit 0 = pass, 1 = fail (JSON/text report) |
 | [`scripts/factory_runner.py`](scripts/factory_runner.py) | claims buildings from the queue, runs your agent command per worker, gates, repairs, reports |
+| [`scripts/job_pool.py`](scripts/job_pool.py) | one pool for every kind of job: claim, heartbeat, release, with a fencing token |
 | [`scripts/repair_loop.py`](scripts/repair_loop.py) | failure note, attempt budget, part locks (the repair loop's memory) |
 | [`scripts/lessons.py`](scripts/lessons.py) | plain-text lessons from a judge miss that a later attempt clears |
 | [`scripts/parts_library.py`](scripts/parts_library.py) | local parts library; `--export` writes a scrubbed copy and does not upload |
@@ -118,6 +119,17 @@ The queue `scene_type` cell (empty = exterior) is printed on `--dry-run` and wri
 - Released on normal exit, on exceptions, and on SIGINT/SIGTERM/SIGHUP (the runner stops its agents first). A `kill -9` or a power cut leaves the lease behind until it goes stale.
 - Agents outside the runner use the same protocol: `factory_runner.py --claim-status wiki/b05` (exit 3 = live; don't touch), `--claim wiki/b05 --owner NAME [--ttl 14400]` (repeat to renew), `--release wiki/b05 --owner NAME`.
 - `.claim.json` only works on a folder all workers really share (local disk, SMB, NFS). Sync folders (Dropbox, OneDrive, Google Drive) are not atomic: use git branch claims there (see [execution-modes.md](references/execution-modes.md#3-parallel-agent-swarm)).
+
+## Job pool
+Buildings, terrain, materials and checks are kinds of one pool ([scripts/job_pool.py](scripts/job_pool.py)). A kind is a registry entry (the built-ins, plus `<pool>/kinds.json`). Workers are identical. A claim takes the lowest-priority ready job whose needs are done, whose writes overlap no running job, and whose resources the worker offers. Heartbeat and release must present the lease token. A stale lease returns the job to ready, or fails it at `max_attempts`.
+
+`claim` reads `pool.json` only inside the pool lock. An unlocked read holds the file open, and on Windows `os.replace` then fails with WinError 5.
+
+```bash
+python3 scripts/job_pool.py add --pool factory_logs/pool --kind building.card --id card-b01 --args '{"id":"b01"}'
+python3 scripts/job_pool.py worker --pool factory_logs/pool --id W1 --offers cpu=1,blender=1 --exit-when-done
+python3 scripts/job_pool.py status --pool factory_logs/pool
+```
 
 ## Rules the runner enforces
 - Skips rows with **0 photos**, `SKIP` rows, `locked_ids` and buildings with a live `.claim.json`.

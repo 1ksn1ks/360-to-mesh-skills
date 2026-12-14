@@ -82,6 +82,8 @@ jobs:
         run: python tests/test_stage_sessions.py
       - name: Check rules (unseen part unconfirmed, misplaced part fails, disagreement listed and named)
         run: python tests/test_check_rules.py
+      - name: Job pool (leases, fencing, swarms of 1, 8, 64 and 1000, real processes)
+        run: python tests/test_job_pool.py
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
       - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
@@ -112,6 +114,8 @@ jobs:
         run: python tests/test_claims.py
       - name: LLM circuit breaker
         run: python tests/test_llm_breaker.py
+      - name: Job pool (the queue file stays closed across os.replace)
+        run: python tests/test_job_pool.py
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)

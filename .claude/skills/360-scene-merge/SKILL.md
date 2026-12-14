@@ -71,7 +71,7 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
   python3 scripts/splat_check.py check --samples samples.npz --cloud raw/reconstruction/splat.ply \
           --align raw/reconstruction/world_align.json --out factory_logs/splat_check.json --md wiki/splat_check.md
   ```
-  Flags: a gross misfit (median > 1 m), a consistent offset > 0.4 m, a part of >= 10 m2 with median > 1.5 m (stretched
+  Flags: a gross misfit (median > 1 m), a consistent offset > 0.4 m when at least 20% of the samples carry that translation (the closest-point vector is closer to it than to a sliding residual), a part of >= 10 m2 with median > 1.5 m (stretched
   or misplaced, e.g. a roof that runs on to the next building), a box mostly holding other geometry (< 20 % of its splat
   points near the mesh), and a building blend whose active scene holds no `<id>_*` mesh. Keep `--min-opacity` low (0.1).
   With the report at `factory_logs/splat_check.json`, the runner's re-audit restore holds flagged rows back as

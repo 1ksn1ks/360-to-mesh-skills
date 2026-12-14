@@ -20,7 +20,7 @@ ready (or failed once attempts reach max_attempts). Idle workers never spin: the
 (poll_min .. poll_max seconds) and wake as soon as it changes. Low-priority background kinds are claimed only when
 nothing more urgent is claimable, so idle capacity goes to them.
 
-Why this and not a library (settings log 77): persist-queue (SQLiteAckQueue: ack/nack, no lease expiry) and
+Why this and not a library (settings log 80): persist-queue (SQLiteAckQueue: ack/nack, no lease expiry) and
 litequeue (SQLite, READY/LOCKED/DONE, locked rows are released by hand) have no heartbeat-expiry leases; huey's
 SqliteHuey runs decorated Python functions in its own consumer and has no dependency graph or write-set guard;
 Celery and Ray need a broker or a cluster runtime (Redis/RabbitMQ, raylet/GCS) for jobs that run minutes to hours
@@ -241,11 +241,7 @@ def claimable(st, offers):
 
 
 def claim(pool, owner, offers, ttl):
-    peek = load(pool)                                       # unlocked look first: idle workers rarely take the lock
-    now = time.time()
-    stale = any(j["status"] == "running" and j["lease"] and j["lease"]["expiry"] < now for j in peek["jobs"].values())
-    if not stale and not claimable(peek, offers):
-        return None
+    # Read the queue only under the lock. An open handle makes os.replace raise WinError 5 on Windows.
     with PoolLock(pool):
         st = load(pool)
         now = time.time()

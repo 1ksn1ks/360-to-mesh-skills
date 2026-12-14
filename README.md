@@ -166,6 +166,8 @@ Expected: a warning naming `--yolo`, then the placeholder rows (`b01` and `b02` 
 
 On the synthetic scene the only row is already `DONE`, so the same dry-run reports `b01 -> done`.
 
+One job pool runs buildings, terrain, materials and checks as registered kinds of the same queue. Workers claim under the pool lock, heartbeat a fencing token, and release with that token. The commands are in [360-build-factory](.claude/skills/360-build-factory/SKILL.md#job-pool).
+
 Cloud, one GPU, and multi-machine recipes: [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md).
 
 An optional blind judge (`artifact_gate.py --visual-judge-url`, any OpenAI-compatible vision endpoint) is off by default: `gate.visual_judge_mode` is `off`, `advisory` (a note next to `HANDOFF.md`, never a failure) or `block`. Colour is checked in code instead (`gate.colour_check`: shader colour vs the measured photo median, CIEDE2000 <= 13). A small local GPU is for the desktop and Blender, not for a judge. The gate itself picks the best-aligned fit frames, renders them into `gate_judge/`, and scores those sheets. Files in `qa/` are not the judged set. Fewer than 3 frames fails, and the default fail ratio is 0.34. Details are in [360-build-factory](.claude/skills/360-build-factory/SKILL.md).
