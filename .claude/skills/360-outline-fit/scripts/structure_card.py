@@ -207,25 +207,33 @@ def ransac_planes(R, o, rng):
 
 
 def absorb_on_larger(R, planes, o):
-    """a smaller patch whose points already lie on a larger plane is that plane, not a second face.
+    """hand a patch back to the larger planes its points already lie on.
 
-    Schnabel, Wahl and Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape, and the
-    shape is refit on its support. A real neighbouring roof (hip end, lean-to, step) sits outside that band.
-    Original code; their reference implementation is research-only and is not used.
+    Schnabel, Wahl and Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape.
+    A level eave ring is the bottom of the slopes, and a second patch of one slope is that slope. Each point
+    goes to the larger plane it is closest to. A real neighbour (hip end, lean-to, stepped flat) sits outside
+    the band. Original code; their reference implementation is research-only and is not used.
     """
     changed = True
     while changed and len(planes) > 1:
         changed = False
-        big = max(range(len(planes)), key=lambda i: len(planes[i][2]))
-        nb, db, ib = planes[big]
-        for j in range(len(planes)):
-            if j == big:
-                continue
+        for j in sorted(range(len(planes)), key=lambda i: len(planes[i][2])):
             Q = R[planes[j][2]]
-            if np.median(np.abs(Q @ nb + db)) >= o["ransac_thr"]:
+            larger = [i for i in range(len(planes)) if len(planes[i][2]) > len(planes[j][2])]
+            if not larger:
                 continue
-            n, d = fit_plane(R[np.r_[ib, planes[j][2]]])
-            planes[big] = [n, d, np.r_[ib, planes[j][2]]]
+            dist = np.column_stack([np.abs(Q @ planes[i][0] + planes[i][1]) for i in larger])
+            nearest = dist.min(1)
+            if float((nearest < o["ransac_thr"]).mean()) < 0.6:
+                continue
+            owners = dist.argmin(1)
+            for k, i in enumerate(larger):
+                take = np.flatnonzero((owners == k) & (nearest < o["ransac_thr"]))
+                if not len(take):
+                    continue
+                idx = np.r_[planes[i][2], planes[j][2][take]]
+                n, d = fit_plane(R[idx])
+                planes[i] = [n, d, idx]
             del planes[j]
             changed = True
             break
