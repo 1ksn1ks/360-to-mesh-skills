@@ -13,9 +13,10 @@ What it does (domain "building")
   3. roof surface: per --cell the top points (within --top-band of the cell's high percentile) above ground +
      --min-roof-h; facade points stay for step 6.
   4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
-     least-squares refit. A point is an inlier only when its grid cell is one plane and that cell's normal is within
-     --normal-deg of the hypothesis (the hard test in Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5).
-     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
+     least-squares refit. A hypothesis is scored only on cells whose normal is within --normal-deg
+     (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5); the winning plane then keeps every point
+     within the distance threshold, so the eave is not dropped. Patches merge when each lies on the other's
+     plane. Open3D's segment_plane is not needed; numpy only.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -47,7 +48,7 @@ from scipy import ndimage
 SCHEMA = "structure-card/1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, ransac_thr=0.12, ransac_iter=400, min_plane_pts=40,
-                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, merge_deg=20.0, merge_off=0.25,
+                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, normal_rms=0.05, merge_deg=6.0, merge_off=0.25,
                 merge_gap=2.0, step_m=0.35,
                 level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0, min_explained=0.6, seed=0)
 
@@ -213,8 +214,8 @@ def ransac_planes(R, o, rng):
     planes = []
     while len(left) >= o["min_plane_pts"] and len(planes) < o["max_planes"]:
         Q = R[left]
-        cn = cell_normals(Q, o["cell"], o["ransac_thr"])
-        best_in = None
+        cn = cell_normals(Q, o["cell"], o["normal_rms"])
+        best = None                                                 # (score, normal, distance inliers)
         for _ in range(o["ransac_iter"]):
             s = rng.integers(len(Q))
             near = np.flatnonzero(np.abs(Q[:, :2] - Q[s, :2]).max(1) < 3.0)
@@ -230,23 +231,23 @@ def ransac_planes(R, o, rng):
                 n = -n
             if tilt_deg(n) > o["max_slope_deg"]:
                 continue
-            inl = np.flatnonzero(np.abs((Q - tri[0]) @ n) < o["ransac_thr"])
-            inl = with_normal(cn, inl, n, cos_thr)
-            if best_in is None or len(inl) > len(best_in):
-                best_in = inl
-        if best_in is None or len(best_in) < o["min_plane_pts"]:
+            dist_inl = np.flatnonzero(np.abs((Q - tri[0]) @ n) < o["ransac_thr"])
+            score = len(with_normal(cn, dist_inl, n, cos_thr))       # vote with the normal; do not drop the eave
+            if best is None or score > best[0]:
+                best = (score, n, dist_inl)
+        if best is None or best[0] < o["min_plane_pts"]:
             break
-        n, d = fit_plane(Q[best_in])
-        inl = np.flatnonzero(np.abs(Q @ n + d) < o["ransac_thr"])
-        inl = with_normal(cn, inl, n, cos_thr)
+        agree = with_normal(cn, best[2], best[1], cos_thr)
+        n, d = fit_plane(Q[agree if len(agree) >= 3 else best[2]])
+        inl = np.flatnonzero(np.abs(Q @ n + d) < o["ransac_thr"])    # the winning plane keeps every point on it
         if len(inl) < o["min_plane_pts"]:
-            left = np.delete(left, best_in[: max(1, len(best_in) // 10)])
+            left = np.delete(left, best[2][: max(1, len(best[2]) // 10)])
             continue
         lab, nlab = grid_components(Q[inl], o["cell"])
         if nlab > 1:
             inl = inl[lab == np.bincount(lab)[1:].argmax() + 1]
         if len(inl) < o["min_plane_pts"]:
-            left = np.delete(left, best_in[: max(1, len(best_in) // 10)])
+            left = np.delete(left, best[2][: max(1, len(best[2]) // 10)])
             continue
         n, d = fit_plane(Q[inl])
         if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip after the refit: not roof
