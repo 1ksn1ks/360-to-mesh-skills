@@ -631,7 +631,8 @@ def test_sighup_is_ignored():
 
 def test_gate_cmd_gains_slot_only_when_enabled():
     cfg = {"min_blends": 3, "min_qa_images": 12, "_queue": "q.md", "_vlm_slot": "",
-           "gate": {"visual_judge_url": "http://127.0.0.1:9/v1/chat/completions", "visual_judge_model": "qa-judge"}}
+           "gate": {"visual_judge_url": "http://127.0.0.1:9/v1/chat/completions", "visual_judge_model": "qa-judge",
+                    "visual_judge_mode": "block"}}
     cmd = fr.gate_cmd(cfg, "wiki/b01")
     _ok("--vlm-slot-dir" not in cmd and "--visual-judge-url" in cmd, cmd)
     _ok("--visual-judge-max-fail-ratio" not in cmd, cmd)

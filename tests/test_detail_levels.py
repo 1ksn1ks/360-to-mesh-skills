@@ -51,6 +51,7 @@ def scene(tmp, b01_detail="High", tris=9000):
     (s / "wiki" / "index.md").write_text(QUEUE.replace("| 3 | High |", f"| 3 | {b01_detail} |"), encoding="utf-8")
     exe = json.dumps(str(fake_blender(tmp, tris)))
     cfg_text = TEMPLATE.read_text(encoding="utf-8").replace('"blender": null', f'"blender": {exe}')
+    cfg_text = cfg_text.replace('"colour_check": true', '"colour_check": false')   # no photos to measure here
     (s / "factory.config.json").write_text(cfg_text, encoding="utf-8")
     return s
 

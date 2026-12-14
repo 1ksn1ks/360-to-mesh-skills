@@ -423,7 +423,8 @@ DEFAULTS = {
     "repair": {"lock_checks": list(repair_loop.DEFAULT_LOCK_CHECKS)},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
-GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m")
+GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
+             "colour_check", "colour_max_de")
 
 
 def resolve_toolkit(td, root, base):
@@ -475,9 +476,10 @@ def gate_cmd(cfg, rel_dir):
     """The exact gate command the agent must run (absolute script path, same options as the factory uses)."""
     g = cfg.get("gate") or {}
     flags = [f"--min-blends {cfg['min_blends']}", f"--min-qa {cfg['min_qa_images']}"]
-    flags += [f'{flag} "{judge_opt(cfg, key)}"' for key, flag in JUDGE_FLAGS if judge_opt(cfg, key) not in (None, "")
-              and (key == "visual_judge_url" or judge_opt(cfg, "visual_judge_url"))]
-    if cfg.get("_vlm_slot") and judge_opt(cfg, "visual_judge_url"):
+    if judge_mode(cfg) != "off":
+        flags += [f'{flag} "{judge_opt(cfg, key)}"' for key, flag in JUDGE_FLAGS if judge_opt(cfg, key) not in (None, "")]
+        flags.append(f"--visual-judge-mode {judge_mode(cfg)}")
+    if cfg.get("_vlm_slot") and judge_mode(cfg) != "off":
         flags.append(f'--vlm-slot-dir "{cfg["_vlm_slot"]}"')
     if g.get("strict"):
         flags.append("--strict")
@@ -494,6 +496,12 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
+    if g.get("colour_check"):
+        flags.append("--colour-check")
+        if g.get("colour_max_de"):
+            flags.append(f"--colour-max-de {g['colour_max_de']}")
+        if g.get("blender") and not g.get("mesh_check"):
+            flags.append(f'--blender "{g["blender"]}"')
     mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
     if mode in ("warn", "block"):
         flags.append(f"--edge-gate-mode {mode}")
@@ -505,7 +513,8 @@ JUDGE_FLAGS = (("visual_judge_url", "--visual-judge-url"), ("visual_judge_model"
                ("visual_judge_timeout", "--visual-judge-timeout"),
                ("visual_judge_frames", "--judge-frames"),
                ("visual_judge_min_frames", "--min-judge-frames"),
-               ("visual_judge_seed", "--visual-judge-seed"))
+               ("visual_judge_seed", "--visual-judge-seed"),
+               ("visual_judge_prompt", "--visual-judge-prompt"))
 
 
 def judge_opt(cfg, key):
@@ -514,12 +523,21 @@ def judge_opt(cfg, key):
     return g[key] if g.get(key) not in (None, "") else cfg.get(key)
 
 
+def judge_mode(cfg):
+    """gate.visual_judge_mode: off (default) | advisory | block. off, or no visual_judge_url, = no judge call."""
+    mode = str(judge_opt(cfg, "visual_judge_mode") or "off").lower()
+    if mode not in visual_judge.MODES:
+        raise SystemExit(f"gate.visual_judge_mode {mode!r}: use one of {visual_judge.MODES}")
+    return mode if judge_opt(cfg, "visual_judge_url") else "off"
+
+
 def with_visual_judge(check):
     """the runner's gate check + the optional blind VLM judge, with the same options as the worker's gate command."""
     def run(cfg, bdir):
         rep = check(cfg, bdir)
         url = judge_opt(cfg, "visual_judge_url")
-        if url:
+        if judge_mode(cfg) != "off":
+            visual_judge.load_prompt(judge_opt(cfg, "visual_judge_prompt"))
             g = cfg.get("gate") or {}
             ratio, tmo = judge_opt(cfg, "visual_judge_max_fail_ratio"), judge_opt(cfg, "visual_judge_timeout")
             n, minimum = judge_opt(cfg, "visual_judge_frames"), judge_opt(cfg, "visual_judge_min_frames")
@@ -534,7 +552,7 @@ def with_visual_judge(check):
                 blender=g.get("blender") or os.environ.get("BLENDER"),
                 n=4 if n is None else int(n), min_frames=3 if minimum is None else int(minimum),
                 seed=visual_judge.DEFAULT_SEED if seed is None else int(seed),
-                collection=g.get("collection"), slot_dir=cfg.get("_vlm_slot") or "", **sanity)
+                collection=g.get("collection"), slot_dir=cfg.get("_vlm_slot") or "", mode=judge_mode(cfg), **sanity)
         return rep
     return run
 

@@ -254,8 +254,29 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
 
 
 # ----------------------------------------------------------------------------- gate
+def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
+    """measured colours (qa/materials_*.json from sample_materials.py) vs the newest .blend's shader colours.
+    Returns (ok or None when there is nothing to check, line, result)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "360-visual-qa" / "scripts"))
+    import colour_check
+    found = sorted((Path(bdir) / "qa").glob("materials_*.json"), key=lambda p: p.stat().st_mtime)
+    if not found:
+        return False, ("colour_check: no measured colours (qa/materials_<id>.json from 360-visual-qa/scripts/"
+                       "sample_materials.py --json); colour cannot be checked"), None
+    measured = json.loads(found[-1].read_text(encoding="utf-8"))
+    shaders = None
+    if newest is not None:
+        try:
+            shaders = colour_check.shader_colours(newest, blender or os.environ.get("BLENDER") or "blender", collection)
+        except (OSError, RuntimeError) as exc:
+            return False, f"colour_check: could not read shader colours from {newest.name}: {exc}", None
+    res = colour_check.check(measured, shaders, **({"max_de": float(max_de)} if max_de else {}))
+    return res["ok"], colour_check.report_line(res), res
+
+
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
-                   mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0):
+                   mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
+                   colour_check=False, colour_max_de=None):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -374,6 +395,13 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    checks["colour_check"] = None
+    colour = None
+    if colour_check:
+        ok, line, colour = run_colour_check(bdir, newest, blender, collection, colour_max_de)
+        checks["colour_check"] = ok
+        if not ok:
+            missing.append(line)
     if DETAIL["warn_below_tris"] and mesh_report:
         import detail_levels
         w = detail_levels.triangle_warning(mesh_report, DETAIL["warn_below_tris"])
@@ -381,7 +409,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
-            "passed_objects": passed_objects}
+            "passed_objects": passed_objects, "colour_check": colour}
 
 
 def main(argv=None):
@@ -397,6 +425,10 @@ def main(argv=None):
                     help="apply the level's preset to every option not typed here (high: 6 blends, 24 QA images, "
                          "--strict, --mesh-check --max-tris 60000)")
     ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
+    ap.add_argument("--colour-check", action="store_true",
+                    help="fail materials whose shader colour is more than --colour-max-de (CIEDE2000) from the colour "
+                         "sample_materials.py measured (qa/materials_*.json)")
+    ap.add_argument("--colour-max-de", type=float, default=None, help="default 13 (settings log entry 73)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
     ap.add_argument("--max-tris", type=int, default=15000)
     ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
@@ -408,6 +440,11 @@ def main(argv=None):
                     help="blind VLM judge of the gate-rendered sheets (not qa/sbs_*): OpenAI-compatible "
                          "/v1/chat/completions URL (default empty = skipped)")
     ap.add_argument("--visual-judge-model", default="qa-judge", help="model name for the visual judge")
+    ap.add_argument("--visual-judge-mode", choices=("off", "advisory", "block"), default="block",
+                    help="with --visual-judge-url: block fails the gate (default), advisory only writes JUDGE_NOTE.md "
+                         "and a warning, off skips the judge")
+    ap.add_argument("--visual-judge-prompt", default="",
+                    help="file with the judge prompt: JSON {system, prompt} or plain text (default: built-in)")
     ap.add_argument("--visual-judge-max-fail-ratio", type=float, default=0.34,
                     help="fail when failing judged frames / all judged frames >= this (default 0.34)")
     ap.add_argument("--visual-judge-timeout", type=float, default=120, help="seconds per judge request (default 120)")
@@ -440,7 +477,8 @@ def main(argv=None):
         DETAIL["warn_below_tris"] = detail_levels.apply_to_gate_args(
             a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
-                         a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m)
+                         a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
+                         a.colour_check, a.colour_max_de)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -450,14 +488,16 @@ def main(argv=None):
             sys.path.insert(0, str(scripts))
         import line_edges
         line_edges.apply_to_report(rep, bdir, a.edge_gate_mode, log=print)
-    if a.visual_judge_url:
+    if a.visual_judge_url and a.visual_judge_mode != "off":
         import visual_judge
+        visual_judge.load_prompt(a.visual_judge_prompt)
         visual_judge.apply_to_report(
             rep, bdir, a.visual_judge_url, a.visual_judge_model, a.visual_judge_max_fail_ratio,
             a.visual_judge_timeout, blender=a.blender, n=a.judge_frames, min_frames=a.min_judge_frames,
             seed=a.visual_judge_seed, collection=a.collection, uniform_frac=a.judge_uniform_frac,
             flat_frac=a.judge_flat_frac, black_frac=a.judge_black_frac, black_level=a.judge_black_level,
-            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, min_px=a.judge_min_px, slot_dir=a.vlm_slot_dir)
+            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, min_px=a.judge_min_px, slot_dir=a.vlm_slot_dir,
+            mode=a.visual_judge_mode)
     if a.json:
         print(json.dumps(rep, indent=2))
     else:
@@ -467,6 +507,8 @@ def main(argv=None):
             print(f"  [{'x' if c[k] else ' '}] {k}")
         if c["mesh_check"] is not None:
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        if c.get("colour_check") is not None:
+            print(f"  [{'x' if c['colour_check'] else ' '}] colour_check")
         if c.get("line_edges") is not None:
             print(f"  [{'x' if c['line_edges'] else ' '}] line_edges")
         if rep.get("visual_judge"):

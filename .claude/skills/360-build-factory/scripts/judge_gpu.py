@@ -60,7 +60,7 @@ def settings(cfg):
         ratio = float(cfg["visual_judge_max_fail_ratio"])
     return {"enabled": enabled, "url": url, "model": model, "timeout": float(timeout),
             "scout": bool(block.get("scout", True)), "photo_tag": bool(block.get("photo_tag", True)),
-            "reaudit": bool(block.get("reaudit", True)), "slot_dir": slot if enabled else "",
+            "reaudit": bool(block.get("reaudit", False)), "slot_dir": slot if enabled else "",
             "frames": str(root / (block.get("frames_path") or "raw/frames.json")),
             "photo_index": str(root / (block.get("photo_index_path") or "raw/photo_index.json")),
             "frames_rel": block.get("frames_path") or "",

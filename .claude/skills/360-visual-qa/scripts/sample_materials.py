@@ -38,6 +38,20 @@ SKILLS = HERE.parents[1]
 
 
 # ============================================================================= inside Blender
+def base_color(m, bsdf):
+    """the material's Base Color in linear RGB: the Principled input, or the colour node wired into it, else the
+    viewport colour. NaN when it is driven by a texture or attribute (no single colour to compare)."""
+    if bsdf is None:
+        return [float(v) for v in m.diffuse_color[:3]]
+    inp = bsdf.inputs["Base Color"]
+    if not inp.is_linked:
+        return [float(v) for v in inp.default_value[:3]]
+    node = inp.links[0].from_node
+    if node.type == "RGB":
+        return [float(v) for v in node.outputs[0].default_value[:3]]
+    return [float("nan")] * 3
+
+
 def dump(out, collection=None):
     import bpy
     import numpy as np
@@ -50,7 +64,7 @@ def dump(out, collection=None):
         objs = list(c.all_objects)
     else:
         objs = list(bpy.context.scene.objects)
-    names, props, tris, mids = [], [], [], []
+    names, props, tris, mids, base = [], [], [], [], []
     for o in objs:
         if o.hide_render or o.type not in ("MESH", "CURVE", "SURFACE", "FONT", "META"):
             continue
@@ -74,13 +88,16 @@ def dump(out, collection=None):
                     met = float(b.inputs["Metallic"].default_value) if b else float(m.metallic)
                     rough = float(b.inputs["Roughness"].default_value) if b else float(m.roughness)
                     props.append([met, rough])
+                    base.append(base_color(m, b))
                 else:
                     props.append([0.0, 0.5])
+                    base.append([float("nan")] * 3)
             tris.append([list(vw[i]) for i in t.vertices])
             mids.append(names.index(key))
         oe.to_mesh_clear()
     np.savez_compressed(out, tris=np.asarray(tris, np.float64).reshape(-1, 3, 3), mat=np.asarray(mids, np.int32),
-                        names=np.asarray(names), props=np.asarray(props, np.float64).reshape(-1, 2))
+                        names=np.asarray(names), props=np.asarray(props, np.float64).reshape(-1, 2),
+                        base=np.asarray(base, np.float64).reshape(-1, 3))
     print(f"sample_materials: dumped {len(tris)} triangles, {len(names)} materials -> {out}")
 
 
@@ -91,6 +108,53 @@ def srgb_to_lin(c):
     import numpy as np
     c = np.asarray(c, np.float64) / 255.0
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _lab(srgb8):
+    import numpy as np
+    lin = srgb_to_lin(srgb8)
+    M = np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750],
+                  [0.0193339, 0.1191920, 0.9503041]])
+    xyz = M @ lin / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > (6 / 29) ** 3, np.cbrt(xyz), xyz / (3 * (6 / 29) ** 2) + 4 / 29)
+    return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
+
+
+def delta_e2000(srgb_a, srgb_b):
+    """CIEDE2000 colour difference of two 8-bit sRGB colours (Sharma, Wu, Dalal 2005, Color Res. Appl. 30(1))."""
+    return delta_e2000_lab(_lab(srgb_a), _lab(srgb_b))
+
+
+def delta_e2000_lab(lab1, lab2):
+    import math
+    L1, a1, b1 = (float(v) for v in lab1)
+    L2, a2, b2 = (float(v) for v in lab2)
+    C1, C2 = math.hypot(a1, b1), math.hypot(a2, b2)
+    Cb = (C1 + C2) / 2
+    G = 0.5 * (1 - math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7)))
+    a1p, a2p = (1 + G) * a1, (1 + G) * a2
+    C1p, C2p = math.hypot(a1p, b1), math.hypot(a2p, b2)
+    h1p = math.degrees(math.atan2(b1, a1p)) % 360
+    h2p = math.degrees(math.atan2(b2, a2p)) % 360
+    dLp, dCp = L2 - L1, C2p - C1p
+    dh = 0.0 if C1p * C2p == 0 else (h2p - h1p if abs(h2p - h1p) <= 180 else
+                                      h2p - h1p - 360 if h2p > h1p else h2p - h1p + 360)
+    dHp = 2 * math.sqrt(C1p * C2p) * math.sin(math.radians(dh / 2))
+    Lbp, Cbp = (L1 + L2) / 2, (C1p + C2p) / 2
+    if C1p * C2p == 0:
+        hbp = h1p + h2p
+    elif abs(h1p - h2p) <= 180:
+        hbp = (h1p + h2p) / 2
+    else:
+        hbp = (h1p + h2p + 360) / 2 if h1p + h2p < 360 else (h1p + h2p - 360) / 2
+    T = (1 - 0.17 * math.cos(math.radians(hbp - 30)) + 0.24 * math.cos(math.radians(2 * hbp))
+         + 0.32 * math.cos(math.radians(3 * hbp + 6)) - 0.20 * math.cos(math.radians(4 * hbp - 63)))
+    dth = 30 * math.exp(-(((hbp - 275) / 25) ** 2))
+    Rc = 2 * math.sqrt(Cbp ** 7 / (Cbp ** 7 + 25 ** 7))
+    Sl = 1 + 0.015 * (Lbp - 50) ** 2 / math.sqrt(20 + (Lbp - 50) ** 2)
+    Sc, Sh = 1 + 0.045 * Cbp, 1 + 0.015 * Cbp * T
+    Rt = -math.sin(math.radians(2 * dth)) * Rc
+    return math.sqrt((dLp / Sl) ** 2 + (dCp / Sc) ** 2 + (dHp / Sh) ** 2 + Rt * (dCp / Sc) * (dHp / Sh))
 
 
 def lin_to_srgb(x):
@@ -110,7 +174,8 @@ def load_mesh(a):
             for i in range(1, len(P) - 1):                  # fan: polygons must be planar and convex
                 tris.append([P[0], P[i], P[i + 1]])
                 mids.append(len(names) - 1)
-        return np.asarray(tris), np.asarray(mids), names, np.full((len(names), 2), np.nan)
+        return (np.asarray(tris), np.asarray(mids), names, np.full((len(names), 2), np.nan),
+                np.full((len(names), 3), np.nan))
     path = a.mesh
     tmp = None
     if a.blend:
@@ -123,7 +188,8 @@ def load_mesh(a):
         if r.returncode != 0 or os.path.getsize(path) == 0:
             raise SystemExit("sample_materials: Blender dump failed\n" + (r.stdout + r.stderr)[-3000:])
     d = np.load(path)
-    out = d["tris"], d["mat"], [str(n) for n in d["names"]], d["props"]
+    base = d["base"] if "base" in d.files else np.full((len(d["names"]), 3), np.nan)
+    out = d["tris"], d["mat"], [str(n) for n in d["names"]], d["props"], base
     d.close()
     if tmp:
         os.unlink(tmp.name)
@@ -248,7 +314,7 @@ def main(argv=None):
         allow = photo_tag.listed_frames(a.frame_list)
         if not allow:
             raise SystemExit(f"sample_materials: {a.frame_list} names no frames")
-    tris, mids, names, props = load_mesh(a)
+    tris, mids, names, props, base = load_mesh(a)
     if not len(tris):
         raise SystemExit("sample_materials: no triangles to sample")
     want = [m.strip() for m in a.materials.split(",")] if a.materials else names
@@ -293,7 +359,11 @@ def main(argv=None):
         if mad > a.max_mad:
             warn.append(f"frames disagree (MAD {mad:.1f} > {a.max_mad}): shadows, a wrong area or white balance")
         pm = props[names.index(m)] if m in names else [np.nan, np.nan]
+        bm = base[names.index(m)] if m in names else np.full(3, np.nan)
+        model = None if np.isnan(bm).any() else [round(float(v), 4) for v in bm]
         result[m] = {"hex": hexc, "srgb": [int(round(v)) for v in srgb], "linear": [round(float(v), 4) for v in med],
+                     "model_linear": model,
+                     "delta_e": None if model is None else round(delta_e2000(srgb, lin_to_srgb(bm)), 2),
                      "n": len(o), "mad_srgb": round(mad, 1), "warnings": warn,
                      "metallic": None if np.isnan(pm[0]) else round(float(pm[0]), 3),
                      "roughness": None if np.isnan(pm[1]) else round(float(pm[1]), 3),

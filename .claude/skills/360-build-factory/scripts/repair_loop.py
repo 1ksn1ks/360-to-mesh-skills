@@ -193,7 +193,7 @@ def _hygiene_part(line):
                          ("walk-around", "walk"), ("walk*", "walk"), ("close-up", "closeup"),
                          ("closeup", "closeup"), ("handoff", "handoff"), ("invalid file", "invalid"),
                          ("qa image", "qa"), (".blend", "blend"), ("0 photos", "photos"),
-                         ("mesh_check", "mesh")):
+                         ("mesh_check", "mesh"), ("colour_check", "colour")):
         if needle in low:
             return part
     return "gate"
@@ -214,7 +214,7 @@ _EXPECTED = {
     "mesh": "mesh_check passes: closed solid, on the building, not floating, no other building's meshes",
     "gate": "the artifact gate passes",
     "alignment": "model outline, roof line and openings sit on the photo",
-    "colour": "model roof and wall colours match the photo",
+    "colour": "model roof and wall colours match the photo (shader colour within the colour check dE of the measured median)",
     "lines": "strong photo lines offset from the model are geometry, or are stated as not geometry (shadow, stain, open door)",
 }
 
@@ -234,7 +234,8 @@ def failures_from_report(rep):
     """gate report -> [{part, view, expected, saw, source}]. Passing judge frames are skipped."""
     rep = rep or {}
     out = []
-    for frame in (rep.get("visual_judge") or {}).get("frames") or []:
+    vj = rep.get("visual_judge") or {}
+    for frame in ([] if vj.get("mode") == "advisory" else vj.get("frames") or []):   # advisory: never a failure
         if frame.get("ok"):
             continue
         view = frame.get("frame") or ""

@@ -373,10 +373,12 @@ def test_factory_wiring():
         cfg = dict(base, gate={"strict": True})
         assert "--visual-judge" not in fr.gate_cmd(cfg, "wiki/b01")
         cfg["gate"].update(visual_judge_url=url, visual_judge_model="mock-vlm", visual_judge_max_fail_ratio=0.5)
+        assert "--visual-judge" not in fr.gate_cmd(cfg, "wiki/b01"), "a URL alone leaves the judge off"
+        cfg["gate"]["visual_judge_mode"] = "block"
         cmd = fr.gate_cmd(cfg, "wiki/b01")
         assert f'--visual-judge-url "{url}"' in cmd and '--visual-judge-model "mock-vlm"' in cmd \
             and '--visual-judge-max-fail-ratio "0.5"' in cmd, cmd
-        top = dict(base, gate={}, visual_judge_url=url)      # top-level works too
+        top = dict(base, gate={}, visual_judge_url=url, visual_judge_mode="block")      # top-level works too
         assert f'--visual-judge-url "{url}"' in fr.gate_cmd(top, "wiki/b01")
         with tempfile.TemporaryDirectory() as tmp:
             b = building(tmp, bad={0, 1, 2})

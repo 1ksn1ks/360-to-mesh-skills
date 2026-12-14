@@ -167,6 +167,42 @@ def _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, prior
     return _content(data)
 
 
+MODES = ("off", "advisory", "block")
+NOTE_FILE = "JUDGE_NOTE.md"
+
+
+def load_prompt(path):
+    """replace the judge's system text and prompt from a file: JSON {"system": ..., "prompt": ...} (either key may
+    be left out) or plain text (= the prompt). The reply must still be the JSON object frame_verdict reads."""
+    global SYSTEM, PROMPT
+    if not path:
+        return
+    text = Path(path).read_text(encoding="utf-8")
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        obj = None
+    if isinstance(obj, dict):
+        SYSTEM = obj.get("system") or SYSTEM
+        PROMPT = obj.get("prompt") or PROMPT
+    elif text.strip():
+        PROMPT = text
+
+
+def write_note(bdir, res):
+    """advisory mode: a short note next to HANDOFF.md. Never FAILURE.md, the queue or the locks."""
+    lines = [f"# Visual judge (advisory, does not fail the gate) - {res.get('fails', 0)}/{res.get('total', 0)} "
+             f"frame(s) flagged, model {res.get('model')}", ""]
+    if res.get("error"):
+        lines.append(f"- judge error: {res['error']}")
+    for f in res.get("frames") or []:
+        if not f.get("ok"):
+            lines.append(f"- {f.get('frame')}: {f.get('reason')}")
+    if len(lines) == 2:
+        lines.append("- no frame flagged")
+    Path(bdir, NOTE_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir="", priority=0):
     """one sheet -> the model's reply text. Raises Unreachable (no server) or RuntimeError (bad answer).
 
@@ -380,16 +416,34 @@ def judge_building(bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
 
 def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATIO, timeout=120,
                     blender=None, n=None, min_frames=3, seed=DEFAULT_SEED, collection=None,
-                    slot_dir="", priority=0, **sanity):
-    """run the judge and fold it into an artifact_gate report (in place): a FAIL adds one 'missing' line with every
-    failing frame's reason; failing frames below the ratio become a warning.
+                    slot_dir="", priority=0, mode="block", **sanity):
+    """run the judge and fold it into an artifact_gate report (in place).
+    mode block: a FAIL adds one 'missing' line with every failing frame's reason; failing frames below the ratio
+    become a warning. mode advisory: the result is recorded (rep['visual_judge'], mode 'advisory', listed in
+    rep['advisory_checks']) and JUDGE_NOTE.md is written next to HANDOFF.md; ok, missing, FAILURE.md, the queue and
+    the locks are untouched. mode off: nothing runs.
     slot_dir puts the request on the shared endpoint queue at `priority` (0 = ahead of scout / photo / reaudit)."""
+    if mode not in MODES:
+        raise ValueError(f"visual judge mode {mode!r} not in {MODES}")
+    if mode == "off":
+        return rep
     res = judge_building(bdir, url, model, max_fail_ratio, timeout, blender=blender, n=n,
                          min_frames=min_frames, seed=seed, collection=collection,
                          slot_dir=slot_dir, priority=priority, **sanity)
+    res["mode"] = mode
     rep["visual_judge"] = res
     if res.get("evidence"):
         rep["judge_evidence"] = res["evidence"]
+    if mode == "advisory":
+        rep.setdefault("advisory_checks", []).append("visual_judge")
+        rep.setdefault("checks", {})["visual_judge"] = None
+        if res["fails"] or res.get("error"):
+            rep.setdefault("warnings", []).append("advisory " + res["summary"] + f" (see {NOTE_FILE})")
+        try:
+            write_note(bdir, res)
+        except OSError:
+            pass
+        return rep
     rep.setdefault("checks", {})["visual_judge"] = res["ok"]
     if not res["ok"]:
         rep["ok"] = False
