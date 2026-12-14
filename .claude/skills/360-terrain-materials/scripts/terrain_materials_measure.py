@@ -5,6 +5,7 @@ over the N (default 5) best-aligned close ORIGINAL photos (the materials.md rule
 visible pixels x mean |cos|, median over the N frames, MAD warning). Never one photo, never a name.
 
     terrain_materials_measure.py --zones zones.npz --cloud COLOURED_CLOUD [--frames frames.json]
+        [--dem terrain/dem.npz] [--bases terrain/bases.json] [--band 0.6]
         [--n 5] [--min-px 200] [--max-side 1600] [--max-mad 12] [--occ-margin 0.3] [--max-points 300000]
         [--roughness grass=0.9,...] [--metallic paving=0,...] [--out materials.json] [--md]
 
@@ -14,6 +15,14 @@ mask the ground behind them; the image RGB at those pixels is averaged in linear
 (>= --min-px pixels) give the per-channel median; the spread (MAD, sRGB 0-255) is reported, warned above
 --max-mad (shadows, white balance). Without --frames, or for a class no frame shows, the colour falls
 back to the cloud median stored in zones.json (source: cloud, warned) - never assumed from the class name.
+
+Ground gate (one rule for the whole scene): with --dem (the terrain stage's dem.npz) a point is sampled
+only when it lies on the DTM surface, within --band of it - the same band the classifier uses. A cell's
+label is inherited by every cloud point inside the cell, so roofs, walls, vehicles and canopies carry a
+ground label too; they sit metres above the DTM and are never sampled. With --bases (the terrain stage's
+bases.json) a point inside a building's base box is never sampled either: there the DTM itself carries
+the roof height, so the band alone would keep roof tiles as "ground". Both gates are scene-wide, from
+the terrain stage's own outputs; without them the gate is off.
 
 Roughness/metallic per class: generic dielectric defaults (metallic 0 everywhere; roughness grass 0.9,
 gravel 0.95, asphalt 0.85, concrete 0.8, soil 0.95, paving 0.75 - reference ranges from CC0 libraries,
@@ -58,21 +67,21 @@ def parse_overrides(text):
     return out
 
 
-def frame_pixels(f, xyz, lab, nrm, img, a, rng):
+def frame_pixels(f, xyz, lab, nrm, img, a, rng, gnd):
     """-> {class: (px, linear mean, mean |cos|)} for the ground points visible in this frame."""
     n = len(xyz)
     idx = np.arange(n) if n <= a.max_points else rng.choice(n, a.max_points, replace=False)
     P = xyz[idx]
     uv, z = proj(f, P)
     ok = (z > 0.1) & (uv[:, 0] >= 0) & (uv[:, 1] >= 0) & (uv[:, 0] < f["W"]) & (uv[:, 1] < f["H"])
-    P, uv, z, lb0, nr = P[ok], uv[ok], z[ok], lab[idx[ok]], nrm[idx[ok]]
+    P, uv, z, lb0, nr, g0 = P[ok], uv[ok], z[ok], lab[idx[ok]], nrm[idx[ok]], gnd[idx][ok]
     ui = np.clip(np.round(uv[:, 0]).astype(np.int64), 0, f["W"] - 1)
     vi = np.clip(np.round(uv[:, 1]).astype(np.int64), 0, f["H"] - 1)
     zb = np.full((f["H"], f["W"]), np.inf)
     order = np.argsort(-z)                       # far to near: the nearest write wins per pixel
     zb[vi[order], ui[order]] = z[order]
     front = z <= zb[vi, ui] + a.occ_margin       # the point is the visible surface hit here
-    sel = front & (lb0 >= 0)
+    sel = front & (lb0 >= 0) & g0                # and on the DTM surface, when the gate is on
     if not sel.any():
         return {}
     vi_s, ui_s = vi[sel], ui[sel]
@@ -103,6 +112,10 @@ def main(argv=None):
     ap.add_argument("--zones", required=True, help="zones.npz from terrain_materials_classify.py")
     ap.add_argument("--cloud", required=True, help="the same coloured cloud as the classification")
     ap.add_argument("--frames", default="", help="frames.json / transforms.json; empty = cloud fallback colours")
+    ap.add_argument("--dem", default="", help="terrain stage dem.npz; with it only points on the DTM surface "
+                                              "(within --band) are sampled, so roofs/walls/vehicles never enter a class")
+    ap.add_argument("--band", type=float, default=0.6, help="ground band around the DTM (m), same as the classifier's --band")
+    ap.add_argument("--bases", default="", help="terrain stage bases.json; a point inside a building base box is never ground")
     ap.add_argument("--n", type=int, default=5, help="frames per class (the rule: 5)")
     ap.add_argument("--min-px", type=int, default=200)
     ap.add_argument("--max-side", type=int, default=1600)
@@ -134,6 +147,30 @@ def main(argv=None):
     nrm = np.zeros((len(xyz), 3))
     nrm[okc] = normals[iy[okc], ix[okc]]
     nrm[~okc] = (0, 0, 1)
+    gnd = np.ones(len(xyz), bool)
+    if a.dem:
+        d = np.load(a.dem)
+        dx0, dy0, dG = float(d["x0"]), float(d["y0"]), float(d["G"])
+        if max(abs(dx0 - x0), abs(dy0 - y0), abs(dG - G)) > 1e-3:
+            raise SystemExit(f"terrain_materials_measure: dem grid ({dx0}, {dy0}, {dG}) != zones grid "
+                             f"({x0}, {y0}, {G}); the DTM and the zones must share one grid")
+        dem = d["dem"]
+        have = d["covered"] if "covered" in d.files else np.isfinite(dem)
+        dix = np.floor((xyz[:, 0] - dx0) / dG).astype(np.int64)
+        diy = np.floor((xyz[:, 1] - dy0) / dG).astype(np.int64)
+        dok = (dix >= 0) & (dix < dem.shape[1]) & (diy >= 0) & (diy < dem.shape[0])
+        e = dem[np.clip(diy, 0, dem.shape[0] - 1), np.clip(dix, 0, dem.shape[1] - 1)]
+        h = have[np.clip(diy, 0, have.shape[0] - 1), np.clip(dix, 0, have.shape[1] - 1)]
+        gnd = dok & h & (np.abs(xyz[:, 2] - e) <= a.band)
+        if a.bases:
+            inside = np.zeros(len(xyz), bool)
+            for base in json.load(open(a.bases, encoding="utf-8"))["bases"]:
+                bx = base["box"]
+                inside |= ((xyz[:, 0] >= bx[0]) & (xyz[:, 0] <= bx[2])
+                           & (xyz[:, 1] >= bx[1]) & (xyz[:, 1] <= bx[3]))
+            gnd &= ~inside
+        print(f"terrain_materials_measure: DTM gate on ({a.band} m){' + bases' if a.bases else ''}: "
+              f"{int(gnd.sum())} of {len(xyz)} cloud points are ground")
     frames = load_frames(a.frames) if a.frames else {}
     rough = dict(DEFAULT_ROUGH); rough.update(parse_overrides(a.roughness))
     metal = {c: 0.0 for c in classes}; metal.update(parse_overrides(a.metallic))
@@ -148,7 +185,7 @@ def main(argv=None):
             img = img.resize((max(1, int(f["W"] * s)), max(1, int(f["H"] * s))), Image.LANCZOS)
             f = dict(f); f["W"], f["H"] = img.size; f["fx"] *= s; f["fy"] *= s; f["cx"] *= s; f["cy"] *= s
         rgb_img = np.asarray(img)
-        got = frame_pixels(f, xyz, lab, nrm, rgb_img, a, rng)
+        got = frame_pixels(f, xyz, lab, nrm, rgb_img, a, rng, gnd)
         for c, (px, linmean, cos) in got.items():
             if px < a.min_px or c >= len(classes):
                 continue

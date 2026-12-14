@@ -4,6 +4,9 @@
 Steps 1-3 DONE 2026-12-14 (classify, measure, library + self-test). Branch `terrain-materials`.
 Real-scene run on ~/church_test/brezovica DONE 2026-12-14; the lighting-driven split fix (shade-lift
 before k-means + chroma naming before brightness, log #68) applied and re-run the same day (below).
+Log #69 (same day): the measure step's near-grey convergence was wrong-pixel sampling - roofs, walls,
+canopies and vehicles inherit their cell's label and were averaged into every class; fixed with one
+scene-wide ground gate (`--dem` DTM band + `--bases` base boxes) and re-run (below).
 Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Files (all new; nothing of the terrain branch touched)
@@ -14,6 +17,9 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
   (asphalt); 3x3 majority filter; unclassified stays unclassified; stats on the original colours.
 - `scripts/terrain_materials_measure.py` — zones + cloud + frames.json -> materials.json: the 5-photo
   rule per class (sample_materials conventions), nearest-hit occlusion, cloud-median fallback flagged.
+  Ground gate (log #69, one rule scene-wide): `--dem` (terrain dem.npz) samples only points within
+  `--band` (0.6 m) of the DTM; `--bases` (terrain bases.json) drops points inside a building base box,
+  because there the DTM carries the roof height. Without both flags the gate is off.
 - `scripts/terrain_materials_lib.py` — Blender (bridge `BL_PORT=9877`): `tm_<class>` materials via
   `color_mgmt.apply_measured_color` + Noise->Bump, optional grass cross-cards (4 tris each), optional
   sun+sky swatch preview (Standard view transform); saves via `save_new.save(dir, "terrain_materials")`.
@@ -41,7 +47,22 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 - Fix applied en route: per-class stats now use cells with ground data only (the 3x3 majority filter
   spreads labels into no-data cells; the median over those was [0,0,0]).
 
+### #69 ground-gate re-run (2026-12-14)
+- Diagnosis: 84-99 % of the pixels each class sampled were NOT ground - roofs, walls, canopies and
+  vehicles carry their cell's label (the majority filter spreads labels into no-data cells) and win the
+  nearest-hit test. Per-pixel photo-vs-cloud correlation ~0 with no gain from any projection offset:
+  wrong pixels, not misalignment; the lit/shade mix inside a frame is the secondary MAD source.
+- Gate: `--dem terrain/dem.npz --bases terrain/bases.json` (611544 of 1375736 cloud points are ground).
+- Measured sRGB before -> after (MAD before -> after): soil #8f8476 -> #996952 (24.3 -> 8.9),
+  asphalt #8a7c83 -> #5b514b (10.2 -> 4.0), grass #917d5a -> #907d5b (10.7 -> 10.1),
+  gravel #696d6f -> #9f6f60 (9.8 -> 14.7, warned). The four classes are distinct hues now, not one grey.
+- #68 outputs kept in `terrain_materials/materials_v68.json` and `terrain_materials/renders/v68/`.
+
 ## Verified runs (2026-12-14)
+- Self-test: 21/21 PASS after the #69 gate as well (the gate is off without `--dem`, so the synthetic
+  cases exercise the unchanged path).
+- #69: self-test 21/21 PASS; measure re-run with `--dem` + `--bases` (numbers above); zones_top/eye_a/
+  eye_b re-rendered through bridge 9877 with the gated materials (`--dem terrain/dem.npz`).
 - Self-test: 21/21 PASS with the shade-lift on (recall 1.00 every class; colours within 14/255 of
   truth; swapped grass/asphalt recall collapses to 0.00 and is caught; grey patch exits "every
   cluster stayed unclassified").
@@ -63,5 +84,7 @@ Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 - The lighting split (#67) is fixed globally (#68: one-sided shade-lift before k-means + chroma
   naming before brightness). Remaining honest limits: ground farther than the gain cap (2.5x) from
   any lit cell stays dark and reads asphalt; warm shadowed ground with a* <= -6 and ExG >= 0.04 still
-  reads grass (554 of 2607 warm-dark cells); the 5-photo measurement still converges near greys with
-  MAD warnings — the measure step's own issue, not the classifier's.
+  reads grass (554 of 2607 warm-dark cells). The measure step's near-grey convergence is fixed (#69
+  ground gate); remaining honest limits: winter scenes measure dead grass, so grass reads tan where
+  the lawn is brown; the lit/shade mix inside a frame keeps a MAD warning on gravel; roofs that sit
+  outside a base box, or DTM cells whose densest height is a roof, can still leak into a class.

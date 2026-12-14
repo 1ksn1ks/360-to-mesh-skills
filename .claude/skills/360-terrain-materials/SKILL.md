@@ -16,12 +16,17 @@ the materials it wears. The two meet at `materials.json` (class -> params) and t
    gravel), `--min-share` clusters stay **unclassified**, then a 3x3 majority filter.
    Out: `zones.npz` (label grid, normals) + `zones.json` (classes, per-class cloud-median sRGB).
 2. **Measure** `terrain_materials_measure.py --zones zones.npz --cloud COLOURED --frames frames.json
+   [--dem terrain/dem.npz --bases terrain/bases.json]
    --out materials.json [--n 5 --min-px 200 --max-mad 12 --roughness ... --metallic ...]`
    The materials.md rule per class: project the class's ground points into every frame, a pixel belongs
    to a point when the point is the nearest cloud hit there (occlusion by leaves/cars), whole-area
    average in linear light, clipped pixels dropped, score = pixels x mean |cos|, median over the **5**
    best frames, MAD warning. No frames, or a class no frame shows: the cloud median, `source: cloud`,
    warned. Never one photo, never a colour assumed from the class name.
+   Ground gate, one rule for the whole scene: with `--dem`/`--bases` only points on the terrain DTM
+   surface (within `--band`, default 0.6 m) and outside the building base boxes are sampled - roofs,
+   walls, vehicles and canopies inherit their cell's label but are not ground, and averaging them pulls
+   every class towards the scene's mixed bright surfaces.
 3. **Library** (Blender through this worker's bridge, `BL_PORT=9877`; `blender_client.py --reset` first)
    `blender_client.py terrain_materials_lib.py --port $BL_PORT -- materials.json --out-dir DIR
    [--preview sheet.png] [--cards-on OBJ --card-density 4] [--report R.json]`
