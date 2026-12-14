@@ -163,11 +163,10 @@ def test_advisory_results_never_touch_locks():
            "passed_objects": {"b01_wall": ["card_check"]}, "advisory_checks": ["card_check"]}
     assert _locks(rep) == {}
     # an advisory whole-building failure does not block a real explicit pass
-    with tempfile.TemporaryDirectory() as tmp:
-        state = {"locked": {}}
-        fails = [{"part": "alignment", "source": "visual_judge", "advisory": True}]
-        rl.update_locks(state, dict(SNAP), fails, {"ok": False, "passed_objects": {"b01_wall": ["card_check"]}})
-        assert set(state["locked"]) == {"b01_wall"}
+    state = {"locked": {}}
+    fails = [{"part": "alignment", "source": "visual_judge", "advisory": True}]
+    rl.update_locks(state, dict(SNAP), fails, {"ok": False, "passed_objects": {"b01_wall": ["card_check"]}})
+    assert set(state["locked"]) == {"b01_wall"}
 
 
 def test_mesh_check_names_passing_objects():
