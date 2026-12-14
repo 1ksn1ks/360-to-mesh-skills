@@ -17,6 +17,27 @@ added one scene-wide smooth zone map (`zmap`: vote fill + 3x3 majority + min-are
 mesh) as the render grid and made `zones_top.png` flat emission of the measured sRGB; re-run (below).
 Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
+## terrain-zones branch (Claude, 2026-12-14) - new method, steps 0-11 (owner answers in the plan)
+Worktree xD/360-terrain-wt, branch `terrain-zones` (terrain-materials stays the Qwen agent's branch).
+- Step 0 DONE: `terrain` merged in (log rows 66b/67b).
+- Step 2 DONE `scripts/terrain_obs.py`: photo evidence grid (analysis only, never on the mesh) at DTM/4
+  (0.254 m), DSM occlusion, all 1502 frames: 38 % of the mesh observed (cloud: 14 %), 54 % of ground cells,
+  split-half dE76 median 3.77 / p90 11.1. Gains opt-in (`--gains`) - they hurt (log #72).
+- Step 3 DONE `scripts/terrain_sun.py`: sun fit az 196 el 21 (corr 0.36-0.51, stable), shadow ratio from
+  eroded interiors R/G/B ~3.2-3.7 / 2.5-2.7 / 1.9-2.1 (red largest, as physics says), gray-edge white
+  balance (golden-hour illuminant). Telemetry path written, untested (no SRT on this machine).
+- Steps 4-6 WRITTEN, NOT CALIBRATED `scripts/terrain_zones.py`: GMM+BIC, rules naming, push-pull fill,
+  contrast-aware Potts mean-field, min-area, holdout check. NEXT: run --inspect on the final obs.npz,
+  set DEFAULT_RULES on the white-balanced centres (trial: neutral grey road L58 a-1 b2 was unclassified),
+  then the full run and its checks.
+- Step 7 WRITTEN, UNTESTED `scripts/terrain_paths.py` (thinning, spur prune, gap bridges, dirt_path).
+- Step 9 part: `terrain_materials_measure.py --obs --sun` mode (lit interior records, WB, variation),
+  untested; cloud mode now ranks frames by px x |cos| as documented.
+- TODO: 8 (CDT mesh + vertex weights in Blender 5.3 headless), 9 calibrated rig + grey card + render-match,
+  10 runner/report, 11 self-test extension, SKILL.md update.
+- Scene outputs: C:/scans/.../brezovica/terrain_zones/ (dem, bases, obs, sun; regenerate with the commands
+  in the log).
+
 ## Files (all new; nothing of the terrain branch touched)
 - `scripts/terrain_materials_classify.py` — coloured cloud (+ optional `360-terrain` ground.npz) ->
   zones.npz/zones.json: per-cell median RGB, texture, plane normal; shade-lift (one-sided, masked

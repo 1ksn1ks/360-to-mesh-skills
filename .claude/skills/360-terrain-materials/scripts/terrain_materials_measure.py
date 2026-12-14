@@ -47,7 +47,7 @@ sys.path.insert(0, OUTLINE)
 from pflib import load_frames, proj  # noqa: E402
 
 DEFAULT_ROUGH = {"grass": 0.9, "gravel": 0.95, "asphalt": 0.85, "concrete": 0.8, "soil": 0.95,
-                 "paving": 0.75, "unclassified": 0.9}
+                 "paving": 0.75, "dirt_path": 0.95, "unclassified": 0.9}
 
 
 def srgb01_to_linear(c):
@@ -110,10 +110,99 @@ def rgb_of(img, vi, ui):
     return np.asarray(img, np.uint8)[vi, ui].astype(float)      # PIL RGB order
 
 
+def measure_from_obs(a, rough, metal_over):
+    """The 5-photo rule on the evidence grid's records (terrain_obs.py): per class and frame the whole-area
+    average of the records of that frame over the class's eligible cells (observed, lit, >= 1 cell inside
+    the zone, not bridged), frames ranked by records x mean weight, median over the --n best, MAD warning.
+    Colour under white light: x the gray-edge white balance (sun.npz wb); the photographed colour is logged.
+    Variation: std of 2 m block means of the class's lit cells, relative to the class mean (drives the
+    procedural noise; numbers only)."""
+    from scipy import ndimage
+    z = np.load(a.zones)
+    o = np.load(a.obs)
+    labels = z["labels"]
+    classes = [str(c) for c in z["classes"]]
+    observed = z["observed"].astype(bool)
+    bridged = z["bridged"].astype(bool) if "bridged" in z.files else np.zeros(labels.shape, bool)
+    shadow = np.zeros(labels.shape, bool)
+    wb = np.ones(3)
+    if a.sun:
+        s = np.load(a.sun)
+        shadow = s["shadow"].astype(bool)
+        wb = s["wb"].astype(float) if "wb" in s.files else wb
+    iy, ix = o["cell_iy"], o["cell_ix"]
+    krgb = o["keep_rgb"].astype(np.float64)
+    kw = o["keep_w"].astype(np.float64)
+    kf = o["keep_frame"].astype(np.int64)
+    fnames = [str(n) for n in o["frame_names"]]
+    rgb_cell = o["rgb_lin"].astype(np.float64)
+    blk = max(1, int(round(2.0 / float(z["G"]))))
+    result = {}
+    for ci, nm in enumerate(classes):
+        zone = labels == ci
+        inner = ndimage.binary_erosion(zone, iterations=1)
+        elig = inner & observed & ~shadow & ~bridged
+        sel = elig[iy, ix]
+        entry = {"roughness": rough.get(nm, rough.get("soil" if nm == "dirt_path" else nm, 0.9)),
+                 "metallic": metal_over.get(nm, 0.0)}
+        recs_rgb, recs_w, recs_f = krgb[sel].reshape(-1, 3), kw[sel].ravel(), kf[sel].ravel()
+        ok = (recs_f >= 0) & np.isfinite(recs_rgb).all(1) & (recs_w > 0)
+        recs_rgb, recs_w, recs_f = recs_rgb[ok], recs_w[ok], recs_f[ok]
+        obs_rows = []
+        if len(recs_f):
+            n_f = np.bincount(recs_f)
+            sw = np.bincount(recs_f, weights=recs_w)
+            for f in np.flatnonzero(n_f >= a.min_px):
+                m = recs_f == f
+                obs_rows.append((n_f[f] * sw[f] / n_f[f], fnames[f], recs_rgb[m].mean(0), int(n_f[f])))
+        o5 = sorted(obs_rows, key=lambda t: -t[0])[: a.n]
+        if o5:
+            lins = np.array([t[2] for t in o5])
+            med = np.median(lins, 0)
+            per_srgb = linear_to_srgb01(lins * wb[None]) * 255.0
+            mad = float(np.median(np.abs(per_srgb - np.median(per_srgb, 0)), 0).max())
+            lin_w = np.clip(med * wb, 0, 1)
+            srgb = linear_to_srgb01(lin_w) * 255.0
+            photo = linear_to_srgb01(med) * 255.0
+            warn = []
+            if len(o5) < a.n:
+                warn.append(f"only {len(o5)} usable frame(s) (rule: {a.n})")
+            if mad > a.max_mad:
+                warn.append(f"frames disagree (MAD {mad:.1f} > {a.max_mad}): shadows, a wrong area or white balance")
+            # low-frequency variation of the lit class cells (2 m blocks)
+            cells = elig & np.isfinite(rgb_cell).all(-1)
+            var = None
+            if cells.sum() >= 4 * blk * blk:
+                L = np.where(cells, rgb_cell @ np.array([0.2126, 0.7152, 0.0722]), 0.0)
+                H, W = L.shape
+                Hb, Wb = H // blk, W // blk
+                sL = L[:Hb * blk, :Wb * blk].reshape(Hb, blk, Wb, blk).sum((1, 3))
+                sn = cells[:Hb * blk, :Wb * blk].reshape(Hb, blk, Wb, blk).sum((1, 3))
+                full = sn >= blk * blk * 0.75
+                if full.sum() >= 4:
+                    bm = sL[full] / sn[full]
+                    var = round(float(bm.std() / max(bm.mean(), 1e-6)), 3)
+            entry.update({"hex": "#" + "".join(f"{int(round(v)):02x}" for v in srgb),
+                          "srgb": [int(round(v)) for v in srgb], "linear": [round(float(v), 4) for v in lin_w],
+                          "as_photographed_hex": "#" + "".join(f"{int(round(v)):02x}" for v in photo),
+                          "white_balance": [round(float(v), 4) for v in wb],
+                          "source": "photos", "n_frames": len(o5), "mad_srgb": round(mad, 1), "warnings": warn,
+                          "variation": var, "eligible_cells": int(elig.sum()),
+                          "frames": [{"frame": t[1], "records": t[3]} for t in o5]})
+        else:
+            entry.update({"hex": None, "source": "none", "n_frames": 0, "warnings":
+                          ["no frame shows this class's lit interior with enough records"]})
+        result[nm] = entry
+    return result
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--zones", required=True, help="zones.npz from terrain_materials_classify.py")
-    ap.add_argument("--cloud", required=True, help="the same coloured cloud as the classification")
+    ap.add_argument("--cloud", default="", help="the same coloured cloud as the classification (cloud mode)")
+    ap.add_argument("--obs", default="", help="terrain_obs.py obs.npz: measure from the evidence-grid records "
+                                              "(zones from terrain_zones/terrain_paths) instead of the cloud")
+    ap.add_argument("--sun", default="", help="terrain_sun.py sun.npz (shadow mask, white balance) for --obs")
     ap.add_argument("--frames", default="", help="frames.json / transforms.json; empty = cloud fallback colours")
     ap.add_argument("--dem", default="", help="terrain stage dem.npz; with it only points on the DTM surface "
                                               "(within --band) are sampled, so roofs/walls/vehicles never enter a class")
@@ -132,6 +221,19 @@ def main(argv=None):
     ap.add_argument("--md", action="store_true", help="print materials.md rows")
     a = ap.parse_args(argv)
     rng = np.random.default_rng(a.seed)
+    if a.obs:
+        rough = dict(DEFAULT_ROUGH); rough.update(parse_overrides(a.roughness))
+        result = measure_from_obs(a, rough, parse_overrides(a.metallic))
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        with open(a.out, "w", encoding="utf-8") as fh:
+            json.dump(result, fh, indent=1)
+        for nm, e in result.items():
+            print(f"  {nm:<14} {e['hex']}  photo={e.get('as_photographed_hex')}  n={e['n_frames']} "
+                  f"MAD={e.get('mad_srgb')} var={e.get('variation')}"
+                  + (f"  WARNING {'; '.join(e['warnings'])}" if e["warnings"] else ""))
+        return 0 if any(e["source"] == "photos" for e in result.values()) else 1
+    if not a.cloud:
+        ap.error("--cloud is required without --obs")
 
     import terrain_materials_classify as tm
     from PIL import Image
@@ -199,7 +301,7 @@ def main(argv=None):
             obs[classes[c]].append((px, nm, linmean, cos))
     result = {}
     for c, nm in enumerate(classes):
-        o = sorted(obs[nm], key=lambda t: -t[0])[: a.n]
+        o = sorted(obs[nm], key=lambda t: -t[0] * t[3])[: a.n]       # score = pixels x mean |cos|
         entry = {"roughness": rough.get(nm, 0.9), "metallic": metal.get(nm, 0.0)}
         if o:
             lins = np.array([t[2] for t in o])
