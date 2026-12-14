@@ -1,6 +1,6 @@
 # Measuring low walls, signs, bollards, benches and kerb ramps
 
-Status: method chosen
+Status: implemented with the measuring code
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 The street-objects note (commit `2ac65e1`, branch `site-objects`, that branch's settings-log entry 82) records the gap. Main's settings-log entry 82 is a different row (research-first) and is not this note. The owner method file is not in the repo. Line numbers below were read from `origin/site-objects` at `2ac65e1` and from that method file.
@@ -103,6 +103,7 @@ Known-good (must pass):
 Known-bad (must not come back as a clean measure):
 
 - A sign with 2 frames is `needs_review` `frames`.
+- A sign with frames and cameras but no share is `needs_review` `share`.
 - Three frames whose cameras all lie within 2 m are `needs_review` `positions`.
 - A CC-BY-SA catalogue entry is `needs_review` `licence`.
 - A bollard or a bench with no frames is `needs_review` `frames`.

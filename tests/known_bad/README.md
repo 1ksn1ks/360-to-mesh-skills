@@ -24,3 +24,15 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 
 | Rule broken | Research note | Test |
 |---|---|---|
+| A sign seen in fewer than 3 frames is not a clean measure | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_sign_two_frames` |
+| Three frames whose cameras all lie within 2 m do not place a sign | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_sign_cameras_too_close` |
+| A sign with no vote share is not a clean measure | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_sign_missing_share` |
+| A CC-BY-SA sign face is rejected | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_sign_cc_by_sa_rejected` |
+| A bollard with no frames is not placed | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_bollard_without_frames` |
+| A bench with no frames is not placed | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_bench_without_frames` |
+| A constant kerb is not a kerb ramp | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_constant_kerb_is_not_a_ramp` |
+| A flat cloud with no kerb step is not a kerb ramp | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_flat_cloud_is_not_a_ramp` |
+| A wall whose base is 0.20 m above its support fails the gap check | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_gap_above_support` |
+| A wall 4 m high is not a low wall | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_taller_than_a_low_wall` |
+| A wall with one face keeps a null thickness | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_one_face` |
+| 0.20 m of clear air between a seated bollard and a seated bench is not a support gap | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_horizontal_separation_is_not_a_support_gap` |
