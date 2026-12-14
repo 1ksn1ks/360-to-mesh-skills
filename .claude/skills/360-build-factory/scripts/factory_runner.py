@@ -491,6 +491,9 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
+    mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
+    if mode in ("warn", "block"):
+        flags.append(f"--edge-gate-mode {mode}")
     return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
 
 
@@ -533,7 +536,24 @@ def with_visual_judge(check):
     return run
 
 
+def with_line_edges(check):
+    """warn records unexplained lines; block fails the gate. A missing overlay always fails."""
+    def run(cfg, bdir):
+        rep = check(cfg, bdir)
+        g = cfg.get("gate") or {}
+        mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
+        if mode not in ("warn", "block"):
+            return rep
+        scripts = HERE.parents[1] / "360-outline-fit" / "scripts"
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import line_edges
+        return line_edges.apply_to_report(rep, bdir, mode, log=print)
+    return run
+
+
 @with_visual_judge
+@with_line_edges
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
@@ -1059,7 +1079,7 @@ def build_prompt(cfg, worker, row, pass2):
         scale_steps = (
             "1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.\n"
             "   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).\n"
-            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg).\n")
+            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). Every photo-matched view must draw the edge overlay (red model edges, cyan photo lines, magenta unexplained). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong. Read the critic log: each view says whether the overlay was drawn and how many model, photo and unmatched lines. No camera, photo or overlay image is a hard fail: no edge overlay.\n")
         walk_extra = ""
         light_extra = ""
     text = f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
@@ -1083,6 +1103,7 @@ PIPELINE (hard thresholds):
    {detail_levels.prompt_block(cfg)}
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.{walk_extra}
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
+   On every critic image read red (model edges, hidden lines removed), cyan (photo lines) and magenta (unexplained). Magenta means a long line offset from the model: explain it with geometry or as a shadow, stain or open door. Tile courses, wall shadows and a gutter within 0.3 m of an eave are not magenta. edge_gate_mode warn records them; block fails the gate.
    The blind judge does not read qa/sbs_*. Moving, renaming or deleting those sheets does not change what is judged. The gate picks the best-aligned frames from the outline-fit metrics and renders gate_judge/ itself. A frame is dropped only by {wiki}/{low}/judge_exclude.json with a reason (occluded, blur, motion, clipped, no_building) and a sentence, and never below 3 frames.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
    {gate_cmd(cfg, wiki + '/' + low)}
@@ -1113,6 +1134,7 @@ An attempt that changes a locked part is reverted. Do not repeat a DEAD END.
 
 The gate also reported:
 {miss}
+{"Unexplained lines list the frame and the 3D endpoints (or the photo pixels). Explain each with geometry (roof step, parapet, second volume, dormer) or as a shadow, a stain or an open door. no edge overlay means a photo-matched view produced no image: fix the camera match and redraw it." if ("line-edge" in miss or "no edge overlay" in miss) else ""}
 
 Fix it inside the FENCE:
 1. Use the toolkit in {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py) to produce each missing artifact for real; no empty placeholder files.

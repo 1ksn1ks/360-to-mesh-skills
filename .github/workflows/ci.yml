@@ -51,6 +51,8 @@ jobs:
         run: python tests/test_gate_owned.py
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
+      - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
+        run: python tests/test_line_edges.py
       - name: Learning stores (lessons, local parts library, training log)
         run: python tests/test_learn.py
       - name: Scene classify and interior routing (cues, mock VLM, queue, scale, planes)

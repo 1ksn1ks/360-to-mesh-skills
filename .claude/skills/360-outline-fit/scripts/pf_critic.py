@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """pf_critic.py - critic sheet for the outline fit: photo crop | model overlay (faces filled per part, depth-sorted,
-45 % alpha, visible edges drawn), one row per frame. For judging COMPLETENESS (missing / wrong-looking parts), not
-accuracy - the numbers come from pf_fit.py.
+45 % alpha), one row per frame. The right panel also draws red model edges (hidden lines removed), cyan photo
+lines and magenta unexplained lines. Each view is logged. A view with no camera, photo or overlay is
+"no edge overlay" and the process exits 1. For judging COMPLETENESS, not the fit numbers (those come from pf_fit.py).
 
     pf_critic.py --model model.py --params work/planefit/b01/params.json --frames raw/frames.json
                  --frame f0001 --frame f0002 ... --out wiki/b01/qa/fit_critic_1.jpg [--each-dir DIR] [--width 900]
@@ -23,6 +24,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import load_frames, load_model, load_params, proj  # noqa: E402
+import line_edges  # noqa: E402
 
 
 def colour(part):
@@ -31,8 +33,8 @@ def colour(part):
     return int(b * 255), int(g * 255), int(r * 255)
 
 
-def row_for(M, P, f, title, width):
-    F, E = M.build(P)
+def row_for(M, P, f, title, width, layer=None):
+    F, _E = M.build(P)
     R, T = M.pose(P)
     im = cv2.imread(f["file"])
     if im is None:
@@ -72,24 +74,13 @@ def row_for(M, P, f, title, width):
         parts.add(part)
     ov = im.copy()
     ov[y0:y1, x0:x1] = cv2.addWeighted(im[y0:y1, x0:x1], 0.55, lay, 0.45, 0)
-    C = (f["c2w"][:3, 3] - T) @ R
-    EE = list(E) + (list(M.view_edges(P, C, f["fx"])) if hasattr(M, "view_edges") else [])
-    for n, g, A, B in EE:
-        Xs = np.linspace(0, 1, 120)[:, None] * (np.asarray(B, float) - np.asarray(A, float)) + np.asarray(A, float)
-        uv, z = proj(f, Xs @ R.T + T)
-        if (z < 0.5).any():
-            continue
-        pi = np.round(uv).astype(int)
-        ok = (pi[:, 0] >= x0) & (pi[:, 0] < x1) & (pi[:, 1] >= y0) & (pi[:, 1] < y1)
-        vis = np.zeros(len(z), bool)
-        vis[ok] = 1.0 / z[ok] >= zinv[pi[ok, 1] - y0, pi[ok, 0] - x0] * 0.985 - 1e-4
-        for i in range(len(z) - 1):
-            if vis[i] and vis[i + 1]:
-                cv2.line(ov, tuple(map(int, pi[i])), tuple(map(int, pi[i + 1])), (0, 255, 255), 1, cv2.LINE_AA)
     a, b = im[y0:y1, x0:x1], ov[y0:y1, x0:x1]
     s = width / 2.0 / max(a.shape[1], 1)
     a = cv2.resize(a, None, fx=s, fy=s)
     b = cv2.resize(b, None, fx=s, fy=s)
+    if layer and layer.get("overlay") == "drawn":
+        line_edges.paint(b, layer.get("model_segs") or [], layer.get("photo_segs") or [],
+                         layer.get("bad_segs") or [], (x0, y0), s, 2)
     row = np.hstack([a, np.full((a.shape[0], 6, 3), 255, np.uint8), b])
     cv2.rectangle(row, (0, 0), (8 + 11 * len(title), 26), (0, 0, 0), -1)
     cv2.putText(row, title, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
@@ -130,11 +121,39 @@ def main(argv=None):
     missing = [n for n in names if n not in FR]
     if missing or not names:
         print(f"pf_critic: unknown or no frames: {missing or 'none given'}"); return 2
-    rows, parts = [], set()
+    faces, edges, R, T = line_edges.world_faces_edges(M, P)
+    ground = float(line_edges.building_bounds(faces)[0][2]) if faces else 0.0
+    pending, missing = [], []
     for n in dict.fromkeys(names):
-        row, ps = row_for(M, P, FR[n], n, a.width)
+        f = FR[n]
+        im = cv2.imread(f["file"]) if f.get("file") else None
+        if im is None or not line_edges._camera_ok(f):
+            missing.append(n)
+            continue
+        pending.append({"frame": n, "overlay": "pending", "cam": f, "image": im})
+        edges = edges + line_edges._view_edges(M, P, f, R, T)
+    layers = {}
+    if pending:
+        line_edges.analyze(pending, faces, edges, ground, None)
+        for v in pending:
+            line_edges.log_view(v)
+            layers[v["frame"]] = v
+    for n in missing:
+        v = {"frame": n, "overlay": "missing", "reason": line_edges.NO_OVERLAY}
+        line_edges.log_view(v)
+        layers[n] = v
+    rows, parts = [], set()
+    hard = list(missing)
+    for n in dict.fromkeys(names):
+        layer = layers.get(n)
+        if layer is None or layer.get("overlay") != "drawn":
+            if n not in hard:
+                hard.append(n)
+            continue
+        row, ps = row_for(M, P, FR[n], n, a.width, layer)
         if row is None:
-            print(f"pf_critic: {n}: model not in front of the camera, skipped")
+            hard.append(n)
+            line_edges.log_view({"frame": n, "overlay": "missing"})
             continue
         parts |= ps
         rows.append(row)
@@ -142,7 +161,8 @@ def main(argv=None):
             os.makedirs(a.each_dir, exist_ok=True)
             cv2.imwrite(os.path.join(a.each_dir, f"critic_{n}.jpg"), row, [cv2.IMWRITE_JPEG_QUALITY, 88])
     if not rows:
-        return 2
+        print(line_edges.NO_OVERLAY)
+        return 1
     W = max(r.shape[1] for r in rows)
     legend = np.zeros((28, W, 3), np.uint8)
     x = 6
@@ -150,10 +170,16 @@ def main(argv=None):
         cv2.rectangle(legend, (x, 7), (x + 14, 21), colour(p), -1)
         cv2.putText(legend, p, (x + 18, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (230, 230, 230), 1)
         x += 30 + 9 * len(p)
+    if x + 280 < W:
+        cv2.putText(legend, "red model  cyan photo  magenta unexplained", (x + 8, 20),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1, cv2.LINE_AA)
     sheet = np.vstack([legend] + [np.pad(r, ((0, 8), (0, W - r.shape[1]), (0, 0))) for r in rows])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     cv2.imwrite(a.out, sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
     print(f"pf_critic: {a.out} {sheet.shape[1]}x{sheet.shape[0]} ({len(rows)} frames: {', '.join(dict.fromkeys(names))})")
+    if hard:
+        print(line_edges.NO_OVERLAY + ": " + ", ".join(hard))
+        return 1
     return 0
 
 

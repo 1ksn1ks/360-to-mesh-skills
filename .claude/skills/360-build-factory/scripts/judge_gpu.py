@@ -501,6 +501,37 @@ class Loop:
             self._say("photo-none", "judge gpu: photo-tag idle: no eligible building (none queued, or all claimed)")
         return None
 
+    def _edge_overlay(self, bdir):
+        scripts = HERE.parents[1] / "360-outline-fit" / "scripts"
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import line_edges
+        g = self.cfg.get("gate") or {}
+        mode = g.get("edge_gate_mode") or self.cfg.get("edge_gate_mode") or "warn"
+        if mode not in ("warn", "block"):
+            mode = "warn"
+        try:
+            return line_edges.audit_building(bdir, mode, log=self.log)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"line_edges: {exc.__class__.__name__}")
+            return {"overlay_ok": False, "lines_ok": False, "messages": ["no edge overlay"], "mode": mode}
+
+    def _record_reaudit(self, row, ok, summary, skipped):
+        """A skip is recorded and does not change the queue status. A fail does."""
+        self._skip["reaudit"].add(row["id"])
+        import factory_runner
+        audited = factory_runner.now_iso()
+        report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
+        report = reaudit.load_report(report_path)
+        report["buildings"][row["id"]] = {"audited_at": audited, "ok": ok, "skipped": bool(skipped),
+                                          "summary": summary, "render": "skipped" if skipped else "",
+                                          "sbs": None, "walk": None}
+        reaudit.write_report(report_path, report)
+        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
+        if not skipped:
+            self._mark_queue(row, ok)
+        self._reaudit_at[row["id"]] = time.time()
+
     def _reaudit_blocked(self, bdir, bid):
         """No outline-fit metrics and no gate sheets: nothing to re-judge. Skip for this run."""
         import judge_evidence
@@ -532,10 +563,28 @@ class Loop:
             bdir = self._bdir(row)
             if _claimed(bdir):
                 continue
+            edge = self._edge_overlay(bdir)
+            if edge == "yield":
+                return "yield"
+            if not edge.get("overlay_ok"):
+                self._record_reaudit(row, False, "no edge overlay", skipped=False)
+                self._say(f"reaudit:{row['id']}:no edge overlay",
+                          f"judge gpu: reaudit {row['id']} -> no edge overlay")
+                return "reaudit"
+            if edge.get("mode") == "block" and (not edge.get("lines_ok") or edge.get("dem")):
+                summary = " | ".join(edge.get("messages") or [])
+                if edge.get("dem") and edge["dem"] not in summary:
+                    summary = (summary + " | " + edge["dem"]).strip(" |")
+                self._record_reaudit(row, False, summary or "line-edge", skipped=False)
+                self._say(f"reaudit:{row['id']}:{summary}", f"judge gpu: reaudit {row['id']} -> {summary}")
+                return "reaudit"
             blocked = self._reaudit_blocked(bdir, row["id"])
             if blocked:
-                self._skip_tier("reaudit", row["id"], blocked)
-                continue
+                # The edge overlay was drawn. Do not skip, and do not change status from a skip.
+                self._record_reaudit(row, True, "edge overlay drawn", skipped=False)
+                self._say(f"reaudit:{row['id']}:overlay",
+                          f"judge gpu: reaudit {row['id']} -> edge overlay drawn ({blocked})")
+                return "reaudit"
             sbs = self._rejudge_gate(bdir, ratio)
             if sbs == "yield":
                 return "yield"

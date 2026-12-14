@@ -414,6 +414,9 @@ def main(argv=None):
     ap.add_argument("--judge-max-cover", type=float, default=0.85)
     ap.add_argument("--vlm-slot-dir", default="",
                     help="shared vision-endpoint queue; the gate takes it at priority 0 (ahead of scout). Empty = no queue.")
+    ap.add_argument("--edge-gate-mode", choices=("warn", "block"), default="",
+                    help="edge lines: warn (record, do not fail) or block. A missing overlay is always "
+                         "'no edge overlay'. Empty = do not run.")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
@@ -428,6 +431,12 @@ def main(argv=None):
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
+    if a.edge_gate_mode:
+        scripts = Path(__file__).resolve().parents[2] / "360-outline-fit" / "scripts"
+        if str(scripts) not in sys.path:
+            sys.path.insert(0, str(scripts))
+        import line_edges
+        line_edges.apply_to_report(rep, bdir, a.edge_gate_mode, log=print)
     if a.visual_judge_url:
         import visual_judge
         visual_judge.apply_to_report(
@@ -445,6 +454,8 @@ def main(argv=None):
             print(f"  [{'x' if c[k] else ' '}] {k}")
         if c["mesh_check"] is not None:
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        if c.get("line_edges") is not None:
+            print(f"  [{'x' if c['line_edges'] else ' '}] line_edges")
         if rep.get("visual_judge"):
             import visual_judge
             print("\n".join(visual_judge.report_lines(rep["visual_judge"])))
