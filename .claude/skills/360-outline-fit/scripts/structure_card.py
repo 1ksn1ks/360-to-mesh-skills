@@ -12,9 +12,10 @@ What it does (domain "building")
   2. ground: the densest low level in the box (the outline-fit ground rule), unless --ground-z is given.
   3. roof surface: per --cell the top points (within --top-band of the cell's high percentile) above ground +
      --min-roof-h; facade points stay for step 6.
-  4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; local sampling as in Schnabel, Wahl & Klein
-     2007, "Efficient RANSAC for point-cloud shape detection", CGF 26(2)), least-squares refit, split into connected
-     patches on the grid, near-coplanar adjacent patches merged. Open3D's segment_plane is not needed; numpy only.
+  4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
+     least-squares refit. A point is an inlier only when its grid cell is one plane and that cell's normal is within
+     --normal-deg of the hypothesis (the hard test in Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5).
+     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -46,7 +47,8 @@ from scipy import ndimage
 SCHEMA = "structure-card/1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, ransac_thr=0.12, ransac_iter=400, min_plane_pts=40,
-                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, merge_deg=6.0, merge_off=0.25, merge_gap=2.0, step_m=0.35,
+                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, merge_deg=20.0, merge_off=0.25,
+                merge_gap=2.0, step_m=0.35,
                 level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0, min_explained=0.6, seed=0)
 
 
@@ -163,13 +165,55 @@ def grid_components(Q, cell):
     return lab[ij[:, 0], ij[:, 1]], n
 
 
+def cell_normals(Q, cell, planar_rms):
+    """upward normal per point from its grid cell. NaN when the cell is too small, a line, or not one plane.
+
+    A ridge cell holds two slopes, so its normal must not vote. Schnabel, Wahl and Klein 2007 accept a plane
+    only when its normal agrees with the support; Xu, Jiang, Shan, Zhang and Li 2016 (Remote Sensing 8(1):5,
+    CC BY) write the same hard test as distance and normal angle together. Their weight functions are not used.
+    """
+    ij = np.floor(Q[:, :2] / cell).astype(np.int64)
+    order = np.lexsort((ij[:, 1], ij[:, 0]))
+    ij_s = ij[order]
+    starts = np.flatnonzero(np.r_[True, np.any(ij_s[1:] != ij_s[:-1], axis=1)])
+    ends = np.r_[starts[1:], len(Q)]
+    cn = np.full((len(Q), 3), np.nan)
+    for s, e in zip(starts, ends):
+        sel = order[s:e]
+        if len(sel) < 6:
+            continue
+        pts = Q[sel]
+        c = pts.mean(0)
+        _, sv, vt = np.linalg.svd(pts - c, full_matrices=False)
+        if sv[1] < 0.05:                                     # a line: the normal is not observable
+            continue
+        n = vt[2]
+        if n[2] < 0:
+            n = -n
+        if np.sqrt(np.mean((pts @ n - float(n @ c)) ** 2)) > planar_rms:
+            continue
+        cn[sel] = n
+    return cn
+
+
+def with_normal(cn, idx, n, cos_thr):
+    """inliers whose cell normal is unknown, or within the angle gate of the upward plane normal."""
+    if not len(idx):
+        return idx
+    dots = cn[idx] @ (n / max(np.linalg.norm(n), 1e-12))
+    known = np.isfinite(cn[idx, 0])
+    return idx[(~known) | (np.abs(dots) >= cos_thr)]
+
+
 def ransac_planes(R, o, rng):
     """sequential RANSAC with local seeds -> list of (n, d, point indices). Each plane is cut to its largest
     connected patch on the grid, so one plane never spans two separate roofs."""
+    cos_thr = math.cos(math.radians(o["normal_deg"]))
     left = np.arange(len(R))
     planes = []
     while len(left) >= o["min_plane_pts"] and len(planes) < o["max_planes"]:
         Q = R[left]
+        cn = cell_normals(Q, o["cell"], o["ransac_thr"])
         best_in = None
         for _ in range(o["ransac_iter"]):
             s = rng.integers(len(Q))
@@ -182,15 +226,22 @@ def ransac_planes(R, o, rng):
             if nn < 1e-9:
                 continue
             n = n / nn
+            if n[2] < 0:
+                n = -n
             if tilt_deg(n) > o["max_slope_deg"]:
                 continue
             inl = np.flatnonzero(np.abs((Q - tri[0]) @ n) < o["ransac_thr"])
+            inl = with_normal(cn, inl, n, cos_thr)
             if best_in is None or len(inl) > len(best_in):
                 best_in = inl
         if best_in is None or len(best_in) < o["min_plane_pts"]:
             break
         n, d = fit_plane(Q[best_in])
         inl = np.flatnonzero(np.abs(Q @ n + d) < o["ransac_thr"])
+        inl = with_normal(cn, inl, n, cos_thr)
+        if len(inl) < o["min_plane_pts"]:
+            left = np.delete(left, best_in[: max(1, len(best_in) // 10)])
+            continue
         lab, nlab = grid_components(Q[inl], o["cell"])
         if nlab > 1:
             inl = inl[lab == np.bincount(lab)[1:].argmax() + 1]
@@ -207,28 +258,39 @@ def ransac_planes(R, o, rng):
 
 
 def absorb_on_larger(R, planes, o):
-    """hand a patch back to the larger planes its points already lie on.
+    """dissolve a plane whose points already lie on other planes, even when it is the larger one.
 
-    Schnabel, Wahl and Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape.
-    A level eave ring is the bottom of the slopes, and a second patch of one slope is that slope. Each point
-    goes to the larger plane it is closest to. A real neighbour (hip end, lean-to, stepped flat) sits outside
-    the band. Original code; their reference implementation is research-only and is not used.
+    A level eave ring can hold more points than any one slope, so a size order keeps it. Schnabel, Wahl and
+    Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape. Dissolve only one way:
+    the target plane's own points must not lie on the plane being removed, or a cut through two real slopes
+    would eat them. A hip end, a lean-to and a stepped flat sit outside the band. Their reference code is
+    research-only and is not used.
     """
+    thr = o["ransac_thr"]
     changed = True
     while changed and len(planes) > 1:
         changed = False
-        for j in sorted(range(len(planes)), key=lambda i: len(planes[i][2])):
+        order = sorted(range(len(planes)), key=lambda i: len(planes[i][2]))
+        for j in order:
             Q = R[planes[j][2]]
-            larger = [i for i in range(len(planes)) if len(planes[i][2]) > len(planes[j][2])]
-            if not larger:
+            nj, dj = planes[j][0], planes[j][1]
+            safe = []
+            for i in range(len(planes)):
+                if i == j:
+                    continue
+                Pi = R[planes[i][2]]
+                if float((np.abs(Pi @ nj + dj) < thr).mean()) >= 0.6:
+                    continue                                 # mutual: same surface, or j cuts through i
+                safe.append(i)
+            if not safe:
                 continue
-            dist = np.column_stack([np.abs(Q @ planes[i][0] + planes[i][1]) for i in larger])
+            dist = np.column_stack([np.abs(Q @ planes[i][0] + planes[i][1]) for i in safe])
             nearest = dist.min(1)
-            if float((nearest < o["ransac_thr"]).mean()) < 0.6:
+            if float((nearest < thr).mean()) < 0.6:
                 continue
             owners = dist.argmin(1)
-            for k, i in enumerate(larger):
-                take = np.flatnonzero((owners == k) & (nearest < o["ransac_thr"]))
+            for k, i in enumerate(safe):
+                take = np.flatnonzero((owners == k) & (nearest < thr))
                 if not len(take):
                     continue
                 idx = np.r_[planes[i][2], planes[j][2][take]]
@@ -367,7 +429,13 @@ def ridge_ok(R, planes, a, b, o, tol=0.4):
 
 
 def merge_coplanar(R, planes, o):
-    """adjacent patches whose planes agree (normal within merge_deg, offset within merge_off) become one."""
+    """adjacent patches that are one surface become one.
+
+    The normal of a small patch wanders, so the gate is the median point-to-plane distance each way
+    (Rabbani, van den Heuvel and Vosselman 2006: over-segmentation is joined by a smoothness residual),
+    with merge_deg only as a cap under a real hip or a lean-to. A shallow gable diverges across its
+    width, so the median keeps it two planes.
+    """
     changed = True
     while changed and len(planes) > 1:
         changed = False
@@ -378,6 +446,10 @@ def merge_coplanar(R, planes, o):
             na, nb = planes[a][0], planes[b][0]
             ang = math.degrees(math.acos(min(1.0, abs(float(na @ nb)))))
             if ang > o["merge_deg"]:
+                continue
+            on_b = np.abs(R[planes[a][2]] @ planes[b][0] + planes[b][1])
+            on_a = np.abs(R[planes[b][2]] @ planes[a][0] + planes[a][1])
+            if float(np.median(on_b)) > o["merge_off"] or float(np.median(on_a)) > o["merge_off"]:
                 continue
             idx = np.r_[planes[a][2], planes[b][2]]
             n, d = fit_plane(R[idx])
