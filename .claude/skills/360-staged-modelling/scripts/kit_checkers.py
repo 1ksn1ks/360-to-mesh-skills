@@ -20,6 +20,7 @@ REGISTRY = {
     "building": {
         "card": "card_check",
         "rules": "roof_logic",
+        "support": "support",
         "kits": ["building.flat", "building.shed", "building.outshot", "building.gable", "building.hip"],
     },
 }

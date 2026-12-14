@@ -35,7 +35,14 @@ After each stage: render, compare to photos (`sbs.py`), save a new version, upda
   express (L/T plans, valleys, towers); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
   Stage 1 (Shell) of a simple gable or hip volume is `roof_kit.from_planefit(bid, "<work>/params.json", ground_z)`:
   the locked outline fit's own numbers, never retyped.
-- Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?"
+  The free numbers are the footprint (centre, yaw, length, width), the wall height, the pitch and the overhang.
+  [scripts/support.py](scripts/support.py) derives the rest, and [scripts/wall_kit.py](scripts/wall_kit.py) seats a
+  wall or a post the same way, including a fence, a pole or a site wall (`name="Yard_fence"`). A wall base and a
+  post bottom are the terrain height under that point (`terrain/dem.npz`, else `terrain/bases.json`). The roof
+  eave is the wall-plate height at the wall line. When a terrain file is loaded, do not pass an absolute height
+  (`z`, `eave_z`, `ridge_z`, `plate_z`, `ze`, `zr`, `ground_z`). `ground_z` is only the flat-site datum when no
+  terrain file exists.
+- Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?" The kit derives the joint; the gate's support check fails a gap.
 - Ignore shadows, stains and lighting — they never become geometry or asymmetry.
 - Never paste hard-coded OS paths into scripts; take paths as CLI arguments.
 
@@ -75,6 +82,11 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
 - **outliers** (`--outlier-m 15`): a mesh lying entirely that far from the building's median mesh centre;
 - **floating parts**: lowest point > 0.15 m above the ground and not connected, through meshes within 0.10 m of each
   other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
+- **support contact** (`--support`, on in the gate, [scripts/support.py](scripts/support.py)): a gap or an overlap
+  above 0.05 m between a part and what holds it up fails, and so does roof or wall area the photos show that the
+  model silhouette misses. With `--evidence` (factory `gate.support_evidence`, on in the template) a window, door
+  or opening with evidence in fewer than two photos fails, and an open front the model fills fails. A door is
+  modelled closed. The same rule covers a fence, a pole or a site wall;
 - **gutters on the wrong edge**: a `*gutter*` object nearer the top edge of the sloped roof face next to it than its
   low eave edge (roof = `*roof*` object or material);
 - **missing textures**: an external image that is neither packed nor on disk;

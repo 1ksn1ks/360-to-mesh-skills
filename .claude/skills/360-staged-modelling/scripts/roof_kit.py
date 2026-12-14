@@ -13,8 +13,10 @@ under the ridge and the rakes meet the roof underside. Every result passes mesh_
 (roof_logic.py); tests/test_build_hygiene.py proves it for each type, rotated. Use it for every simple roof; model by
 hand only what it cannot express, and give a deliberate exception a logic_exempt property with the photo reason.
 
-Frame: (cx, cy) is the footprint centre, yaw_deg turns the building about z, ground_z is its base. Local x runs along
-the ridge (length), local y across it (width). wall_h is the wall plate: where the roof underside meets the wall face.
+Frame: (cx, cy) is the footprint centre, yaw_deg turns the building about z. Local x runs along the ridge (length),
+local y across it (width). wall_h is the free plate height. The base and the eave come from support.py: the terrain
+under the footprint when a terrain is passed, otherwise ground_z (the flat-site datum only). The roof underside meets
+the plate at the wall line, so a gap cannot be typed in.
 Not here (on purpose): L/T plans and valleys, and arbitrary footprints. For those, an external straight-skeleton
 add-on (bpypolyskel, GPL-3.0: install it yourself, never copy it into this MIT repo) or hand modelling, then
 mesh_check.
@@ -24,6 +26,8 @@ import math
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+
+import support
 
 
 class House:
@@ -71,21 +75,43 @@ def _box(x0, x1, y0, y1, z0, z1):
     return _prism([(y0, z0), (y1, z0), (y1, z1), (y0, z1)], x0, x1)
 
 
+def _seat(cx, cy, yaw_deg, length, width, wall_h, ground_z, terrain, building_id):
+    """(frame z, local plate, local corner heights or None).
+
+    No terrain: the flat-site datum, and the plate is wall_h, so the old prism is unchanged.
+    With terrain the plate is wall_h above the highest sample. A slope larger than the tolerance
+    returns the four local base heights; a flatter site keeps the prism.
+    """
+    if terrain is None:
+        return float(ground_z), float(wall_h), None
+    bases = support.seat_bases(support.footprint_xy(cx, cy, length, width, yaw_deg), terrain, building_id)
+    if not bases:
+        raise ValueError("no terrain under wall")
+    z0 = min(bases)
+    local = [b - z0 for b in bases]
+    plate = support.plate_z(bases, wall_h) - z0
+    if max(local) - min(local) <= support.TOL_M:
+        return z0, plate, None
+    return z0, plate, local
+
+
 def gable_house(bid, cx, cy, yaw_deg, length, width, wall_h, pitch_deg, ground_z=0.0, eave_over=0.35,
-                gable_over=0.25, slab=0.15, hip=False, part="", wall_mat=None, roof_mat=None, collection=None):
+                gable_over=0.25, slab=0.15, hip=False, part="", wall_mat=None, roof_mat=None, collection=None,
+                terrain=None, building_id=None):
     """walls + a gable (or, hip=True, a hip) roof. Names: <bid>_<part>walls, <bid>_<part>roof."""
     if hip and length <= width:
         raise ValueError("hip: length must exceed width (the ridge runs along the length)")
+    z0, plate, corners = _seat(cx, cy, yaw_deg, length, width, wall_h, ground_z, terrain, building_id or bid)
     t = math.tan(math.radians(pitch_deg))
     th = slab / math.cos(math.radians(pitch_deg))                # vertical thickness of a sloped slab
     hw, hl = width / 2.0, length / 2.0
     wy = hw + eave_over
-    zr = wall_h + hw * t                                         # underside at the ridge
-    ze = wall_h - eave_over * t                                  # underside at the eave edge
-    m = _frame(cx, cy, yaw_deg, ground_z)
+    zr = support.ridge_z(plate, hw, pitch_deg)                   # underside at the ridge
+    ze = support.eave_z(plate, eave_over, pitch_deg)             # underside at the eave edge
+    m = _frame(cx, cy, yaw_deg, z0)
     pre = f"{bid}_{part}"
     if hip:
-        walls = _box(-hl, hl, -hw, hw, 0.0, wall_h)
+        walls = support.seated_box(hl, hw, corners, plate) if corners is not None else _box(-hl, hl, -hw, hw, 0.0, plate)
         lx = hl + eave_over                                      # hip ends overhang like the eaves
         rx = lx - wy                                             # ridge half length for one pitch all round
         bot = [(-lx, -wy, ze), (lx, -wy, ze), (lx, wy, ze), (-lx, wy, ze), (-rx, 0.0, zr), (rx, 0.0, zr)]
@@ -96,34 +122,43 @@ def gable_house(bid, cx, cy, yaw_deg, length, width, wall_h, pitch_deg, ground_z
              (0, 6, 7, 1), (1, 7, 8, 2), (2, 8, 9, 3), (3, 9, 6, 0)]            # eave edges
         roof = (v, f)
     else:
-        walls = _prism([(-hw, 0.0), (hw, 0.0), (hw, wall_h), (0.0, zr), (-hw, wall_h)], -hl, hl)
+        if corners is not None:
+            walls = support.seated_gable(hl, hw, corners, plate, zr)
+        else:
+            walls = _prism([(-hw, 0.0), (hw, 0.0), (hw, plate), (0.0, zr), (-hw, plate)], -hl, hl)
         x = hl + gable_over
         roof = _prism([(-wy, ze), (0.0, zr), (wy, ze), (wy, ze + th), (0.0, zr + th), (-wy, ze + th)], -x, x)
     w = _solid(pre + "walls", *walls, m, wall_mat, collection)
     r = _solid(pre + "roof", *roof, m, roof_mat, collection)
-    return House(bid=bid, kind="hip" if hip else "gable", matrix=m, length=length, width=width, wall_h=wall_h,
+    return House(bid=bid, kind="hip" if hip else "gable", matrix=m, length=length, width=width, wall_h=plate,
                  tan=t, th=th, eave_over=eave_over, gable_over=0.0 if hip else gable_over, ridge_z=zr + th,
-                 eave_z=ze, ground_z=ground_z, objects=[w, r], collection=collection)
+                 eave_z=ze, ground_z=z0, objects=[w, r], collection=collection, terrain=terrain,
+                 building_id=building_id or bid)
 
 
 def lean_to_house(bid, cx, cy, yaw_deg, length, width, wall_h, pitch_deg, ground_z=0.0, eave_over=0.35,
-                  back_over=0.35, gable_over=0.25, slab=0.15, part="", wall_mat=None, roof_mat=None, collection=None):
-    """free-standing mono-pitch volume: low eave at local -y (wall plate wall_h), rising to +y."""
+                  back_over=0.35, gable_over=0.25, slab=0.15, part="", wall_mat=None, roof_mat=None, collection=None,
+                  terrain=None, building_id=None):
+    """free-standing mono-pitch volume: low eave at local -y (wall plate), rising to +y."""
+    z0, plate, corners = _seat(cx, cy, yaw_deg, length, width, wall_h, ground_z, terrain, building_id or bid)
     t = math.tan(math.radians(pitch_deg))
     th = slab / math.cos(math.radians(pitch_deg))
     hw, hl = width / 2.0, length / 2.0
-    m = _frame(cx, cy, yaw_deg, ground_z)
-    z = lambda y: wall_h + (y + hw) * t                          # noqa: E731  underside height
-    walls = _prism([(-hw, 0.0), (hw, 0.0), (hw, z(hw)), (-hw, wall_h)], -hl, hl)
+    m = _frame(cx, cy, yaw_deg, z0)
+    z = lambda y: plate + (y + hw) * t                          # noqa: E731  underside height
+    if corners is not None:
+        walls = support.seated_lean(hl, hw, corners, plate, pitch_deg)
+    else:
+        walls = _prism([(-hw, 0.0), (hw, 0.0), (hw, z(hw)), (-hw, plate)], -hl, hl)
     y0, y1 = -hw - eave_over, hw + back_over
     x = hl + gable_over
     roof = _prism([(y0, z(y0)), (y1, z(y1)), (y1, z(y1) + th), (y0, z(y0) + th)], -x, x)
     pre = f"{bid}_{part}"
     w = _solid(pre + "walls", *walls, m, wall_mat, collection)
     r = _solid(pre + "roof", *roof, m, roof_mat, collection)
-    return House(bid=bid, kind="lean_to", matrix=m, length=length, width=width, wall_h=wall_h, tan=t, th=th,
-                 eave_over=eave_over, gable_over=gable_over, ridge_z=z(y1) + th, eave_z=z(y0), ground_z=ground_z,
-                 objects=[w, r], collection=collection)
+    return House(bid=bid, kind="lean_to", matrix=m, length=length, width=width, wall_h=plate, tan=t, th=th,
+                 eave_over=eave_over, gable_over=gable_over, ridge_z=z(y1) + th, eave_z=z(y0), ground_z=z0,
+                 objects=[w, r], collection=collection, terrain=terrain, building_id=building_id or bid)
 
 
 def outshot(bid, house, side=1, depth=2.5, pitch_deg=15.0, span=None, eave_over=0.3, gap=0.03, slab=0.12,
@@ -151,23 +186,49 @@ def outshot(bid, house, side=1, depth=2.5, pitch_deg=15.0, span=None, eave_over=
     roof_prof = [(hw, hi), (yo, hi - (depth + eave_over) * t2), (yo, hi - (depth + eave_over) * t2 + th), (hw, hi + th)]
     flip = lambda pr: [(s * y, z) for y, z in pr] if s > 0 else [(s * y, z) for y, z in reversed(pr)]  # noqa: E731
     pre = f"{bid}_{part}"
-    w = _solid(pre + "walls", *_prism(flip(prof), x0, x1), house.matrix, wall_mat, house.collection)
+    walls = None
+    terrain = getattr(house, "terrain", None)
+    if terrain is not None:
+        y_a, y_b = s * hw, s * (hw + depth)
+        world = []
+        for px, py in ((x0, y_a), (x1, y_a), (x1, y_b), (x0, y_b)):
+            p = house.world(px, py, 0.0)
+            world.append((p.x, p.y))
+        bases = support.seat_bases(world, terrain, getattr(house, "building_id", None) or bid)
+        if not bases:
+            raise ValueError("no terrain under wall")
+        local = [b - house.ground_z for b in bases]
+        if any(b > top + 1e-6 for b, top in zip(local, (hi, hi, lo, lo))):
+            raise ValueError("terrain is above the roof")
+        if max(local) - min(local) > support.TOL_M or max(abs(b) for b in local) > support.TOL_M:
+            walls = support.seated_strip(x0, x1, y_a, y_b, local, hi, lo)
+    if walls is None:
+        walls = _prism(flip(prof), x0, x1)
+    w = _solid(pre + "walls", *walls, house.matrix, wall_mat, house.collection)
     r = _solid(pre + "roof", *_prism(flip(roof_prof), x0 - eave_over, x1 + eave_over), house.matrix, roof_mat,
                house.collection)
-    return House(bid=bid, kind="outshot", matrix=house.matrix, objects=[w, r], wall_h=lo, eave_z=hi - (depth + eave_over) * t2)
+    return House(bid=bid, kind="outshot", matrix=house.matrix, objects=[w, r], wall_h=lo,
+                 eave_z=hi - (depth + eave_over) * t2, terrain=terrain,
+                 building_id=getattr(house, "building_id", None), ground_z=house.ground_z)
 
 
 def flat_house(bid, cx, cy, yaw_deg, length, width, wall_h, ground_z=0.0, slab=0.25, parapet_h=0.6, parapet_t=0.25,
-               coping_over=0.04, coping_h=0.06, eave_over=0.0, part="", wall_mat=None, roof_mat=None, collection=None):
+               coping_over=0.04, coping_h=0.06, eave_over=0.0, part="", wall_mat=None, roof_mat=None, collection=None,
+               terrain=None, building_id=None):
     """box walls, a flat roof slab and (parapet_h > 0) a parapet with a LEVEL coping on all four sides."""
+    origin, plate, corners = _seat(cx, cy, yaw_deg, length, width, wall_h, ground_z, terrain, building_id or bid)
     hw, hl = width / 2.0, length / 2.0
-    m = _frame(cx, cy, yaw_deg, ground_z)
+    m = _frame(cx, cy, yaw_deg, origin)
     pre = f"{bid}_{part}"
-    objs = [_solid(pre + "walls", *_box(-hl, hl, -hw, hw, 0.0, wall_h), m, wall_mat, collection)]
+    if corners is not None:
+        wall_mesh = support.seated_box(hl, hw, corners, plate)
+    else:
+        wall_mesh = _box(-hl, hl, -hw, hw, 0.0, plate)
+    objs = [_solid(pre + "walls", *wall_mesh, m, wall_mat, collection)]
     e = 0.0 if parapet_h > 0 else eave_over
-    objs.append(_solid(pre + "roof", *_box(-hl - e, hl + e, -hw - e, hw + e, wall_h, wall_h + slab), m, roof_mat, collection))
+    objs.append(_solid(pre + "roof", *_box(-hl - e, hl + e, -hw - e, hw + e, plate, plate + slab), m, roof_mat, collection))
     if parapet_h > 0:
-        z0, z1 = wall_h + slab, wall_h + slab + parapet_h
+        z0, z1 = plate + slab, plate + slab + parapet_h
         rings = [(-hl, hl, -hw, -hw + parapet_t), (-hl, hl, hw - parapet_t, hw),
                  (-hl, -hl + parapet_t, -hw + parapet_t, hw - parapet_t), (hl - parapet_t, hl, -hw + parapet_t, hw - parapet_t)]
         for i, (a, b, c, d) in enumerate(rings):
@@ -178,8 +239,8 @@ def flat_house(bid, cx, cy, yaw_deg, length, width, wall_h, ground_z=0.0, slab=0
                 (hl - parapet_t - co, hl + co, -hw + parapet_t + co, hw - parapet_t - co)]
         for i, (a, b, c, d) in enumerate(caps):
             objs.append(_solid(f"{pre}coping_{i}", *_box(a, b, c, d, z1, z1 + coping_h), m, None, collection))
-    return House(bid=bid, kind="flat", matrix=m, length=length, width=width, wall_h=wall_h, objects=objs,
-                 ground_z=ground_z, collection=collection)
+    return House(bid=bid, kind="flat", matrix=m, length=length, width=width, wall_h=plate, objects=objs,
+                 ground_z=origin, collection=collection, terrain=terrain, building_id=building_id or bid)
 
 
 def gutters(bid, house, sides=(-1, 1), size=0.12, pipe=0.08, mat=None):
@@ -217,17 +278,19 @@ def from_planefit(bid, P, ground_z, kind="gable", **kw):
             P = json.load(fh)["P"]
     if kind not in ("gable", "hip"):
         raise ValueError("from_planefit: gable or hip")
+    terrain = kw.pop("terrain", None)
+    building_id = kw.pop("building_id", None)
     hv = P["hv"]
     pitch = math.degrees(math.atan2(P["zr"] - P["ze"], hv))
     return gable_house(bid, P["ox"], P["oy"], P.get("yaw", 0.0), 2 * P["hu"], 2 * hv, P["ze"] - ground_z, pitch,
                        ground_z=ground_z, eave_over=P.get("ov", 0.35), gable_over=P.get("og", 0.25),
-                       slab=P.get("rt", 0.15), hip=kind == "hip", **kw)
+                       slab=P.get("rt", 0.15), hip=kind == "hip", terrain=terrain, building_id=building_id, **kw)
 
 
 KITS = ("building.gable", "building.hip", "building.shed", "building.outshot", "building.flat")
 
 
-def from_card(card, collection=None, wall_mat=None, roof_mat=None):
+def from_card(card, collection=None, wall_mat=None, roof_mat=None, terrain=None, building_id=None):
     """build every kit part of a structure card (360-outline-fit/scripts/structure_card.py, structure.json) with the
     card's own numbers: {part id: House}. Parts with kit null (needs-review) are not built; their ids are returned
     in the second value so the builder models them by hand after review. An outshot is built as a mono-pitch volume
@@ -236,13 +299,15 @@ def from_card(card, collection=None, wall_mat=None, roof_mat=None):
         import json
         with open(card, encoding="utf-8") as fh:
             card = json.load(fh)
-    bid = card.get("id") or "b"
+    bid = building_id or card.get("id") or "b"
     built, skipped = {}, []
     order = sorted(card.get("parts") or [], key=lambda p: p.get("parent") is not None)
     for p in order:
         kit, pr = p.get("kit"), dict(p.get("params") or {})
         tag = p["id"][len(bid) + 1:] + "_" if p["id"].startswith(bid + "_") else p["id"] + "_"
-        common = dict(part=tag, wall_mat=wall_mat, roof_mat=roof_mat, collection=collection)
+        common = dict(part=tag, wall_mat=wall_mat, roof_mat=roof_mat, collection=collection,
+                      terrain=terrain, building_id=bid)
+        gz = pr.get("ground_z", card.get("ground_z", 0.0))
         if kit in ("building.gable", "building.hip"):
             kw = {k: pr[k] for k in ("eave_over", "gable_over", "slab") if k in pr}
             length, width = pr["length"], pr["width"]
@@ -250,17 +315,14 @@ def from_card(card, collection=None, wall_mat=None, roof_mat=None):
             if kit == "building.hip" and length <= width:
                 length, width, yaw = width, length, yaw + 90.0
             built[p["id"]] = gable_house(bid, pr["cx"], pr["cy"], yaw, length, width, pr["wall_h"],
-                                         pr["pitch_deg"], ground_z=pr.get("ground_z", card.get("ground_z", 0.0)),
-                                         hip=kit == "building.hip", **kw, **common)
+                                         pr["pitch_deg"], ground_z=gz, hip=kit == "building.hip", **kw, **common)
         elif kit in ("building.shed", "building.outshot"):
             kw = {k: pr[k] for k in ("eave_over", "slab") if k in pr}
             built[p["id"]] = lean_to_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
-                                           pr["wall_h"], pr["pitch_deg"],
-                                           ground_z=pr.get("ground_z", card.get("ground_z", 0.0)), **kw, **common)
+                                           pr["wall_h"], pr["pitch_deg"], ground_z=gz, **kw, **common)
         elif kit == "building.flat":
             built[p["id"]] = flat_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
-                                        pr["wall_h"], ground_z=pr.get("ground_z", card.get("ground_z", 0.0)),
-                                        **common)
+                                        pr["wall_h"], ground_z=gz, **common)
         else:
             skipped.append(p["id"])
     return built, skipped

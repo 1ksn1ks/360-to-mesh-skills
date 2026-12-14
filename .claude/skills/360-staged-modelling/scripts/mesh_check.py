@@ -6,6 +6,8 @@
                                                      [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
                                                      [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
                                                      [--helper-pattern '(^|_)qa(_|$)']
+                                                     [--support [--dem PATH] [--bases PATH] [--frames PATH] [--points PATH]
+                                                      [--evidence [--openings PATH] [--index PATH]] [--support-tol 0.05]]
                                                      [--ridge-m 0.02 --pitch-deg 1.5 --level-deg 1.0 --overhang-m 0.05
                                                       --peak-m 0.05 --gap-m 0.05 --stretch-m 1.5 --overlap-m 0.05
                                                       --mirror-m 0.05 --pipe-m 0.15]
@@ -36,6 +38,9 @@ Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real mod
   * floating parts: a mesh whose lowest point is more than --float-m (0.15 m) above the ground (--ground-z, else the
     lowest checked point) and that is not connected, through meshes within --touch-m (0.10 m) of each other, to
     anything that reaches the ground
+  * support contact (--support, support.py): a gap or an overlap larger than --support-tol (0.05 m) between a part
+    and what holds it up; roof or wall structure in the photos that the silhouette misses; with --evidence, a detail
+    seen in fewer than two photos. Base contact runs only when --dem or --bases is passed.
   * gutters on the wrong edge: an object named *gutter* must hang at the LOW edge (eave) of the sloped roof face
     nearest to it (objects named *roof* or using a *roof* material; faces up to 60 deg steep), not at its top edge
     or ridge. Flat roofs (< 0.3 m rise over the face) are skipped.
@@ -63,7 +68,9 @@ LOGIC_OPTS = ("ridge_m", "pitch_deg", "level_deg", "overhang_m", "peak_m", "gap_
 def parse(argv):
     args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
-            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {}}
+            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {},
+            "support": False, "dem": None, "bases": None, "frames": None, "points": None,
+            "openings": None, "index": None, "evidence": False, "support_tol": None}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -94,6 +101,24 @@ def parse(argv):
                 args["helper_pattern"] = val; i += 2
             elif key == "--no-logic":
                 args["logic"] = False; i += 1
+            elif key == "--support":
+                args["support"] = True; i += 1
+            elif key == "--dem":
+                args["dem"] = val; i += 2
+            elif key == "--bases":
+                args["bases"] = val; i += 2
+            elif key == "--frames":
+                args["frames"] = val; i += 2
+            elif key == "--points":
+                args["points"] = val; i += 2
+            elif key == "--openings":
+                args["openings"] = val; i += 2
+            elif key == "--index":
+                args["index"] = val; i += 2
+            elif key == "--evidence":
+                args["evidence"] = True; i += 1
+            elif key == "--support-tol":
+                args["support_tol"] = float(val); i += 2
             elif key.startswith("--") and key[2:].replace("-", "_") in LOGIC_OPTS:
                 args["roof"][key[2:].replace("-", "_")] = float(val); i += 2
             else:
@@ -326,7 +351,7 @@ def main():
         ev.to_mesh_clear()
         if polys:
             parts.append((ob.name, verts, polys, [s.material.name for s in ob.material_slots if s.material],
-                          {k: ob[k] for k in ("logic_exempt", "part_role", "mirror_of") if k in ob.keys()}))
+                          {k: ob[k] for k in ("logic_exempt", "part_role", "mirror_of", "support") if k in ob.keys()}))
         if tris:
             geos.append(Geo(ob.name, verts, tris))
         tris_n = sum(len(f.verts) - 2 for f in bm.faces)
@@ -428,6 +453,26 @@ def main():
         logic["exempted"], logic["roof_info"] = rex, rinfo
         for e in rex:
             print(f"EXEMPT {e['rule']} {', '.join(e['parts'])}: {e['reason']} (would fail: {e['would_fail']})")
+        if args["support"]:
+            import support
+            sparts = [{"name": n, "verts": v, "polys": p, "props": pr}
+                      for n, v, p, _m, pr in parts if n in in_scope]
+            terrain = support.load_terrain(args["dem"], args["bases"]) if (args["dem"] or args["bases"]) else None
+            frames = support.load_frames(args["frames"]) if args["frames"] else None
+            points = support.load_points(args["points"]) if args["points"] else None
+            openings = support.load_openings(args["openings"]) if args["openings"] else None
+            photo_index = support.load_index(args["index"]) if args["index"] else None
+            kw = {"tol": args["support_tol"]} if args["support_tol"] is not None else {}
+            fails, exempted, notes = support.check_mesh(
+                sparts, terrain=terrain, frames=frames, points=points, openings=openings,
+                photo_index=photo_index, building_id=args["building_id"], evidence=bool(args["evidence"]),
+                footprint=support.footprint_box(terrain, args["building_id"]), **kw)
+            logic["support"] = fails
+            for e in exempted:
+                print("EXEMPT support {}: {} (skipped)".format(e["name"], e["reason"]))
+            for note in notes:
+                print("NOTE " + note)
+            failures.extend(fails)
     for name, raw in missing_images(bpy):
         logic["missing_images"].append({"image": name, "filepath": raw})
         failures.append(f"missing texture: image '{name}' is not packed and not on disk ({raw})")

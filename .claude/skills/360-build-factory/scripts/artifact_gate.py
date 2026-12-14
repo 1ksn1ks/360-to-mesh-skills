@@ -28,6 +28,8 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
     <building_dir>/../index.md, plus sibling building folders), e.g. b02_* meshes inside b04's file;
   * outliers: a mesh lying entirely more than --outlier-m (default 15 m; 0 = off) from the median mesh centre;
   * builder logic: floating parts, gutters at the top edge of a sloped roof, missing (unpacked) image textures.
+  * support contact: a gap or an overlap between a part and what holds it up, and roof or wall area in the photos
+    that the silhouette misses. --evidence also fails a detail seen in fewer than two photos.
 
 Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
 folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
@@ -229,8 +231,63 @@ def known_building_ids(bdir, queue=None):
     return sorted(i for i in ids if i.lower() != bdir.name.lower() and re.match(r"^[\w\-]+$", i))
 
 
-def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
-                   other_ids=(), outlier_m=15.0):
+def _scene_roots(building_dir):
+    bdir = Path(building_dir)
+    roots = [bdir]
+    if bdir.parent != bdir:
+        roots.append(bdir.parent)
+    if bdir.parent.parent != bdir.parent:
+        roots.append(bdir.parent.parent)
+    return roots
+
+
+def _first_file(roots, rels):
+    for rel in rels:
+        for root in roots:
+            p = Path(root) / rel
+            if p.is_file():
+                return p
+    return None
+
+
+def support_paths(building_dir):
+    """Files the support check reads. Openings come only from the building folder."""
+    roots = _scene_roots(building_dir)
+    bdir = Path(building_dir)
+    return {
+        "dem": _first_file(roots, ("terrain/dem.npz", "survey/dem.npz")),
+        "bases": _first_file(roots, ("terrain/bases.json",)),
+        "frames": _first_file(roots, ("raw/frames.json",)),
+        "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz")),
+        "openings": _first_file([bdir], ("scripts/opening_dets.json", "opening_index.json")),
+        "index": _first_file(roots, ("raw/photo_index.json",)),
+    }
+
+
+def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol=None):
+    """argv after the hygiene flags. --support always when support is on; --evidence only when asked."""
+    tail = []
+    if not support and not evidence:
+        return tail
+    found = support_paths(building_dir) if building_dir else {}
+    if support:
+        tail.append("--support")
+        for flag, key in (("--dem", "dem"), ("--bases", "bases"), ("--frames", "frames"), ("--points", "points")):
+            if found.get(key):
+                tail += [flag, str(found[key])]
+    if evidence:
+        tail.append("--evidence")
+        if found.get("openings"):
+            tail += ["--openings", str(found["openings"])]
+        if found.get("index"):
+            tail += ["--index", str(found["index"])]
+    if support_tol is not None:
+        tail += ["--support-tol", str(support_tol)]
+    return tail
+
+
+def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, building_id=None, other_ids=(),
+                    outlier_m=15.0, building_dir=None, support=True, evidence=False):
     exe = blender or os.environ.get("BLENDER") or "blender"
     cmd = [exe, "-b", str(blend), "--python", str(MESH_CHECK), "--", "--max-tris", str(max_tris)]
     if collection:
@@ -241,6 +298,15 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
         cmd += ["--other-ids", ",".join(other_ids)]
     if outlier_m:
         cmd += ["--outlier-m", str(outlier_m)]
+    cmd += mesh_check_tail(building_dir, support=support, evidence=evidence)
+    return cmd
+
+
+def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
+                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False):
+    cmd = mesh_check_args(blend, blender, max_tris, collection, building_id, other_ids, outlier_m,
+                          building_dir, support, evidence)
+    exe = cmd[0]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
@@ -304,7 +370,8 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
-                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False):
+                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False,
+                   support_evidence=False):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -417,7 +484,8 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             checks["mesh_check"] = False
         else:
             ok, mesh_report, passed = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
-                                                     other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m)
+                                                     other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m,
+                                                     building_dir=bdir, support=True, evidence=bool(support_evidence))
             for name in passed:
                 passed_objects.setdefault(name, []).append("mesh_check")
             warnings += [x for x in (mesh_report or "").split(" | ") if x.startswith("EXEMPT ")]   # shown, never silent
@@ -475,6 +543,8 @@ def main(argv=None):
                     help="apply the level's preset to every option not typed here (high: 6 blends, 24 QA images, "
                          "--strict, --mesh-check --max-tris 60000)")
     ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
+    ap.add_argument("--evidence", action="store_true",
+                    help="with --mesh-check, fail a detail that fewer than two photos support")
     ap.add_argument("--colour-check", action="store_true",
                     help="fail materials whose shader colour is more than --colour-max-de (CIEDE2000) from the colour "
                          "sample_materials.py measured (qa/materials_*.json)")
@@ -536,7 +606,8 @@ def main(argv=None):
             a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
-                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass)
+                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass,
+                         a.evidence)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")

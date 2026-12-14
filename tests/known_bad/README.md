@@ -24,3 +24,8 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 
 | Rule broken | Research note | Test |
 |---|---|---|
+| A roof that meets its support at one triangle, and sits above it everywhere else, still fails the gap | [contact-by-construction.md](../../docs/research/contact-by-construction.md) | `tests/test_support.py` `test_float_pattern`, `test_example_profile` |
+| A wall or post whose base is above the terrain fails, including when one corner touches the ground | [contact-by-construction.md](../../docs/research/contact-by-construction.md) | `tests/test_support.py` `test_float_pattern`, `test_terrain_seat` |
+| Roof or wall structure in the photos that the model silhouette does not cover fails | [contact-by-construction.md](../../docs/research/contact-by-construction.md) | `tests/test_support.py` `test_cover_and_near` |
+| A detail with evidence in fewer than two photos fails when evidence is on | [contact-by-construction.md](../../docs/research/contact-by-construction.md) | `tests/test_support.py` `test_evidence` |
+| An open front (scout type `opening`, not a door) that the model fills in two photos fails | [contact-by-construction.md](../../docs/research/contact-by-construction.md) | `tests/test_support.py` `test_evidence` |

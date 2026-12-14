@@ -430,7 +430,7 @@ DEFAULTS = {
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
-             "colour_check", "colour_max_de", "card_check", "card_stage", "require_fit_pass")
+             "colour_check", "colour_max_de", "card_check", "card_stage", "require_fit_pass", "support_evidence")
 
 
 def resolve_toolkit(td, root, base):
@@ -502,6 +502,8 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
+        if g.get("support_evidence", True) is not False:
+            flags.append("--evidence")
     if g.get("require_fit_pass"):
         flags.append("--require-fit-pass")
     if g.get("card_check") in ("auto", "require"):
@@ -613,6 +615,7 @@ def card_hold(cfg, bdir):
 @with_line_edges
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
+    opts.setdefault("support_evidence", True)
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
 
 

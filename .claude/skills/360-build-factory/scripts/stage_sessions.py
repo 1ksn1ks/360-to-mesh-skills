@@ -10,7 +10,7 @@ critic log.
 After each stage session the FACTORY (not the agent) runs that stage's checks:
   card        structure.json exists, parses and has the structure-card schema
   fit         the newest outline-fit metrics.json (pf_fit.py) was written during this stage and every frame passes
-  mesh        mesh_check.py on the newest .blend (hygiene + roof_logic rules)
+  mesh        mesh_check.py on the newest .blend (hygiene + roof_logic + support contact)
   card:shell  card_check.py --stage shell against the approved card
   card:roof   card_check.py --stage roof
   edges       line_edges overlay audit (warn: an overlay must exist; block: unexplained lines fail too)
@@ -186,7 +186,7 @@ The factory re-runs these checks itself and does not start the next stage until 
 CHECK_HINTS = {
     "card": "python3 {skills}/360-outline-fit/scripts/structure_card.py --cloud <dense cloud> --box=<x0,y0,x1,y1> --id {id} --out {rel}/structure.json",
     "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... (every frame must PASS)",
-    "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py",
+    "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --support",
     "card:shell": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage shell",
     "card:roof": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage roof",
     "edges": "python3 {skills}/360-outline-fit/scripts/line_edges.py --building {rel}",
@@ -277,7 +277,9 @@ def make_checker(bdir, gate, cfg):
             b = blend()
             if b is None:
                 return False, "mesh: no valid .blend saved"
-            ok, line, _p = gate.run_mesh_check(b, blender, g.get("max_tris") or 15000, coll, building_id=Path(bdir).name)
+            ok, line, _p = gate.run_mesh_check(b, blender, g.get("max_tris") or 15000, coll, building_id=Path(bdir).name,
+                                               building_dir=bdir, support=True,
+                                               evidence=bool(g.get("support_evidence", True)))
             return ok, line if not ok else "mesh: PASS"
         if kind.startswith("card:"):
             ok, line, _p = gate.run_card_check(bdir, blend(), blender, coll, kind.split(":", 1)[1])
