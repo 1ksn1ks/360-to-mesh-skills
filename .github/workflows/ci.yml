@@ -10,6 +10,25 @@ permissions:
   contents: read
 
 jobs:
+  research-first:
+    name: research note with every code change (AGENTS.md, Research first)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rule self-test (known-good and known-bad ranges)
+        run: python .github/scripts/research_first.py --self-test
+      - name: A .py change under .claude/skills/ or tests/ adds or edits docs/research/
+        # PR: against its base. Push to main: the pushed range. Other branches: the whole branch since origin/main.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before || '') }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: python .github/scripts/research_first.py --base "$BASE" --head "$HEAD_SHA"
+
   checks:
     name: compile, lint, gate (no Blender)
     runs-on: ubuntu-latest

@@ -13,6 +13,20 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
    (If your tool has no skill loader, just open each `SKILL.md` as a plain file.)
 4. Before building or proposing anything new, search for whether someone already solved it (tools, papers, repos) and cite it. Prefer thin glue around existing tools over home-made monoliths.
 
+## Research first
+Every code change starts with a research note, pushed before the code: `docs/research/<topic>.md`, copied from [docs/research/TEMPLATE.md](docs/research/TEMPLATE.md). It has four parts:
+1. **Root cause**, with files and line numbers, quoting the code that is wrong.
+2. **Prior art**: at least 3 sources (tools, libraries, papers, standards), each with a link and its licence as read from that project's own LICENSE file. Say what was taken from each (an idea, a rule, a number) and that no code was copied unless the licence allows it.
+3. **Method**: the method chosen, why it beats the alternatives, and what it will not handle.
+4. **Tests**: known-good cases that must pass and known-bad real failures that must fail, written as general rules, never as one building, file or machine.
+
+Rules:
+- A threshold is justified by a cited source or by the test set. Never tune a number until a test passes.
+- After two failed fix attempts, stop. Rewrite the root cause in the note before a third attempt.
+- Every real failure becomes a known-bad test ([tests/known_bad/README.md](tests/known_bad/README.md)).
+- Fixes are universal rules, never per-building exceptions.
+- CI enforces the note: a change to any `.py` under `.claude/skills/` or `tests/` fails unless the same change adds or edits a file in `docs/research/` (`TEMPLATE.md` does not count). The check is `.github/scripts/research_first.py`.
+
 ## Non-negotiables (one-liners; details live in the skills)
 - Exterior scale and position come only from the drone's own GPS telemetry. Interior scale comes from a tape or a known-size object recorded in `wiki/<id>/scale.json`. Never use city/GIS data. A low-confidence frame stays `mixed/needs-review`; do not guess it.
 - Original uncropped frames are the only source evidence. Crops/re-renders are for viewing only.
