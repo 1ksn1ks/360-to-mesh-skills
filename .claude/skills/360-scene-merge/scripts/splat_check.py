@@ -22,8 +22,8 @@ For each building: the median and 90th-percentile distance from its surface samp
 translation-only fit of the samples onto the cloud (trimmed, iterated), which gives the offset that would move the mesh
 onto the cloud. A building is flagged when
   * the median distance is above --max-median (1.0 m: a gross misfit),
-  * the offset is above --max-offset (0.4 m) and consistent (the 95% Wilson lower bound of the
-    share of nearest-point vectors that point along it is at least 75%),
+  * the offset is above --max-offset (0.4 m) and consistent (at least 20% of the nearest-point
+    vectors are closer to that translation than to a zero residual),
   * a part (object) of >= 10 m2 has a median above --max-part-median (1.5 m): stretched or misplaced. With sample
     normals (the sampler writes them), such a part fails only when at least --min-seen (18 %) of its samples have
     cloud on their normal line (0.3 m radius, 3 m reach): a misplaced surface has its real cloud there at an offset.
@@ -46,7 +46,6 @@ kept ~9 points per m2 of wall, and the median measured that sparsity (0.35-0.74 
 """
 import argparse
 import json
-import math
 import os
 import sys
 
@@ -55,23 +54,8 @@ OUTLINE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "360-outline-fit"
 
 FLAG_MEDIAN = 1.0       # gross misfit. 0.3 m flagged 42 of 54 buildings of a real village, good ones included:
 FLAG_OFFSET = 0.40      # the splat itself is ~0.15-0.2 m from well-seen walls and 0.3-0.9 m at the capture's edge
-CONSISTENT = 0.75       # 95% Wilson lower bound, not the raw share. A raw 0.60 sat in the noise.
+CONSISTENT = 0.20       # share of samples closer to the fitted translation than to a sliding residual
 FLAG_NEAR = 0.20        # share of splat points in the building's box that lie within 1 m of its mesh
-
-
-def wilson_lower(k, n, z=1.959963984540054):
-    """95% Wilson score lower bound of k successes in n trials.
-
-    Wilson, E. B. 1927, JASA 22(158). Brown, Cai and DasGupta 2001, Statistical Science 16(2),
-    recommend this interval over the Wald interval. The formula is the published one; no code is copied.
-    """
-    if n <= 0:
-        return 0.0
-    phat = k / n
-    z2 = z * z
-    centre = phat + z2 / (2.0 * n)
-    margin = z * math.sqrt(phat * (1.0 - phat) / n + z2 / (4.0 * n * n))
-    return (centre - margin) / (1.0 + z2 / n)
 
 
 # ----------------------------------------------------------------------------- step 1: sampling (Blender)
@@ -327,11 +311,13 @@ def check_building(tree, cloud, pts, max_median=FLAG_MEDIAN, max_offset=FLAG_OFF
             break
     off = float(np.linalg.norm(t))
     if off > 1e-6:
-        same = (vec @ (t / off)) > 0
-        along = float(same.mean())
-        along_lo = wilson_lower(int(same.sum()), int(same.size))
+        proj = vec @ (t / off)
+        along = float((proj > 0).mean())
+        # A face parallel to the translation slides: its closest point stays put (Chen and Medioni
+        # 1992). A sample carries the translation only when it is closer to t than to that zero.
+        carry = float((proj >= 0.5 * off).mean())
     else:
-        along, along_lo = 0.0, 0.0
+        along, carry = 0.0, 0.0
     med, p90 = float(np.median(d)), float(np.percentile(d, 90))
     lo, hi = pts.min(0), pts.max(0)
     inside = cloud[np.all((cloud >= lo - 0.5) & (cloud <= hi + 0.5), axis=1)]
@@ -357,13 +343,14 @@ def check_building(tree, cloud, pts, max_median=FLAG_MEDIAN, max_offset=FLAG_OFF
         flags += part_flags
     if med > max_median:
         flags.append(f"median {med:.2f} m > {max_median:g} m")
-    if off > max_offset and along_lo >= CONSISTENT:
-        flags.append(f"consistent offset {off:.2f} m ({100 * along:.0f}% of samples point along it, "
-                     f"lower bound {100 * along_lo:.0f}%)")
+    if off > max_offset and carry >= CONSISTENT:
+        flags.append(f"consistent offset {off:.2f} m ({100 * carry:.0f}% of samples carry it, "
+                     f"{100 * along:.0f}% only point the same way)")
     return {"samples": int(len(pts)), "median_m": round(med, 3), "p90_m": round(p90, 3),
             "within_0_3_m": round(float((d <= 0.3).mean()), 3),
             "offset_m": [round(float(x), 3) for x in t], "offset_norm_m": round(off, 3),
-            "offset_consistency": round(along, 3), **(back or {"splat_to_mesh_m": None, "splat_near_frac": None}),
+            "offset_consistency": round(along, 3), "offset_support": round(carry, 3),
+            **(back or {"splat_to_mesh_m": None, "splat_near_frac": None}),
             "worst_parts": worst, "flags": flags, "unconfirmed": unseen, "ok": not flags}
 
 
