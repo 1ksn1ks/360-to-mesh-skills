@@ -354,8 +354,10 @@ def main(argv=None):
 
     stats = {}
     for ci, nm in enumerate(class_names):
-        m = labels == ci
-        stats[nm] = {"n_cells": int(m.sum()), "share": round(float(m.sum()) / max(int((labels >= 0).sum()), 1), 3),
+        m = (labels == ci) & have          # stats over cells with ground data only; the majority
+        # filter may spread a label into no-data cells for a contiguous zone map
+        stats[nm] = {"n_cells": int(m.sum()),
+                     "share": round(float(m.sum()) / max(int((have & (labels >= 0)).sum()), 1), 3),
                      "cloud_srgb": [int(v) for v in np.median(cell_rgb[m].reshape(-1, 3), 0)],
                      "centroid_lab": [round(float(v), 1) for v in srgb_to_lab(np.median(cell_rgb[m].reshape(-1, 3), 0)[None, :])[0]]}
     meta = {"cloud": a.cloud, "ground": a.ground, "band": a.band, "G": round(G, 3), "k": a.k, "seed": a.seed,

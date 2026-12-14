@@ -140,6 +140,8 @@ def main(argv=None):
 
     obs = {c: [] for c in classes}
     for nm, f in frames.items():
+        if not os.path.exists(f["file"]):
+            continue
         img = Image.open(f["file"]).convert("RGB")
         s = min(1.0, a.max_side / max(f["W"], f["H"]))
         if s < 1.0:
