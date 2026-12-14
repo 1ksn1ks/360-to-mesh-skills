@@ -41,6 +41,8 @@ jobs:
         run: python tests/test_detail_levels.py
       - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
         run: python tests/test_claims.py
+      - name: LLM circuit breaker (dead server pauses the worker, rows go back, breaker stops it)
+        run: python tests/test_llm_breaker.py
       - name: Judge-card loop (opening grid, queue order, slot priority, re-audit)
         run: python tests/test_judge_gpu.py
       - name: Blind visual judge (mock /v1/chat/completions, gate-owned sheets, factory wiring)
@@ -69,6 +71,8 @@ jobs:
           python-version: "3.12"
       - name: Swarm safety
         run: python tests/test_claims.py
+      - name: LLM circuit breaker
+        run: python tests/test_llm_breaker.py
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)

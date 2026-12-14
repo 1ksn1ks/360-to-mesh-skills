@@ -89,6 +89,10 @@
   "prompt_via_stdin": false,
   "reset_blender": true,
   "llm_health_path": "/health",
+  "llm_watch_sec": 30,
+  "llm_down_grace_sec": 90,
+  "llm_wait_max_sec": 1800,
+  "llm_breaker_trips": 2,
   "blender_command": [
     "blender",
     "--python",

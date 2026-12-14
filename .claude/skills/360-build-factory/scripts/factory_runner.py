@@ -20,6 +20,10 @@ What it does
      (or at top level) is passed to the worker's gate command AND to the runner's own gate checks.
      The gate renders the judged sheets itself from the outline-fit metrics; qa/sbs_* is not the judged set.
   6. Marks the row DONE / NEEDS_REVIEW (needs-human on a repeat or a spent budget) and rewrites qa_report.html.
+     LLM circuit breaker: a worker checks its llm_endpoint before every claim and waits (llm_wait_max_sec) while it
+     is down. While an agent runs, the endpoint is polled; down for llm_down_grace_sec stops the agent, and the row
+     goes back to the status it had before the claim instead of being marked failed. llm_breaker_trips such stops
+     in a row stop the worker. A dead server never burns through the queue.
      "learn" in the config (default on) stores a cleared judge miss in wiki/lessons.jsonl, copies a part that
      passed into the local wiki/parts_lib, and appends an accepted step to wiki/training_examples.jsonl.
      Those are prompt text only. They do not change the gate. --export on parts_library.py does not upload.
@@ -409,7 +413,13 @@ DEFAULTS = {
     "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
     "claim_ttl_sec": 900,   # a lease whose heartbeat is older than this is stale (heartbeat every min(60, ttl/3) s)
     "reset_blender": True,  # wipe the worker's Blender to an empty, unsaved scene before every building (no scene bleed)
+    # LLM server circuit breaker (workers with an llm_endpoint; off with --no-health-check)
+    "llm_watch_sec": 30,        # health poll while an agent runs
+    "llm_down_grace_sec": 90,   # endpoint down this long during a run -> stop the agent, give the row back untouched
+    "llm_wait_max_sec": 1800,   # before a claim, wait this long for a down endpoint, then stop the worker
+    "llm_breaker_trips": 2,     # this many infra stops in a row (no build in between) stop the worker
 }
+LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m")
 
 
@@ -772,6 +782,74 @@ def llm_healthy(endpoint, path):
         return False
 
 
+def llm_check_on(cfg, worker):
+    return bool(worker.get("llm_endpoint")) and cfg.get("_health_check", True)
+
+
+def wait_for_llm(cfg, worker, sleep=time.sleep, clock=time.monotonic):
+    """True once the worker's endpoint is healthy (or not checked); False after llm_wait_max_sec."""
+    if not llm_check_on(cfg, worker):
+        return True
+    ep, path, wid = worker["llm_endpoint"], cfg.get("llm_health_path") or "/health", worker["id"]
+    if llm_healthy(ep, path):
+        return True
+    limit = float(cfg.get("llm_wait_max_sec", 1800))
+    start, delay = clock(), 5.0
+    log(f"[W{wid}] LLM endpoint {ep}{path} is down; pausing this worker (up to {limit:.0f} s)")
+    while clock() - start < limit:
+        sleep(min(delay, max(0.0, limit - (clock() - start))))
+        if llm_healthy(ep, path):
+            log(f"[W{wid}] LLM endpoint {ep} is back after {clock() - start:.0f} s; resuming")
+            return True
+        delay = min(delay * 2, 60.0)
+    log(f"[W{wid}] LLM endpoint {ep} still down after {limit:.0f} s; stopping this worker (queue rows untouched)")
+    return False
+
+
+class LlmWatch:
+    """Polls the worker's endpoint while its agent runs; kills the agent once it has been down for the grace time."""
+
+    def __init__(self, cfg, worker, proc):
+        self.cfg, self.worker, self.proc = cfg, worker, proc
+        self.tripped = False
+        self.done = threading.Event()
+        self.thread = None
+        if llm_check_on(cfg, worker):
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+
+    def _run(self):
+        every = max(1.0, float(self.cfg.get("llm_watch_sec", 30)))
+        grace = float(self.cfg.get("llm_down_grace_sec", 90))
+        path = self.cfg.get("llm_health_path") or "/health"
+        down_since = None
+        while not self.done.wait(every):
+            if llm_healthy(self.worker["llm_endpoint"], path):
+                down_since = None
+                continue
+            now = time.monotonic()
+            down_since = down_since or now
+            if now - down_since >= grace:
+                self.tripped = True
+                log(f"[W{self.worker['id']}] LLM endpoint {self.worker['llm_endpoint']} down for {now - down_since:.0f} s; "
+                    "stopping the agent")
+                kill_tree(self.proc)
+                return
+
+    def stop(self):
+        self.done.set()
+
+
+def kill_tree(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def fill(template, mapping):
     out = []
     for item in template:
@@ -905,20 +983,22 @@ def run_agent(cfg, worker, prompt, log_file, timeout_sec, append, row, lease=Non
             ACTIVE_PROCS.add(proc)
             if lease is not None:
                 lease.update(agent_pid=proc.pid)
+            watch = LlmWatch(cfg, worker, proc)
             try:
                 proc.communicate(prompt.encode("utf-8") if cfg["prompt_via_stdin"] else None, timeout=timeout_sec)
+                if watch.tripped:
+                    lf.write(f"\n[FACTORY] agent stopped: LLM endpoint {worker.get('llm_endpoint')} went down\n")
+                    return LLM_DOWN_RC, False
                 return proc.returncode, False
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except Exception:
-                    proc.kill()
+                kill_tree(proc)
                 try:
                     proc.wait(timeout=15)
                 except Exception:
                     pass
                 return -1, True
             finally:
+                watch.stop()
                 ACTIVE_PROCS.discard(proc)
                 if lease is not None and not lease.lost:
                     lease.update(agent_pid=None)
@@ -1131,9 +1211,12 @@ pre{{background:#0d1117;border:1px solid #30363d;padding:10px;border-radius:6px;
 
 # ----------------------------------------------------------------------------- worker loop
 def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
-    wid, done_n, skip = worker["id"], 0, set()
+    wid, done_n, skip, trips = worker["id"], 0, set(), 0
     worker["tmp"].mkdir(parents=True, exist_ok=True)
+    max_trips = max(1, int(cfg.get("llm_breaker_trips", 2)))
     while max_n <= 0 or done_n < max_n:
+        if not wait_for_llm(cfg, worker):
+            return
         row, lease = queue.claim(worker, cfg, qualities, skip, pass2, only)
         if not row:
             log(f"[W{wid}] no more matching buildings; exiting")
@@ -1141,10 +1224,34 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
         bid = row["id"]
         skip.add(bid)
         try:
-            build_one(cfg, queue, worker, row, lease, timeout_sec, pass2)
+            result = build_one(cfg, queue, worker, row, lease, timeout_sec, pass2)
         finally:
             lease.release()
+        if result == "llm_down":
+            skip.discard(bid)                               # not built: it may be taken again once the server is back
+            trips += 1
+            if trips >= max_trips:
+                log(f"[W{wid}] circuit breaker: LLM endpoint failed {trips} run(s) in a row; stopping this worker")
+                return
+            continue
+        trips = 0
         done_n += 1
+
+
+def give_back(cfg, queue, worker, row, lease, attempt):
+    """The LLM server died under this build: no gate, no failure note, the row gets its old status back."""
+    wid, bid = worker["id"], row["id"]
+    before = row.get("status") or "todo"
+    if before.upper().startswith(("RUNNING", "PASS2")):
+        before = "todo"
+    log(f"[W{wid}] {bid}: LLM endpoint {worker.get('llm_endpoint')} is down after attempt {attempt}; "
+        f"row goes back to '{before}' (not a build failure)")
+    if not lease.lost:
+        queue.set_status(bid, before)
+    with STATE_LOCK:
+        RECORDS[bid].update(state="LLM DOWN", minutes=0.0)
+    write_report(cfg, queue)
+    return "llm_down"
 
 
 def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
@@ -1212,6 +1319,12 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             prompt = build_repair_prompt(cfg, worker, row, gate.get("missing") or [])
             limit, append = min(cfg["repair_timeout_sec"], timeout_sec), True
         _rc, timed_out = run_agent(cfg, worker, prompt, lf, limit, append, row, lease)
+        if _rc == LLM_DOWN_RC:
+            return give_back(cfg, queue, worker, row, lease, attempt)
+        if (not timed_out and llm_check_on(cfg, worker)
+                and not llm_healthy(worker["llm_endpoint"], cfg.get("llm_health_path") or "/health")
+                and not gate_check(cfg, bdir).get("ok")):     # the agent quit because its server died
+            return give_back(cfg, queue, worker, row, lease, attempt)
         if timed_out:
             break
         observed = repair_loop.after_attempt(bdir, blender, backup)
@@ -1363,6 +1476,7 @@ def main(argv=None):
         return 0
 
     install_stop_signals(_on_signal)
+    cfg["_health_check"] = not a.no_health_check
     qualities = {q.strip() for q in a.quality.split(",")} if a.quality else None
     for w in workers:
         if w.get("llm_endpoint") and not a.no_health_check:
