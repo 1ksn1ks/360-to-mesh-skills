@@ -10,7 +10,7 @@ You start with drone 360 video and the drone's own GPS telemetry. You cut perspe
 
 ![Before: drone frame / After: mesh](docs/img/before_after.png)
 
-Left: one original, uncropped drone frame. Right: the finished mesh rendered from the same solved camera, with clean procedural PBR only. [docs/img/README.md](docs/img/README.md) says how it was made.
+Left: one original drone frame. Right: the finished mesh rendered from the same solved camera, with clean procedural PBR only. Both panels are cropped identically around the building. [docs/img/README.md](docs/img/README.md) says how it was made.
 
 ## Prerequisites
 
