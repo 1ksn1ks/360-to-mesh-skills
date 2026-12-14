@@ -48,7 +48,7 @@ from scipy import ndimage
 SCHEMA = "structure-card/1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, ransac_thr=0.12, ransac_iter=400, min_plane_pts=40,
-                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, normal_rms=0.05, merge_deg=6.0, merge_off=0.25,
+                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, normal_rms=0.05, merge_deg=15.0, merge_off=0.25,
                 merge_gap=2.0, step_m=0.35,
                 level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0, min_explained=0.6, seed=0)
 
@@ -262,12 +262,12 @@ def absorb_on_larger(R, planes, o):
     """dissolve a plane whose points already lie on other planes, even when it is the larger one.
 
     A level eave ring can hold more points than any one slope, so a size order keeps it. Schnabel, Wahl and
-    Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape. Dissolve only one way:
-    the target plane's own points must not lie on the plane being removed, or a cut through two real slopes
-    would eat them. A hip end, a lean-to and a stepped flat sit outside the band. Their reference code is
-    research-only and is not used.
+    Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape. A level patch uses the
+    step height as epsilon, because the ring and the wall top sit just outside the RANSAC band and a real
+    flat, or a chimney, is further than a step. Dissolve only one way: the target plane's own points must
+    not lie on the plane being removed. A hip end and a lean-to are sloped, so they keep the tight band.
+    Their reference code is research-only and is not used.
     """
-    thr = o["ransac_thr"]
     changed = True
     while changed and len(planes) > 1:
         changed = False
@@ -275,6 +275,7 @@ def absorb_on_larger(R, planes, o):
         for j in order:
             Q = R[planes[j][2]]
             nj, dj = planes[j][0], planes[j][1]
+            thr = o["step_m"] if tilt_deg(nj) < o["flat_deg"] else o["ransac_thr"]
             safe = []
             for i in range(len(planes)):
                 if i == j:
