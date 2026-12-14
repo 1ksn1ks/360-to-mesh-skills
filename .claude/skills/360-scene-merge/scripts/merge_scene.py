@@ -16,7 +16,11 @@ What it does
   3. Picks each building's .blend: the highest <id>_vN.blend on disk, or the file named in HANDOFF.md field 1 when
      that is at least as new (a higher N wins; an unversioned name is compared by file time). A HANDOFF.md that lags
      behind disk is a warning. --prefer-handoff restores the old rule (field 1 first, whatever is on disk).
-  4. Inside Blender (headless, started by this script) appends each file's first scene:
+  4. Inside Blender (headless, started by this script) appends each file's scene named after the building (B04, b04,
+     B04_main ...), else its only scene, else the one scene whose meshes carry the building's id. A file with
+     several scenes and no clear one, or whose scene holds meshes named after ANOTHER building of the merge
+     (b02_wall, or b04_b02_wall), is left out and named in the report (scene bleed from a shared Blender session):
+       * its other scenes, and objects only they use, are not merged
        * renderable geometry (mesh / curve / surface / text not hidden from render) -> collection <ID>
        * everything else (hide_render helpers and cutters, empties, objects in excluded or render-hidden
          collections, the per-building site ground in --site-collections, and temporary QA meshes whose object or
@@ -207,6 +211,7 @@ def outer(argv=None):
         print(f"error: Blender merge failed (exit {proc.returncode})", file=sys.stderr)
         return 1
     rep = json.loads(rep_path.read_text(encoding="utf-8"))
+    left_out = rep.get("left_out", left_out)              # Blender adds buildings whose file holds the wrong scene
     bad = []
     if rep["intersections"] and not a.allow_intersections:
         bad.append(f"{len(rep['intersections'])} intersecting building pair(s)")
@@ -279,17 +284,64 @@ def inner(job_path):
         walk(src_scene.view_layers[0].layer_collection, False)
         return out
 
+    all_ids = [x["id"] for x in job["buildings"]] + [x["id"] for x in job["left_out"]]
+
+    def named_after(name, i):
+        low, i = re.sub(r"\.\d{3}$", "", name).casefold(), i.casefold()
+        return low.startswith(i) and (len(low) == len(i) or not low[len(i)].isalnum())
+
+    def foreign_id(name, bid):
+        """the other building a mesh is named after (b04_wall, or b02_wall behind the own prefix), else None."""
+        rest = name
+        if named_after(name, bid):
+            rest = name[len(bid):].lstrip("_.- ")
+        return next((i for i in all_ids if i.casefold() != bid.casefold() and named_after(rest, i)), None)
+
+    def drop_scenes(scs):
+        """remove appended scenes we do not merge, and the objects only they used."""
+        objs = {o for s in scs for o in s.collection.all_objects}
+        cols = {c for s in scs for c in s.collection.children_recursive}
+        for s in scs:
+            bpy.data.scenes.remove(s)
+        keep = {c for s in bpy.data.scenes for c in s.collection.children_recursive}
+        for c in cols - keep:                               # left behind, they would rename the next file's
+            bpy.data.collections.remove(c)                  # collections (Site -> Site.001)
+        for o in objs:
+            if not o.users_scene:
+                bpy.data.objects.remove(o, do_unlink=True)
+
     colls = {}                                              # building id -> its geometry collection
     for b in job["buildings"]:
         bid = b["id"]
         before_scenes = set(bpy.data.scenes)
         before_imgs = set(bpy.data.images)
         with bpy.data.libraries.load(b["blend"], link=False) as (src, dst):
-            dst.scenes = src.scenes[:1]
+            names = list(src.scenes)
+            own = [n for n in names if named_after(n, bid)]
+            dst.scenes = own[:1] if own else names              # a scene named after the building wins
         new = [s for s in bpy.data.scenes if s not in before_scenes]
         if not new:
             raise SystemExit(f"merge: {b['blend']} has no scene")
-        ss = new[0]
+        ss, why = new[0], None
+        if len(new) > 1:                                    # several scenes, none named after it: the one whose
+            score = {s: sum(1 for o in s.collection.all_objects  # meshes carry its id, if exactly one does
+                            if o.type in GEOM_TYPES and named_after(o.name, bid)) for s in new}
+            best = sorted(new, key=lambda s: -score[s])
+            ss = best[0]
+            if score[ss] == 0 or score[best[1]] == score[ss]:
+                why = (f"the file holds {len(new)} scenes ({', '.join(s.name for s in new)}) and none is clearly "
+                       f"{bid}'s: name the building's scene {bid} and delete the others")
+        if why is None:
+            foreign = sorted({i for o in ss.collection.all_objects if o.type in GEOM_TYPES
+                              for i in [foreign_id(o.name, bid)] if i})
+            if foreign:
+                why = (f"its scene '{ss.name}' holds meshes of {', '.join(foreign)} (scene bleed from a shared "
+                       f"session): rebuild or clean the file")
+        drop_scenes([s for s in new if s is not ss or why])
+        if why:
+            report["left_out"].append({"id": bid, "why": why})
+            print(f"[merge] LEFT OUT {bid}: {why}")
+            continue
         off = hidden_colls(ss)
         geo = bpy.data.collections.new(f"__{bid}_geo")      # renamed once the file's own collections are gone
         hlp = bpy.data.collections.new(f"__{bid}_hlp")

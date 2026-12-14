@@ -58,8 +58,24 @@ def _inside(filepath, directory):
     return path.parent == root or root in path.parents
 
 
-def check_save(prefix, directory, filepath, object_names, env_id=None, env_dir=None):
+def extra_scenes(bpy):
+    """{scene name: [mesh names]} for every scene but the active one that holds meshes the active one does not."""
+    here = bpy.context.scene
+    out = {}
+    for sc in bpy.data.scenes:
+        if sc == here:
+            continue
+        n = [o.name for o in sc.collection.all_objects if o.type == "MESH" and here not in o.users_scene]
+        if n:
+            out[sc.name] = n
+    return out
+
+
+def check_save(prefix, directory, filepath, object_names, env_id=None, env_dir=None, other_scenes=None):
     """None if this scene may be saved for `prefix` into `directory`, else a reason.
+
+    other_scenes ({scene: [meshes]}, from extra_scenes()) refuses the save: a kept scene of an earlier building
+    would be saved into this building's file, and a merge that takes the wrong scene merges it.
 
     env_id / env_dir are the worker's claim (FACTORY_BUILDING_ID / FACTORY_BUILDING_DIR, or the
     bridge claim). When they are set they must match the save, so one worker cannot save into
@@ -82,6 +98,9 @@ def check_save(prefix, directory, filepath, object_names, env_id=None, env_dir=N
             foreign.append(owner)
     if foreign:
         reasons.append(f"scene holds objects of {', '.join(foreign)}, not {prefix}")
+    if other_scenes:
+        reasons.append("the file also holds scene(s) " + ", ".join(f"{k} ({len(v)} meshes)" for k, v in other_scenes.items())
+                       + "; delete them before saving (one building, one scene)")
     fp = str(filepath or "")
     if fp:
         name = Path(fp).name
@@ -124,9 +143,10 @@ def refusal_now():
         import bpy
         names = [o.name for o in bpy.data.objects]
         fp = bpy.data.filepath
+        extra = extra_scenes(bpy)
     except Exception:
         return None
-    return check_save(prefix, directory, fp, names, prefix, directory)
+    return check_save(prefix, directory, fp, names, prefix, directory, extra)
 
 
 def _on_save_pre(_dummy):

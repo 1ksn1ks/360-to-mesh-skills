@@ -35,6 +35,11 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
 - Per building it uses the highest `<id>_vN.blend` on disk, or the `.blend` named in `HANDOFF.md` field 1 when that
   is at least as new. Workers often save a newer version and forget field 1, so a lagging `HANDOFF.md` is printed
   as a `WARNING` (and listed under `warnings` in the report): fix field 1. `--prefer-handoff` makes field 1 win.
+- From that file it takes the scene named after the building (`B04`, `b04_main`), else its only scene, else the one
+  scene whose meshes carry the building's id. A file with several scenes and no clear one, or whose scene holds a
+  mesh named after another building of the merge (`b02_wall`, `b04_b02_wall`), is left out and named in the report:
+  a shared Blender session saved another building's scene into it. Copy exactly the `.blend` files a report lists
+  under `buildings[].blend` when you move a merge elsewhere; other copies may hold older versions.
 - Renderable geometry goes into collection `<ID>`; `hide_render` helpers/cutters, empties, render-hidden or excluded
   collections, the per-file site ground (`--site-collections Site,Terrain,Ground`) and temporary QA meshes
   (object or collection names such as `_qa_ground` or `wall_qa_probe`; `--helper-pattern`, default `(^|_)qa(_|$)`)

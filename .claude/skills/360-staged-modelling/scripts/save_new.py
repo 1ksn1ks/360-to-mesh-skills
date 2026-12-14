@@ -13,6 +13,7 @@ Safety checks before saving (inside Blender), via session_guard.check_save:
   * object names that start with another building id (b02_wall, B02.roof) refuse the save,
     including when the file is still unsaved — a shared session switched to the other worker
   * a factory claim (FACTORY_BUILDING_ID / the bridge claim) must match this prefix and directory
+  * no other scene in the file may hold meshes (a shared session keeps an earlier building's scene)
   * every name in expect_objects must exist in the scene
 """
 import argparse
@@ -37,7 +38,7 @@ def save(directory, prefix, expect_objects=()):
 
     why = session_guard.check_save(
         prefix, directory, bpy.data.filepath, [o.name for o in bpy.data.objects],
-        os.environ.get("FACTORY_BUILDING_ID"), os.environ.get("FACTORY_BUILDING_DIR"))
+        os.environ.get("FACTORY_BUILDING_ID"), os.environ.get("FACTORY_BUILDING_DIR"), session_guard.extra_scenes(bpy))
     if why:
         raise RuntimeError(f"refusing to save: {why}")
     missing = [n for n in expect_objects if n not in bpy.data.objects]

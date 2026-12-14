@@ -95,6 +95,9 @@ MAKE_B02 = r'''
 import sys, bpy
 args = sys.argv[sys.argv.index("--") + 1:]
 dx, recolour = float(args[0]), args[1] == "1"
+for o in bpy.data.objects:                                                  # a copy names its parts after itself
+    if o.name.startswith("B01_"):
+        o.name = "B02_" + o.name[4:]
 for o in bpy.context.scene.objects:
     if o.parent is None and o.type != "LIGHT" and "Site" not in [c.name for c in o.users_collection]:
         o.location.x += dx
@@ -149,6 +152,33 @@ if recolour:
     bpy.ops.object.camera_add(location=(30 + dx, -10, 5))
 bpy.ops.wm.save_as_mainfile(filepath=bpy.data.filepath, compress=True)
 print("B02_OK")
+'''
+
+RENAME = r'''
+import sys, bpy
+src, dst, dx, how = sys.argv[sys.argv.index("--") + 1:]
+for o in bpy.data.objects:
+    if o.name.startswith(src + "_"):
+        o.name = dst + "_" + o.name[len(src) + 1:]
+    if o.parent is None and o.type != "LIGHT" and "Site" not in [c.name for c in o.users_collection]:
+        o.location.x += float(dx)
+
+def junk(scene, name):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], [], [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)])
+    o = bpy.data.objects.new(name, me)
+    o.location = (10 + float(dx), 5, 1)
+    scene.collection.objects.link(o)
+
+if how == "named":                       # its own scene named after it + a stale scene of another building first
+    bpy.context.scene.name = dst
+    junk(bpy.data.scenes.new("A_stale"), "B02_leftover")
+elif how == "bleed":                     # another building's mesh in its own (only) scene
+    junk(bpy.context.scene, "B02_leftover")
+elif how == "scored":                    # two scenes, neither named after it: the one holding its meshes
+    junk(bpy.data.scenes.new("A_scratch"), "Cube")
+bpy.ops.wm.save_as_mainfile(filepath=bpy.data.filepath, compress=True)
+print("RENAME_OK")
 '''
 
 VERIFY = r'''
@@ -343,7 +373,9 @@ def test_merge(bl, tmp):
     check(src2.get("B02") == "b02_v3.blend" and rep2.get("warnings") == [],
           f"--prefer-handoff -> B02 from field 1 (v3), no warning ({src2.get('B02')}, {rep2.get('warnings')})")
 
-    copy_building(scene, "b01", "b04", "DONE", rows)
+    b04 = copy_building(scene, "b01", "b04", "DONE", rows)
+    blender(bl, b04 / "b04_v3.blend", RENAME, "B01", "B04", 0, "-")
+    touch_qa(b04)
     write_queue(scene, rows)
     rc, out = merge(bl, scene)
     check(rc == 1 and "intersect" in out, f"unmoved copy B04 -> intersection -> exit 1 ({rc})")
@@ -357,6 +389,24 @@ def test_merge(bl, tmp):
     check(rc == 1 and "LEFT OUT B05" in out.upper(), f"B05 fails the gate -> left out -> exit 1 ({rc})")
     rc, _ = merge(bl, scene, "--allow-intersections", "--partial-ok")
     check(rc == 0, f"--partial-ok -> exit 0 ({rc})")
+
+    for bid, dx, how in (("b06", 50, "named"), ("b07", 75, "bleed"), ("b08", 100, "scored")):
+        bd = copy_building(scene, "b01", bid, "DONE", rows)
+        blender(bl, bd / f"{bid}_v3.blend", RENAME, "B01", bid.upper(), dx, how)
+        touch_qa(bd)
+    write_queue(scene, rows)
+    rc, out = merge(bl, scene, "--allow-intersections", "--partial-ok")
+    reps = sorted((scene / "export").glob("village_v*.json"), key=lambda p: int(p.stem.split("_v")[1]))
+    rep4 = json.loads(reps[-1].read_text()) if reps else {}
+    objs = {b["id"]: b["objects"] for b in rep4.get("buildings", [])}
+    lo = {x["id"]: x["why"] for x in rep4.get("left_out", [])}
+    check(objs.get("B06") == objs.get("B01"), f"B06: its scene named B06 is merged, not the stale scene listed first "
+          f"({objs.get('B06')} vs {objs.get('B01')} objects)")
+    check("B07" not in objs and "B02" in lo.get("B07", "") and "LEFT OUT B07" in out,
+          f"B07: its scene holds B02_leftover -> left out, named in the report ({lo.get('B07')})")
+    check(objs.get("B08") == objs.get("B01"), f"B08: two unnamed scenes -> the one holding B08_ meshes ({objs.get('B08')})")
+    rc, out = merge(bl, scene, "--allow-intersections")
+    check(rc == 1, f"a building left out inside Blender still fails the merge without --partial-ok ({rc})")
 
     flat = tmp / "flat"                                     # QUEUE.md and B01/ straight under the scene root
     flat.mkdir()

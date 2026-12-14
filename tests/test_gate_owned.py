@@ -309,6 +309,9 @@ def test_wrong_scene_save_is_refused():
     why = session_guard.check_save("b1", "/scene/wiki/b1", "", ["b10_wall"])
     assert why and "b10" in why, why
     assert session_guard.check_save("b01", "/scene/wiki/b01", "", ["b01_wall", "Camera", "sun"]) is None
+    # a kept scene of an earlier building would be saved into this file
+    why = session_guard.check_save("b01", "/scene/wiki/b01", "", ["b01_wall"], other_scenes={"E13": ["wall", "roof"]})
+    assert why and "E13 (2 meshes)" in why, why
     assert session_guard.check_save("B01", "/scene/wiki/b01", "/scene/wiki/b01/b01_v2.blend",
                                     ["B01_wall"]) is None
 
