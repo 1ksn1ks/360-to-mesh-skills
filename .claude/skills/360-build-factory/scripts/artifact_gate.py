@@ -410,7 +410,10 @@ def main(argv=None):
     ap.add_argument("--judge-flat-frac", type=float, default=0.98)
     ap.add_argument("--judge-black-frac", type=float, default=0.85)
     ap.add_argument("--judge-black-level", type=int, default=18)
-    ap.add_argument("--judge-min-cover", type=float, default=0.04)
+    ap.add_argument("--judge-min-cover", type=float, default=0.0,
+                    help="smallest share of the full frame the building may cover (default 0 = off; --judge-min-px is the speck test)")
+    ap.add_argument("--judge-min-px", type=float, default=64,
+                    help="smallest longest side of the building's box in the full render, px (default 64)")
     ap.add_argument("--judge-max-cover", type=float, default=0.85)
     ap.add_argument("--vlm-slot-dir", default="",
                     help="shared vision-endpoint queue; the gate takes it at priority 0 (ahead of scout). Empty = no queue.")
@@ -444,7 +447,7 @@ def main(argv=None):
             a.visual_judge_timeout, blender=a.blender, n=a.judge_frames, min_frames=a.min_judge_frames,
             seed=a.visual_judge_seed, collection=a.collection, uniform_frac=a.judge_uniform_frac,
             flat_frac=a.judge_flat_frac, black_frac=a.judge_black_frac, black_level=a.judge_black_level,
-            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, slot_dir=a.vlm_slot_dir)
+            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, min_px=a.judge_min_px, slot_dir=a.vlm_slot_dir)
     if a.json:
         print(json.dumps(rep, indent=2))
     else:

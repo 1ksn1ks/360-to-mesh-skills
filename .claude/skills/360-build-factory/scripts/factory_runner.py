@@ -522,7 +522,7 @@ def with_visual_judge(check):
             n, minimum = judge_opt(cfg, "visual_judge_frames"), judge_opt(cfg, "visual_judge_min_frames")
             seed = judge_opt(cfg, "visual_judge_seed")
             sanity = {key: g["judge_" + key] for key in
-                      ("uniform_frac", "flat_frac", "black_frac", "black_level", "min_cover", "max_cover")
+                      ("uniform_frac", "flat_frac", "black_frac", "black_level", "min_cover", "max_cover", "min_px")
                       if g.get("judge_" + key) is not None}
             visual_judge.apply_to_report(
                 rep, bdir, url, judge_opt(cfg, "visual_judge_model") or "qa-judge",

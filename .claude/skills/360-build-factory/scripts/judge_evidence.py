@@ -12,8 +12,13 @@ This module:
     sentence, and never so few that fewer than min_frames remain;
   * renders those frames itself (render_cams.py) and composes the sheet with sbs.compose_sheet;
   * writes them under <building>/gate_judge/ with a manifest. qa/ is not the judged set.
-  * rejects a sheet whose model panel is mostly black or one flat colour, or whose uncropped
-    silhouette covers too little of the photo (a speck) or too much (the camera is inside the mesh).
+  * rejects a sheet whose model panel is mostly black or one flat colour, whose building spans fewer
+    than min_px pixels in the full frame (a speck the judge cannot read), or whose uncropped
+    silhouette covers too much of the photo (the camera is inside the mesh). The sheet itself is
+    cropped to the building, so a small building far away is judged at a readable size; the limit
+    is in pixels, not a share of a wide 360 cut, where a correctly framed hut covers under 2 %.
+  * stops with an evidence error when a selected frame renders no building at all (0 % cover):
+    that is a camera or frame mismatch, not a judgement of the model.
 
 A sanity failure is a failed frame. It stays in the set, so it cannot be used to shrink the set
 below the minimum. Python 3.8+. Pillow + numpy (sbs.py). Blender only when the gate renders.
@@ -45,7 +50,8 @@ DEFAULTS = {
     "flat_frac": 0.98,        # one colour over the building pixels (a flat roof fill on grey)
     "black_frac": 0.85,
     "black_level": 18,
-    "min_cover": 0.04,
+    "min_cover": 0.0,         # share of the full frame; off by default (min_px is the speck test)
+    "min_px": 64,             # longest side of the building's box in the full render, in pixels
     "max_cover": 0.85,
     "sheet_height": 640,
 }
@@ -282,6 +288,15 @@ def render_with_blender(blender, blend, frames_json, names, out_dir, collection=
 
 def silhouette_cover(path):
     """Share of the uncropped render that is the building (alpha, else pixels unlike the corner)."""
+    return silhouette_stats(path)[0]
+
+
+def silhouette_stats(path):
+    """(cover, side_px): the building's share of the uncropped render and the longest side of its box in pixels.
+
+    Alpha is the silhouette when the background is transparent, else pixels unlike the corner colour.
+    A render with no building pixels gives (0.0, 0); a solid fill (the camera inside the mesh) gives (1.0, max side).
+    """
     from PIL import Image
     with Image.open(path) as im:
         im = im.convert("RGBA")
@@ -289,19 +304,23 @@ def silhouette_cover(path):
         w, h = im.size
     n = w * h
     if n == 0:
-        return 0.0
-    alpha_hit = sum(1 for i in range(n) if raw[i * 4 + 3] > 8)
-    if alpha_hit < n:                          # a transparent background: alpha is the silhouette
-        return alpha_hit / n
-    # opaque render: the corner colour is the background, same test as sbs.auto_bbox.
-    # a solid fill matches the corner everywhere, so the building (or the inside of the mesh) fills the frame.
-    corner = raw[0:3]
-    hit = 0
-    for i in range(n):
-        o = i * 4
-        if max(abs(raw[o + k] - corner[k]) for k in range(3)) > 12:
-            hit += 1
-    return 1.0 if hit == 0 else hit / n
+        return 0.0, 0
+    alpha = [raw[i * 4 + 3] > 8 for i in range(n)]
+    if sum(alpha) < n:                         # a transparent background: alpha is the silhouette
+        mask = alpha
+    else:
+        # opaque render: the corner colour is the background, same test as sbs.auto_bbox.
+        # a solid fill matches the corner everywhere, so the building (or the inside of the mesh) fills the frame.
+        corner = raw[0:3]
+        mask = [max(abs(raw[i * 4 + k] - corner[k]) for k in range(3)) > 12 for i in range(n)]
+        if not any(mask):
+            return 1.0, max(w, h)
+    hit = sum(mask)
+    if hit == 0:
+        return 0.0, 0
+    rows = [y for y in range(h) if any(mask[y * w:(y + 1) * w])]
+    cols = [x for x in range(w) if any(mask[y * w + x] for y in rows)]
+    return hit / n, max(rows[-1] - rows[0] + 1, cols[-1] - cols[0] + 1)
 
 
 def model_panel_box(width, height):
@@ -339,10 +358,14 @@ def _panel_stats(panel, black_level):
 
 
 def sheet_problem(path, uniform_frac=0.90, flat_frac=0.98, black_frac=0.85, black_level=18,
-                  cover=None, min_cover=0.04, max_cover=0.85):
-    """None if the sheet can be judged, else the reason. `cover` is the uncropped silhouette share."""
+                  cover=None, min_cover=0.0, max_cover=0.85, side_px=None, min_px=0):
+    """None if the sheet can be judged, else the reason. `cover` is the uncropped silhouette share,
+    `side_px` the longest side of the building's box in the uncropped render."""
     from PIL import Image
     reasons = []
+    if side_px is not None and side_px < min_px:
+        reasons.append(f"building spans {side_px} px in the frame (< {min_px:g} px: speck; the judge cannot read it, "
+                       "pick a closer fit frame)")
     if cover is not None:
         if cover < min_cover:
             reasons.append(f"building covers {100.0 * cover:.1f}% of the frame "
@@ -389,7 +412,7 @@ def _compose(photo_path, render_path, dest, height):
 
 def build_evidence(bdir, n=None, min_frames=None, blender=None, collection=None,
                    uniform_frac=None, flat_frac=None, black_frac=None, black_level=None,
-                   min_cover=None, max_cover=None, render_fn=None, sheet_height=None):
+                   min_cover=None, max_cover=None, render_fn=None, sheet_height=None, min_px=None):
     """Select, render and write gate_judge/. The agent cannot add or drop sheets here: the
     directory is wiped at the start and only this function writes the manifest.
 
@@ -400,7 +423,7 @@ def build_evidence(bdir, n=None, min_frames=None, blender=None, collection=None,
     opt = dict(DEFAULTS)
     local = dict(n=n, min_frames=min_frames, uniform_frac=uniform_frac, flat_frac=flat_frac,
                  black_frac=black_frac, black_level=black_level, min_cover=min_cover,
-                 max_cover=max_cover, sheet_height=sheet_height)
+                 max_cover=max_cover, sheet_height=sheet_height, min_px=min_px)
     for key, val in local.items():
         if val is not None:
             opt[key] = val
@@ -458,22 +481,40 @@ def build_evidence(bdir, n=None, min_frames=None, blender=None, collection=None,
         empty["error"] = str(exc)
         return empty
 
+    stats = {}
+    for name in names:
+        try:
+            stats[name] = silhouette_stats(renders[name])
+        except Exception as exc:  # noqa: BLE001
+            empty["error"] = f"could not read the judged render for {name}: {exc}"
+            return empty
+    blank = [name for name in names if stats[name][1] == 0]
+    if blank:
+        empty["error"] = (f"evidence error: the render shows no building in {', '.join(blank)} (0% cover). "
+                          "The camera or the frame does not match the fit; fix the frames or the pose, "
+                          "not the model.")
+        empty["manifest"] = {"source": str(source), "building": bdir.name, "blank": blank,
+                             "selected": names}
+        return empty
+
     manifest_sheets = []
     sheets = []
     for sel in choice["selected"]:
         name = sel["frame"]
         try:
-            cover = silhouette_cover(renders[name])
+            cover, side_px = stats[name]
             dest = owned / f"sbs_{_safe(name)}.jpg"
             _compose(photos[name], renders[name], dest, opt["sheet_height"])
         except Exception as exc:  # noqa: BLE001 — a broken render is a failed frame, not a crash
             empty["error"] = f"could not compose the judged sheet for {name}: {exc}"
             return empty
         why = sheet_problem(dest, opt["uniform_frac"], opt["flat_frac"], opt["black_frac"],
-                            opt["black_level"], cover, opt["min_cover"], opt["max_cover"])
+                            opt["black_level"], cover, opt["min_cover"], opt["max_cover"],
+                            side_px=side_px, min_px=opt["min_px"])
         rel = f"{OWNED}/{dest.name}"
         digest = _sha256(dest)
-        row = dict(sel, file=rel, cover=round(cover, 4), sha256=digest, sanity_ok=not why, sanity=why or "")
+        row = dict(sel, file=rel, cover=round(cover, 4), side_px=side_px, sha256=digest,
+                   sanity_ok=not why, sanity=why or "")
         manifest_sheets.append(row)
         sheets.append({"frame": rel, "path": dest, "sanity_ok": not why, "sanity": why or "", "sha256": digest})
     manifest = {

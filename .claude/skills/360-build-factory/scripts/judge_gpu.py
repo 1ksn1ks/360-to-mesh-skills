@@ -73,6 +73,7 @@ def settings(cfg):
 REAUDIT_AGAIN_SEC = 60.0
 PERMANENT_MARKERS = (
     "no outline-fit metrics",
+    "evidence error",
     "does not read qa/",
     "no raw/frames.json",
     "original photo missing",

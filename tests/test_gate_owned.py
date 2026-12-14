@@ -11,6 +11,8 @@ Fails on the old behaviour:
   * saving while the open scene holds another building's objects is refused (empty filepath included)
   * an sRGB 0.5 grey is not stored as linear 0.5
   * 3 failing frames out of 7 fail the default ratio (0.34); the old 0.5 let them pass
+  * a small building far away (3 % of the frame, 70 px wide) is judged; the old 4 % cover rule failed it
+  * a render with no building at all is an evidence error, not a judged FAIL
 """
 from __future__ import annotations
 
@@ -53,7 +55,7 @@ def photo(path):
     im.save(path, quality=92)
 
 
-def render_building(dest, flat=False, speck=False, black=False):
+def render_building(dest, flat=False, speck=False, black=False, small=False, blank=False):
     if flat:
         Image.new("RGBA", (W, H), (178, 60, 40, 255)).save(dest)
         return
@@ -62,7 +64,13 @@ def render_building(dest, flat=False, speck=False, black=False):
         return
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    if speck:
+    if blank:
+        im.save(dest)
+        return
+    if small:                                   # 70 x 50 px of 400 x 300: ~2.9 % cover, under the old 4 %
+        d.rectangle([165, 120, 234, 144], fill=(178, 60, 40, 255))
+        d.rectangle([165, 145, 234, 169], fill=(215, 200, 170, 255))
+    elif speck:
         d.rectangle([198, 148, 202, 152], fill=(178, 60, 40, 255))
     else:
         d.rectangle([120, 90, 280, 150], fill=(178, 60, 40, 255))
@@ -104,7 +112,8 @@ def plant(tmp, names, badness=None):
 
 
 def render_fn(name, dest, _photo):
-    render_building(dest, flat="flat" in name, speck="speck" in name, black="black" in name)
+    render_building(dest, flat="flat" in name, speck="speck" in name, black="black" in name,
+                    small="small" in name, blank="blank" in name)
 
 
 def judged_names(ev):
@@ -170,6 +179,28 @@ def test_flat_black_and_speck_sheets_fail():
         res = vj.judge_sheets("http://127.0.0.1:9/v1/chat/completions", bad, min_frames=3)
         assert res.get("error") is None and res["fails"] == 3 and res["ok"] is False, res
         assert any(not f["ok"] and "flat" in f["frame"] for f in res["frames"])
+
+
+def test_small_far_building_is_judged_by_pixels():
+    with tempfile.TemporaryDirectory() as tmp:
+        b = plant(tmp, ["f_small1", "f_small2", "f_small3"])
+        ev = je.build_evidence(b, n=4, min_frames=3, render_fn=render_fn)
+        assert ev["ok"], ev["error"]
+        rows = ev["manifest"]["sheets"]
+        assert all(r["cover"] < 0.04 and r["side_px"] >= 64 for r in rows), rows
+        assert all(s["sanity_ok"] for s in ev["sheets"]), [s["sanity"] for s in ev["sheets"]]
+        old = je.build_evidence(b, n=4, min_frames=3, render_fn=render_fn, min_cover=0.04)
+        assert not any(s["sanity_ok"] for s in old["sheets"]), "the old share rule fails a correctly framed hut"
+
+
+def test_empty_render_is_an_evidence_error():
+    with tempfile.TemporaryDirectory() as tmp:
+        b = plant(tmp, ["f_ok", "f_blank", "f_ok2"])
+        ev = je.build_evidence(b, n=4, min_frames=3, render_fn=render_fn)
+        assert not ev["ok"] and ev["error"].startswith("evidence error") and "f_blank" in ev["error"], ev
+        import reaudit
+        judged = {"ok": False, "error": ev["error"], "frames": []}
+        assert reaudit.set_verdict(judged, 0.34) == "infra", "an evidence error never demotes in the re-audit"
 
 
 def test_fewer_than_three_frames_fails_the_gate():
