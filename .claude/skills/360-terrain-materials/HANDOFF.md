@@ -30,6 +30,11 @@ Worktree xD/360-terrain-wt, branch `terrain-zones` (terrain-materials stays the 
   contrast-aware Potts mean-field, min-area, holdout check. NEXT: run --inspect on the final obs.npz,
   set DEFAULT_RULES on the white-balanced centres (trial: neutral grey road L58 a-1 b2 was unclassified),
   then the full run and its checks.
+- Final grid (no gains) inspect, 8 clusters: L34 a-2 b9 tex-1.2 (22 %, named gravel - wrong?), L39 a-8 b19
+  tex-6.91 grass, L70 a4 b22 paving, L63 a-2 b-2 concrete, L53 a0 b3 tex-1.8 UNCLASSIFIED (road grey),
+  L38 a-3 b1 tex-6.91 asphalt, L40 a-11 b25 grass, L62 a-11 b40 grass. BUG: tex still at the floor (-6.91)
+  for two clusters - find why keep_tex is 0/NaN there before setting rules. Sun: az 196 el 21, ratio
+  3.23/2.51/1.91, illuminant 1.22/0.94/0.79.
 - Step 7 WRITTEN, UNTESTED `scripts/terrain_paths.py` (thinning, spur prune, gap bridges, dirt_path).
 - Step 9 part: `terrain_materials_measure.py --obs --sun` mode (lit interior records, WB, variation),
   untested; cloud mode now ranks frames by px x |cos| as documented.
