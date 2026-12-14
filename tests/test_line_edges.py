@@ -250,8 +250,9 @@ def test_factory_warn_default_and_skip_status():
         _must(le.NO_OVERLAY in blob, blob)
         _must(kinds[0] == "reaudit" and all(k == "idle" for k in kinds[1:]), kinds)
         queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
-        _must("| FAIL |" in queue and le.NO_OVERLAY in queue, queue)
-        _must("NEEDS_REVIEW" in (wiki / "index.md").read_text(encoding="utf-8"), "fail did not mark the row")
+        # no outline-fit model: nothing to draw on, so INFRA (recorded) and the DONE row stays DONE
+        _must("| INFRA |" in queue and le.NO_OVERLAY in queue, queue)
+        _must("NEEDS_REVIEW" not in (wiki / "index.md").read_text(encoding="utf-8"), "infra must not demote")
 
 
 def main():

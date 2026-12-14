@@ -474,7 +474,7 @@ def _loop(tmp, body, **gpu):
 
 
 def test_reaudit_without_camera_is_no_edge_overlay():
-    """No photo-matched camera is a hard fail, not a skip. A skip by itself does not change status."""
+    """No outline-fit model is missing evidence (infra): recorded, never a demotion or a rebuild."""
     with tempfile.TemporaryDirectory() as tmp:
         wiki = Path(tmp) / "wiki"
         bdir = wiki / "e01"
@@ -501,8 +501,77 @@ def test_reaudit_without_camera_is_no_edge_overlay():
         _ok(text.count("no edge overlay") >= 1, text)
         _ok(kinds[0] == "reaudit" and all(k == "idle" for k in kinds[1:]), kinds)
         queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
-        _ok("| e01 |" in queue and "| FAIL |" in queue, queue)
-        _ok("NEEDS_REVIEW" in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+        _ok("| e01 |" in queue and "| INFRA |" in queue and "| FAIL |" not in queue, queue)
+        _ok("NEEDS_REVIEW" not in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+        orig = fr.gate_check
+        fr.gate_check = lambda cfg, bdir: {"ok": True, "missing": []}
+        try:
+            again = [r["id"] for r in fr.order_candidates(fr.Queue(path).rows(), loop.cfg, {"sharp"}, set(), True, None)]
+        finally:
+            fr.gate_check = orig
+        _ok("e01" not in again, "infra must not be resent by --pass2")
+
+
+def _fit_building(tmp, status="DONE"):
+    """A saved building with an outline-fit model file and a scene frames.json (contents are not read)."""
+    wiki = Path(tmp) / "wiki"
+    bdir = wiki / "e01"
+    (bdir / "scripts" / "planefit").mkdir(parents=True)
+    (bdir / "scripts" / "planefit" / "model.py").write_text("# model\n", encoding="utf-8")
+    (bdir / "e01.blend").write_bytes(b"BLENDER")
+    (Path(tmp) / "raw").mkdir()
+    (Path(tmp) / "raw" / "frames.json").write_text("{}", encoding="utf-8")
+    body = ("| id | quality | photos | status |\n|----|---------|--------|--------|\n"
+            f"| e01 | sharp | 2 | {status} |\n")
+    return body
+
+
+def _with_audit(report, fn):
+    scripts = Path(jg.__file__).resolve().parents[2] / "360-outline-fit" / "scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import line_edges
+    real = line_edges.audit_building
+    line_edges.audit_building = report if callable(report) else (lambda *a, **k: dict(report))
+    try:
+        return fn()
+    finally:
+        line_edges.audit_building = real
+
+
+def test_reaudit_missing_overlay_with_a_model_is_a_judge_fail():
+    """Model and cameras exist but a view has no overlay: the owner's hard error, so the row is demoted."""
+    with tempfile.TemporaryDirectory() as tmp:
+        loop, lines, wiki, path = _loop(tmp, _fit_building(tmp), scout=False, photo_tag=False, reaudit=True)
+        kind = _with_audit({"overlay_ok": False, "lines_ok": False, "messages": ["no edge overlay"],
+                            "dem": None, "mode": "warn"}, loop.step)
+        _ok(kind == "reaudit", kind)
+        _ok("| FAIL |" in (wiki / "reaudit_queue.md").read_text(encoding="utf-8"), "missing overlay should FAIL")
+        _ok("NEEDS_REVIEW reaudit" in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+
+
+def test_reaudit_line_edges_crash_is_infra():
+    with tempfile.TemporaryDirectory() as tmp:
+        loop, lines, wiki, path = _loop(tmp, _fit_building(tmp), scout=False, photo_tag=False, reaudit=True)
+
+        def boom(*a, **k):
+            raise ValueError("bad model")
+        _ok(_with_audit(boom, loop.step) == "reaudit", "crash should be recorded")
+        _ok("| INFRA |" in (wiki / "reaudit_queue.md").read_text(encoding="utf-8"), "crash should be INFRA")
+        _ok("NEEDS_REVIEW" not in path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+
+
+def test_reaudit_overlay_alone_does_not_promote():
+    """No metrics to judge: a drawn overlay is a skip, so a NEEDS_REVIEW REAUDIT row is not set to DONE."""
+    with tempfile.TemporaryDirectory() as tmp:
+        loop, lines, wiki, path = _loop(tmp, _fit_building(tmp, "NEEDS_REVIEW REAUDIT"),
+                                        scout=False, photo_tag=False, reaudit=True)
+        _with_audit({"overlay_ok": True, "lines_ok": False, "messages": ["unexplained line"],
+                     "dem": "roof step 0.8 m missing", "mode": "warn"}, loop.step)
+        text = path.read_text(encoding="utf-8")
+        _ok("NEEDS_REVIEW REAUDIT" in text and "| DONE |" not in text, text)
+        report = json.loads((Path(loop.cfg["_logs"]) / "reaudit_report.json").read_text(encoding="utf-8"))
+        _ok(report["buildings"]["e01"]["verdict"] == "skip", report)
 
 
 def test_building_frames_json_is_found_and_missing_is_logged_once():

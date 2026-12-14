@@ -511,17 +511,25 @@ class Loop:
         mode = g.get("edge_gate_mode") or self.cfg.get("edge_gate_mode") or "warn"
         if mode not in ("warn", "block"):
             mode = "warn"
+        # No outline-fit model or no solved cameras: there is nothing to draw on. That is missing
+        # evidence (infra), not a judged defect, so it must not demote a DONE row or queue a rebuild.
+        if not line_edges.find_model(str(bdir)):
+            return {"overlay_ok": False, "infra": "no edge overlay: no outline-fit model", "mode": mode}
+        if not line_edges.find_frames(str(bdir)):
+            return {"overlay_ok": False, "infra": "no edge overlay: no solved cameras", "mode": mode}
         try:
             return line_edges.audit_building(bdir, mode, log=self.log)
         except Exception as exc:  # noqa: BLE001
             self.log(f"line_edges: {exc.__class__.__name__}")
-            return {"overlay_ok": False, "lines_ok": False, "messages": ["no edge overlay"], "mode": mode}
+            return {"overlay_ok": False, "infra": f"no edge overlay: line_edges {exc.__class__.__name__}",
+                    "mode": mode}
 
     def _record_reaudit(self, row, verdict, summary):
         """pass and judge_fail update the queue. skip is recorded and leaves the cell alone.
 
-        A missing edge overlay is a judge_fail: the building goes back for repair. It is not
-        infra (that is an unreachable judge or a missing render) and not a skip.
+        A missing edge overlay on a building that has an outline-fit model and cameras is a
+        judge_fail: the building goes back for repair. No model, no cameras or a line_edges crash
+        is infra: recorded, never a demotion.
         """
         self._skip["reaudit"].add(row["id"])
         import factory_runner
@@ -571,8 +579,11 @@ class Loop:
             if _claimed(bdir):
                 continue
             edge = self._edge_overlay(bdir)
-            if edge == "yield":
-                return "yield"
+            if edge.get("infra"):
+                self._record_reaudit(row, "infra", edge["infra"])
+                self._say(f"reaudit:{row['id']}:{edge['infra']}",
+                          f"judge gpu: reaudit {row['id']} -> {edge['infra']} (infra, status unchanged)")
+                return "reaudit"
             if not edge.get("overlay_ok"):
                 self._record_reaudit(row, "judge_fail", "no edge overlay")
                 self._say(f"reaudit:{row['id']}:no edge overlay",
@@ -587,8 +598,9 @@ class Loop:
                 return "reaudit"
             blocked = self._reaudit_blocked(bdir, row["id"])
             if blocked:
-                # The overlay exists, so this is not a skip. A pass does not demote a DONE row.
-                self._record_reaudit(row, "pass", "edge overlay drawn")
+                # An overlay alone is not a judgement: record a skip, so the row is neither promoted
+                # nor demoted. The restore step decides a NEEDS_REVIEW REAUDIT row.
+                self._record_reaudit(row, "skip", "edge overlay drawn; " + blocked)
                 self._say(f"reaudit:{row['id']}:overlay",
                           f"judge gpu: reaudit {row['id']} -> edge overlay drawn ({blocked})")
                 return "reaudit"
@@ -615,6 +627,10 @@ class Loop:
             report["buildings"][row["id"]] = {"audited_at": audited, "ok": result["ok"], "skipped": False,
                                               "verdict": verdict, "summary": result["summary"],
                                               "render": result["render"], "sbs": result["sbs"], "walk": result["walk"]}
+            warn = [m for m in (edge.get("messages") or []) if m] + ([edge["dem"]] if edge.get("dem") else [])
+            if warn:
+                # warn mode: unexplained lines and a missing roof step are recorded, not a verdict
+                report["buildings"][row["id"]]["edge_warn"] = warn[:9]
             reaudit.write_report(report_path, report)
             reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report, ratio)
             self._mark_queue(row, verdict)
