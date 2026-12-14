@@ -13,10 +13,10 @@ What it does (domain "building")
   3. roof surface: per --cell the top points (within --top-band of the cell's high percentile) above ground +
      --min-roof-h; facade points stay for step 6.
   4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
-     least-squares refit. A hypothesis is scored only on cells whose normal is within --normal-deg
-     (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5); the winning plane then keeps every point
-     within the distance threshold, so the eave is not dropped. Patches merge when each lies on the other's
-     plane. Open3D's segment_plane is not needed; numpy only.
+     least-squares refit. A hypothesis is scored only on cells with a normal within --normal-deg
+     (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5). A cell with no normal does not vote.
+     The winning plane then keeps every point within the distance threshold, so the eave is not dropped.
+     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -198,12 +198,16 @@ def cell_normals(Q, cell, planar_rms):
 
 
 def with_normal(cn, idx, n, cos_thr):
-    """inliers whose cell normal is unknown, or within the angle gate of the upward plane normal."""
+    """points whose cell normal is known and within the angle gate.
+
+    A missing normal is not a vote (Xu et al. 2016: distance and normal angle are both required).
+    The eave is kept afterwards by the distance test, not here.
+    """
     if not len(idx):
         return idx
     dots = cn[idx] @ (n / max(np.linalg.norm(n), 1e-12))
     known = np.isfinite(cn[idx, 0])
-    return idx[(~known) | (np.abs(dots) >= cos_thr)]
+    return idx[known & (np.abs(dots) >= cos_thr)]
 
 
 def ransac_planes(R, o, rng):
@@ -232,7 +236,7 @@ def ransac_planes(R, o, rng):
             if tilt_deg(n) > o["max_slope_deg"]:
                 continue
             dist_inl = np.flatnonzero(np.abs((Q - tri[0]) @ n) < o["ransac_thr"])
-            score = len(with_normal(cn, dist_inl, n, cos_thr))       # vote with the normal; do not drop the eave
+            score = len(with_normal(cn, dist_inl, n, cos_thr))       # a cell with no normal does not vote
             if best is None or score > best[0]:
                 best = (score, n, dist_inl)
         if best is None or best[0] < o["min_plane_pts"]:
@@ -264,9 +268,10 @@ def absorb_on_larger(R, planes, o):
     A level eave ring can hold more points than any one slope, so a size order keeps it. Schnabel, Wahl and
     Klein 2007 (CGF 26(2)): a point within epsilon of a shape belongs to that shape. A level patch uses the
     step height as epsilon, because the ring and the wall top sit just outside the RANSAC band and a real
-    flat, or a chimney, is further than a step. Dissolve only one way: the target plane's own points must
-    not lie on the plane being removed. A hip end and a lean-to are sloped, so they keep the tight band.
-    Their reference code is research-only and is not used.
+    flat, or a chimney, is further than a step. The target keeps the equation fit on its own consensus
+    set: the loose band is not refit, or the eave pulls the slope flat. Dissolve only one way: the target
+    plane's own points must not lie on the plane being removed. A hip end and a lean-to are sloped, so
+    they keep the tight band. Their reference code is research-only and is not used.
     """
     changed = True
     while changed and len(planes) > 1:
@@ -296,8 +301,7 @@ def absorb_on_larger(R, planes, o):
                 if not len(take):
                     continue
                 idx = np.r_[planes[i][2], planes[j][2][take]]
-                n, d = fit_plane(R[idx])
-                planes[i] = [n, d, idx]
+                planes[i] = [planes[i][0], planes[i][1], idx]
             del planes[j]
             changed = True
             break
