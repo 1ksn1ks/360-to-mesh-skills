@@ -64,7 +64,7 @@ python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer    
    is `null` with the reason. A shed whose high side meets a taller volume becomes that volume's outshot.
 6. Wall footprint from facade points under the roof; overhangs = roof rectangle minus walls.
 
-Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entry 88).
+Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entries 89 and 90).
 Plane-finding numbers (voxel, radius cap, min edge, DBSCAN, the 3-sigma band) are in
 `docs/research/plane-detection-open3d.md`, not in `DEFAULTS`.
 

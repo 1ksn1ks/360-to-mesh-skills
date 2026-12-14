@@ -38,15 +38,21 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install requirements + ruff
-        # Open3D's Linux wheel imports libGL.so.1. The Blender job already installs libgl1.
+        # Open3D 0.20 imports libGL.so.1, libEGL.so.1 and libusb-1.0. The Blender job already installs libgl1 and libegl1.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgl1 libglib2.0-0
+          sudo apt-get install -y -qq libegl1 libgl1 libusb-1.0-0 libglib2.0-0
           python -m pip install -r requirements.txt ruff
       - name: Compile every script
-        run: python -m compileall -q .claude examples tests
+        run: python -m compileall -q .claude examples tests site
       - name: Lint (pyflakes + syntax)
         run: ruff check --select F,E9 --target-version py38 .
+      - name: Street measure (Open3D, synthetic clouds)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libusb-1.0-0
+          python -m pip install open3d
+          python tests/test_street_measure.py
       - name: Plugin manifests are valid JSON
         run: |
           python -c "import json,sys; [json.load(open(p)) for p in sys.argv[1:]]" \

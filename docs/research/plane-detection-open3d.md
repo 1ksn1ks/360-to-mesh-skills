@@ -153,7 +153,7 @@ The spec's step 5 calls `detect_planar_patches(60, 75, 0.75, ...)`. That call is
 
 **Change.** Do not retune 60 or 75. After the nearer-plane step, a roof patch is split by its point normals. Two points stay in one group when |n_a · n_b| ≥ cos(split_deg). split_deg is `structure_card` `merge_deg` (15°), the cap that already keeps a hip and a lean-to from becoming one surface. Each group is refit, its own band is 3 × 1.4826·MAD of that group, then DBSCAN keeps the largest cluster as before. Rooms are not split. No new number.
 
-**Also seen.** The no-Blender job printed `pip install open3d` and exited 2 in the first `detect` call. `import open3d` raises `ImportError` when `libGL.so.1` is missing. The Blender job installs `libgl1` (ci.yml, the Blender apt line). The no-Blender job did not. The spec said CI needed no workflow change. That is wrong on this runner image: the no-Blender job installs `libgl1` and `libglib2.0-0` before pip. `require_open3d` prints the `ImportError` text and then `pip install open3d`.
+**Also seen.** The no-Blender job printed `pip install open3d` and exited 2 in the first `detect` call. `import open3d` raises `ImportError` when `libGL.so.1` is missing. The Blender job installs `libgl1` and `libegl1` (ci.yml, the Blender apt line). The no-Blender job did not. Run 49406266079 on main failed the same way on `libEGL.so.1`, and Open3D 0.20 also loads `libusb-1.0`. The spec said CI needed no workflow change. That is wrong on this runner image: the no-Blender job installs `libegl1`, `libgl1`, `libusb-1.0-0` and `libglib2.0-0` before pip. `require_open3d` prints the `ImportError` text and then `pip install open3d`.
 
 ## 4. Tests
 
