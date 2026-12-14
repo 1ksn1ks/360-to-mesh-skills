@@ -28,7 +28,8 @@ def require_open3d():
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     try:
         import open3d as o3d
-    except ImportError:
+    except ImportError as exc:
+        print(f"open3d: {exc}", file=sys.stderr)
         print("pip install open3d", file=sys.stderr)
         raise SystemExit(2)
     o3d.utility.set_verbosity_level(o3d.utility.VerbosityLevel.Error)
@@ -82,14 +83,49 @@ def _as3(v):
     return np.asarray(v, dtype=np.float64).reshape(3)
 
 
-def detect(X, mode):
+def _groups_by_normal(o3d, pts, radius, up, ang_deg):
+    """Indices of pts grouped so each group lies within ang_deg of one point normal.
+
+    Open3D accepts a symmetric gable as one patch: both slopes make the same angle
+    with the horizontal, so the normal test passes (plane-detection-open3d.md).
+    ang_deg is structure_card merge_deg. A wider fold is not one surface.
+    """
+    if ang_deg is None or len(pts) < 6:
+        return [np.arange(len(pts))]
+    pcd = _cloud(o3d, pts)
+    pcd.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=float(radius), max_nn=30))
+    if up is not None:
+        pcd.orient_normals_to_align_with_direction(np.asarray(up, dtype=np.float64))
+    normals = np.asarray(pcd.normals)
+    finite = np.isfinite(normals).all(1)
+    if int(finite.sum()) < 3:
+        return [np.arange(len(pts))]
+    cos_t = float(np.cos(np.deg2rad(float(ang_deg))))
+    unused = finite.copy()
+    groups = []
+    for i in range(len(pts)):
+        if not unused[i]:
+            continue
+        take = unused & (np.abs(normals @ normals[i]) >= cos_t)
+        if int(take.sum()) < 3:
+            unused[i] = False
+            continue
+        groups.append(np.flatnonzero(take))
+        unused[take] = False
+    return groups or [np.arange(len(pts))]
+
+
+def detect(X, mode, split_deg=None):
     """Planes in X. Each item is {n, d, idx, sigma, band}; idx is int64 into X.
 
-    mode "roof" orients normals up and splits each plane with DBSCAN. mode "room" does neither:
-    room_planes.orient_inward and wall_segments do that work.
+    mode "roof" orients normals up, splits a folded patch at split_deg (default 15,
+    structure_card merge_deg), then keeps each face's largest DBSCAN cluster.
+    mode "room" does neither: room_planes.orient_inward and wall_segments do that work.
     """
     if mode not in _MODES:
         raise ValueError("mode is 'roof' or 'room'")
+    if mode == "roof" and split_deg is None:
+        split_deg = 15.0
     o3d = require_open3d()
     cfg = _MODES[mode]
     X = np.asarray(X, np.float64)
@@ -165,22 +201,36 @@ def detect(X, mode):
     out = []
     eps = cfg["eps"]
     for i, p in enumerate(raw):
-        idx = np.asarray(sorted(grouped[i]), dtype=np.int64)
-        if len(idx) < 3:
+        base = np.asarray(sorted(grouped[i]), dtype=np.int64)
+        if len(base) < 3:
             continue
-        if eps:
-            labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(eps=float(eps), min_points=3, print_progress=False))
-            if labels.size == 0 or not (labels >= 0).any():
-                continue
-            counts = np.bincount(labels[labels >= 0])
-            idx = idx[labels == int(counts.argmax())]
+        pieces = _groups_by_normal(o3d, X[base], r, up, split_deg) if eps else [np.arange(len(base))]
+        for local in pieces:
+            idx = base[np.asarray(local, np.int64)]
             if len(idx) < 3:
                 continue
-            n, d = _fit_svd(X[idx], up)
-        else:
-            n, d = p["n"], p["d"]
-        out.append({"n": np.asarray(n, float), "d": float(d), "idx": np.asarray(idx, np.int64),
-                    "sigma": float(p["sigma"]), "band": float(p["band"])})
+            if eps:
+                labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(
+                    eps=float(eps), min_points=3, print_progress=False))
+                if labels.size == 0 or not (labels >= 0).any():
+                    continue
+                counts = np.bincount(labels[labels >= 0])
+                idx = idx[labels == int(counts.argmax())]
+                if len(idx) < 3:
+                    continue
+                n, d = _fit_svd(X[idx], up)
+                sigma = _robust_sigma(X[idx] @ n + d)
+                band = 3.0 * sigma
+                limit = band if band > 0.0 else 1e-8
+                idx = idx[np.abs(X[idx] @ n + d) <= limit]
+                if len(idx) < 3:
+                    continue
+                n, d = _fit_svd(X[idx], up)
+            else:
+                n, d = p["n"], p["d"]
+                sigma, band = p["sigma"], p["band"]
+            out.append({"n": np.asarray(n, float), "d": float(d), "idx": np.asarray(idx, np.int64),
+                        "sigma": float(sigma), "band": float(band)})
     out.sort(key=lambda p: (round(float(X[p["idx"]].mean(0)[0]), 4),
                             round(float(X[p["idx"]].mean(0)[1]), 4),
                             round(float(X[p["idx"]].mean(0)[2]), 4),

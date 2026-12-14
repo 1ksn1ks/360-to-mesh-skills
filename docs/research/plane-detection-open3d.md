@@ -131,6 +131,29 @@ The `--seed`, `--iterations` and `--thresh` flags of `room_planes.py` stay accep
 - **Curved roofs** (domes, barrel vaults) become many small patches or none, and the card says needs-review. Same as today.
 - **Old Linux.** The Linux wheels need glibc ≥ 2.35 (Ubuntu 22.04 or newer). Windows and macOS are fine. If `import open3d` fails, the scripts exit 2 with the install line. There is no silent numpy fallback, so there is one plane finder to test.
 - **Thread order.** Normals and neighbour search run on TBB threads. If two runs on one input differ, the CI repeat test (G4) fails, and the fix is `o3d.utility.set_verbosity_level` plus a single thread (`OMP_NUM_THREADS=1`) in the test, not a tolerance.
+- **A symmetric fold.** The planarity test can accept a whole gable as one plane. See the correction below. Roofs then split that patch by point normal. Rooms do not.
+
+### Correction after CI run 49406002470
+
+The spec's step 5 calls `detect_planar_patches(60, 75, 0.75, ...)`. That call is still made. It is not a sufficient segmentation for a roof.
+
+**Seen.** Run 49406002470, Blender job, `tests/test_structure_card.py --blender` (Open3D imported; the no-Blender job did not, see below):
+- `test_gable_numbers` (σ = 0.02 m) returned `['building.flat']`.
+- `test_hip_and_flat` returned `['building.flat']`.
+- `test_gable_with_outshot_and_stepped_flats` returned `['building.flat', 'building.outshot']`.
+- `test_known_bad_noise_above_fixed_limit_finds_planes` (σ = 0.07 m, same gable) returned `building.gable`.
+- `test_deterministic` passed.
+
+**Cause.** Open3D `PointCloud::DetectPlanarPatches` (`cpp/open3d/geometry/PointCloudPlanarPatchDetection.cpp`):
+- `IsNormalValid` keeps a patch when the lower tail of |n · n_plane| is above `cos(normal_variance_threshold_deg)`. Both slopes of a symmetric gable make the same angle with the horizontal, so a single horizontal fit has |n · up| = cos(pitch) for every slope point. At pitch 35°, that is about 0.82, which is above cos(60°) = 0.5. The patch passes.
+- `IsDistanceValid` keeps it when thickness / edge is below the value set by `cos(coplanarity_deg)`. cos(75°) is about 0.26. A 10 m gable's rise fits under that.
+- At σ = 0.07 m the normal tail falls through 0.5, the single patch is rejected, and the two slopes are found. That is why the 7 cm case passed and the clean gable failed.
+
+`planes_o3d.detect` then fits one plane to that patch. The least-squares plane of a symmetric gable is level, so the card says `building.flat`.
+
+**Change.** Do not retune 60 or 75. After the nearer-plane step, a roof patch is split by its point normals. Two points stay in one group when |n_a · n_b| ≥ cos(split_deg). split_deg is `structure_card` `merge_deg` (15°), the cap that already keeps a hip and a lean-to from becoming one surface. Each group is refit, its own band is 3 × 1.4826·MAD of that group, then DBSCAN keeps the largest cluster as before. Rooms are not split. No new number.
+
+**Also seen.** The no-Blender job printed `pip install open3d` and exited 2 in the first `detect` call. `import open3d` raises `ImportError` when `libGL.so.1` is missing. The Blender job installs `libgl1` (ci.yml, the Blender apt line). The no-Blender job did not. The spec said CI needed no workflow change. That is wrong on this runner image: the no-Blender job installs `libgl1` and `libglib2.0-0` before pip. `require_open3d` prints the `ImportError` text and then `pip install open3d`.
 
 ## 4. Tests
 

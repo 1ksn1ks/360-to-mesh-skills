@@ -166,7 +166,7 @@ def roof_planes(R, o):
     band is 3 * robust sigma of that plane (planes_o3d.detect). idx indexes R.
     """
     planes = []
-    for p in planes_o3d.detect(R, "roof"):
+    for p in planes_o3d.detect(R, "roof", split_deg=o["merge_deg"]):
         n = np.asarray(p["n"], float)
         if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip: not roof
             continue

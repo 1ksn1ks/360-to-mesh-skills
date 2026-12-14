@@ -38,7 +38,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install requirements + ruff
-        run: python -m pip install -r requirements.txt ruff
+        # Open3D's Linux wheel imports libGL.so.1. The Blender job already installs libgl1.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libglib2.0-0
+          python -m pip install -r requirements.txt ruff
       - name: Compile every script
         run: python -m compileall -q .claude examples tests
       - name: Lint (pyflakes + syntax)
