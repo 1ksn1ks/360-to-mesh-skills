@@ -23,7 +23,10 @@ translation-only fit of the samples onto the cloud (trimmed, iterated), which gi
 onto the cloud. A building is flagged when
   * the median distance is above --max-median (1.0 m: a gross misfit),
   * the offset is above --max-offset (0.4 m) and consistent (>= 60 % of the nearest-point vectors point along it),
-  * a part (object) of >= 10 m2 has a median above --max-part-median (1.5 m): stretched or misplaced, or
+  * a part (object) of >= 10 m2 has a median above --max-part-median (1.5 m): stretched or misplaced. With sample
+    normals (the sampler writes them), such a part fails only when at least --min-seen (18 %) of its samples have
+    cloud on their normal line (0.3 m radius, 3 m reach): a misplaced surface has its real cloud there at an offset.
+    Under that share the capture never saw the surface; the part is listed as unconfirmed, not failed, or
   * fewer than --min-near (0.2) of the cloud points inside the building's box lie within 1 m of the mesh: the box is
     much larger than the geometry the cloud sees, as when a roof runs on to the next building. A long wall or fence
     whose box encloses a yard sits near this limit; read those by eye.
@@ -174,14 +177,15 @@ def _sample_scene(a, want, objs):
         uncovered = pts[:, 2] >= top[ij[:, 0], ij[:, 1]] - 0.3          # nothing of the building above it
         facing_out = (nn[:, :2] * (pts[:, :2] - centre[:2])).sum(1) >= 0
         visible = (up & uncovered) | ((np.abs(nn[:, 2]) <= 0.5) & facing_out)
-        pts, pick = pts[visible], pick[visible]
+        pts, pick, nn = pts[visible], pick[visible], nn[visible]
         if not len(pts):
             continue
         keep_n = int(min(a.max, max(200, area[np.unique(pick)].sum() * a.per_m2)))
         if len(pts) > keep_n:
             sel = rng.choice(len(pts), size=keep_n, replace=False)
-            pts, pick = pts[sel], pick[sel]
+            pts, pick, nn = pts[sel], pick[sel], nn[sel]
         out[bid] = pts.astype(np.float32)
+        out[bid + "__normal"] = nn.astype(np.float16)
         out[bid + "__part"] = owner[pick].astype(np.int32)
         part_names[bid] = [nm for nm, _t in parts]
         part_area[bid] = [round(float(area[owner == k].sum()), 2) for k in range(len(parts))]
@@ -239,26 +243,58 @@ def load_align(path):
 
 FLAG_PART = 1.5
 PART_MIN_M2 = 10.0
+MIN_SEEN = 0.18         # share of a far part's samples with cloud along their normal (settings log 76)
+SEEN_RADIUS, SEEN_REACH = 0.3, 3.0
 
 
-def check_parts(d, owner, names, areas, max_part_median=FLAG_PART):
-    """Per-object median distance; parts of >= PART_MIN_M2 above the limit are named."""
+def seen_share(tree, cloud, pts, normals, rng=None, n=400):
+    """share of samples with >= 3 cloud points on their normal line (within SEEN_RADIUS of it, SEEN_REACH in front
+    or behind). A misplaced surface has its real cloud there at an offset; a surface the capture never saw has
+    nothing there, and its nearest points are other surfaces off to the side (the roof edge, the ground)."""
     import numpy as np
-    rows, flags = [], []
+    rng = rng or np.random.default_rng(0)
+    sub = rng.choice(len(pts), min(n, len(pts)), replace=False)
+    seen = 0
+    for j in sub:
+        nn = normals[j] / max(1e-9, float(np.linalg.norm(normals[j])))
+        idx = tree.query_ball_point(pts[j], SEEN_REACH)
+        if len(idx) < 3:
+            continue
+        v = cloud[idx] - pts[j]
+        a = v @ nn
+        perp = np.linalg.norm(v - a[:, None] * nn, axis=1)
+        seen += int(((perp < SEEN_RADIUS) & (np.abs(a) < SEEN_REACH)).sum() >= 3)
+    return seen / max(1, len(sub))
+
+
+def check_parts(d, owner, names, areas, max_part_median=FLAG_PART, seen=None, min_seen=MIN_SEEN):
+    """Per-object median distance; parts of >= PART_MIN_M2 above the limit are named. seen(mask) -> share of that
+    part's samples with cloud along their normal (needs sample normals): under min_seen the part is listed as
+    unseen (unconfirmed), not failed: the cloud cannot say where that surface is."""
+    import numpy as np
+    rows, flags, unseen = [], [], []
     for k, nm in enumerate(names):
         sel = owner == k
         if sel.sum() < 10:
             continue
         med = float(np.median(d[sel]))
-        rows.append({"part": nm, "samples": int(sel.sum()), "area_m2": areas[k], "median_m": round(med, 3)})
+        row = {"part": nm, "samples": int(sel.sum()), "area_m2": areas[k], "median_m": round(med, 3)}
+        rows.append(row)
         if med > max_part_median and areas[k] >= PART_MIN_M2:
-            flags.append(f"part {nm} median {med:.2f} m over {areas[k]:.0f} m2 (stretched or misplaced)")
+            share = seen(sel) if seen else None
+            if share is not None:
+                row["seen"] = round(share, 3)
+            if share is not None and share < min_seen:
+                unseen.append(f"part {nm} median {med:.2f} m but only {100 * share:.0f}% of it has cloud along its "
+                              "normal: unseen by the capture, unconfirmed")
+            else:
+                flags.append(f"part {nm} median {med:.2f} m over {areas[k]:.0f} m2 (stretched or misplaced)")
     rows.sort(key=lambda r: -r["median_m"])
-    return rows[:5], flags
+    return rows[:5], flags, unseen
 
 
 def check_building(tree, cloud, pts, max_median=FLAG_MEDIAN, max_offset=FLAG_OFFSET, iters=40, trim=1.0,
-                   parts=None, max_part_median=FLAG_PART, min_near=FLAG_NEAR):
+                   parts=None, max_part_median=FLAG_PART, min_near=FLAG_NEAR, normals=None, min_seen=MIN_SEEN):
     """Distances, a trimmed translation-only fit onto the cloud, and the flag reasons."""
     import numpy as np
     d, i = tree.query(pts)
@@ -290,9 +326,13 @@ def check_building(tree, cloud, pts, max_median=FLAG_MEDIAN, max_offset=FLAG_OFF
     if back and back["splat_near_frac"] is not None and back["splat_near_frac"] < min_near:
         flags.append(f"only {100 * back['splat_near_frac']:.0f}% of the splat in its box is near the mesh "
                      "(stretched part or stray object)")
-    worst = []
+    worst, unseen = [], []
     if parts is not None:
-        worst, part_flags = check_parts(d, parts[0], parts[1], parts[2], max_part_median)
+        seen = None
+        if normals is not None:
+            def seen(mask):
+                return seen_share(tree, cloud, pts[mask], normals[mask])
+        worst, part_flags, unseen = check_parts(d, parts[0], parts[1], parts[2], max_part_median, seen, min_seen)
         flags += part_flags
     if med > max_median:
         flags.append(f"median {med:.2f} m > {max_median:g} m")
@@ -302,7 +342,7 @@ def check_building(tree, cloud, pts, max_median=FLAG_MEDIAN, max_offset=FLAG_OFF
             "within_0_3_m": round(float((d <= 0.3).mean()), 3),
             "offset_m": [round(float(x), 3) for x in t], "offset_norm_m": round(off, 3),
             "offset_consistency": round(along, 3), **(back or {"splat_to_mesh_m": None, "splat_near_frac": None}),
-            "worst_parts": worst, "flags": flags, "ok": not flags}
+            "worst_parts": worst, "flags": flags, "unconfirmed": unseen, "ok": not flags}
 
 
 def check(argv):
@@ -318,6 +358,9 @@ def check(argv):
     ap.add_argument("--max-offset", type=float, default=FLAG_OFFSET)
     ap.add_argument("--max-part-median", type=float, default=FLAG_PART)
     ap.add_argument("--min-near", type=float, default=FLAG_NEAR)
+    ap.add_argument("--min-seen", type=float, default=MIN_SEEN,
+                    help="a far part fails only when this share of its samples has cloud along the normal; below it "
+                         "the part is listed as unseen/unconfirmed (needs samples with normals; default 0.18)")
     ap.add_argument("--margin", type=float, default=3.0, help="cloud kept around each building's box (m)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--md", default="")
@@ -327,6 +370,7 @@ def check(argv):
     missing = meta.get("missing") or {}
     samples = {k: np.asarray(S[k], np.float64) for k in S.files if not k.startswith("__") and "__" not in k}
     owners = {k[:-6]: np.asarray(S[k]) for k in S.files if k.endswith("__part")}
+    normals = {k[:-8]: np.asarray(S[k], np.float64) for k in S.files if k.endswith("__normal")}
     if not samples and not missing:
         print("splat_check: no samples")
         return 2
@@ -354,7 +398,7 @@ def check(argv):
             parts = (owners[bid], meta["names"][bid], meta["area_m2"][bid])
         report["buildings"][bid] = check_building(cKDTree(local), local, pts, a.max_median, a.max_offset,
                                                   parts=parts, max_part_median=a.max_part_median,
-                                                  min_near=a.min_near)
+                                                  min_near=a.min_near, normals=normals.get(bid), min_seen=a.min_seen)
     for bid, why in missing.items():
         report["buildings"][bid] = {"samples": 0, "ok": False, "flags": [f"missing geometry: {why}"]}
     rows = report["buildings"]
@@ -368,7 +412,8 @@ def check(argv):
         lines.append(f"| {bid} | {r.get('samples')} | {r.get('median_m', '-')} | {r.get('p90_m', '-')} | "
                      f"{r.get('within_0_3_m', '-')} | {', '.join(f'{x:+.2f}' for x in off) if off else '-'} | "
                      f"{r.get('splat_to_mesh_m', '-')} ({r.get('splat_near_frac', '-')}) | "
-                     f"{'; '.join(r.get('flags') or []) or 'ok'} |")
+                     f"{'; '.join(r.get('flags') or []) or 'ok'}"
+                     f"{' (unconfirmed: ' + '; '.join(r['unconfirmed']) + ')' if r.get('unconfirmed') else ''} |")
     text = "\n".join(lines)
     print(text)
     if a.md:

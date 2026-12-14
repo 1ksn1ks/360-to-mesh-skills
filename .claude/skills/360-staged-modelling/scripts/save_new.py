@@ -15,6 +15,7 @@ Safety checks before saving (inside Blender), via session_guard.check_save:
   * a factory claim (FACTORY_BUILDING_ID / the bridge claim) must match this prefix and directory
   * no other scene in the file may hold meshes (a shared session keeps an earlier building's scene)
   * every name in expect_objects must exist in the scene
+Then every closed mesh is turned outward (normals.recalc_outward), so no saved version holds inside-out faces.
 """
 import argparse
 import re
@@ -30,7 +31,7 @@ def next_version_path(directory, prefix):
     return d / f"{prefix}_v{(max(nums) + 1) if nums else 1}.blend"
 
 
-def save(directory, prefix, expect_objects=()):
+def save(directory, prefix, expect_objects=(), recalc_normals=True):
     import os
 
     import bpy  # only available inside Blender
@@ -44,6 +45,11 @@ def save(directory, prefix, expect_objects=()):
     missing = [n for n in expect_objects if n not in bpy.data.objects]
     if missing:
         raise RuntimeError(f"scene lacks expected objects {missing}; wrong scene open? refusing to save")
+    if recalc_normals:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import normals
+        for name, n in sorted(normals.recalc_outward().items()):
+            print(f"save_new: {name}: {n} inward face(s) turned outward")
     path = next_version_path(directory, prefix)
     if path.exists():
         raise RuntimeError(f"{path} already exists; refusing to overwrite")

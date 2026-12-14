@@ -45,6 +45,8 @@ Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real mod
     outermost support), gable (apex under the ridge, rakes tight under the roof, nothing through it), stretch (no
     part dragged far out of the footprint), overlap (annex volumes do not pass into the main volume), mirror (handed
     _L/_R pairs, mirror_of, and the two gables of a ridge alike), downpipe (reaches the ground and a gutter).
+  * inside_out: a closed solid mesh with faces whose normal points inward (compared with Blender's own
+    Recalculate Outside on a copy), with the object's name and the count. save_new.py turns them outward on save.
     A deliberate exception is a custom property on the object: logic_exempt = "rule: reason" (printed, never silent).
 Exit code 0 = pass, 1 = fail, 2 = usage error (unknown collection). Usable in scripts and CI.
 """
@@ -268,6 +270,18 @@ def gutter_problems(bpy, geos):
     return out
 
 
+def inward_faces(bmesh, bm):
+    """faces of a closed mesh whose normal disagrees with the outward orientation Blender computes for it."""
+    ref = bm.copy()
+    try:
+        bmesh.ops.recalc_face_normals(ref, faces=ref.faces)
+        ref.faces.ensure_lookup_table()
+        bm.faces.ensure_lookup_table()
+        return sum(1 for a, b in zip(bm.faces, ref.faces) if a.normal.dot(b.normal) < 0)
+    finally:
+        ref.free()
+
+
 def passed_objects(names, failures):
     """objects this check verified and no failure names. A failure that names no checked object (the
     triangle budget, a missing texture) could be any of them, so then nothing is named as passing."""
@@ -330,6 +344,16 @@ def main():
             nm = len(stray) + len(over) + len(boundary)
             if nm or loose:
                 failures.append(f"{ob.name}: solid mesh nm={nm} (stray={len(stray)} boundary={len(boundary)} >2-face={len(over)}) loose_verts={len(loose)}")
+            elif bm.faces:
+                flipped = inward_faces(bmesh, bm)
+                rec["inward_faces"] = flipped
+                exempt_io = re.search(r"(?:^|;)\s*inside_out\s*:\s*([^;]*)", str(ob.get("logic_exempt", "")))
+                if flipped and exempt_io:
+                    print(f"EXEMPT inside_out {ob.name}: {exempt_io.group(1).strip()} (would fail: {flipped} inward faces)")
+                elif flipped:
+                    failures.append(f"inside_out: '{ob.name}' has {flipped} of {len(bm.faces)} faces pointing inward "
+                                    f"(recalculate normals outward: normals.recalc_outward, or Mesh > Normals > "
+                                    f"Recalculate Outside)")
         per[ob.name] = rec
         bm.free()
     scope = f"collection '{args['collection']}'" if args["collection"] else "whole file"

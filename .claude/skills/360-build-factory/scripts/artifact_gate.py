@@ -253,7 +253,8 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
         if ln.startswith(PASSED_PREFIX):
             passed = [n.strip() for n in ln[len(PASSED_PREFIX):].split(",") if n.strip()]
     lines = [ln for ln in out if ln.startswith(("mesh_check", "FAIL")) and not ln.startswith(PASSED_PREFIX)]
-    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
+    exempt = [ln for ln in out if ln.startswith("EXEMPT ")]
+    return r.returncode == 0, " | ".join(exempt + lines[-12:]) or f"exit {r.returncode}", passed
 
 
 def run_card_check(bdir, newest, blender=None, collection=None, stage="all", timeout=900):
@@ -419,6 +420,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
                                                      other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m)
             for name in passed:
                 passed_objects.setdefault(name, []).append("mesh_check")
+            warnings += [x for x in (mesh_report or "").split(" | ") if x.startswith("EXEMPT ")]   # shown, never silent
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")

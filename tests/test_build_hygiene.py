@@ -335,6 +335,9 @@ def mesh(name, verts, faces, **props):
     bpy.context.scene.collection.objects.link(o)
     for k, v in props.items():
         o[k] = v
+    if name == "B01_roof_S":                                    # inside out on purpose (above): a documented exemption
+        why = "inside_out: fixture keeps this slab inside out to prove the roof rules ignore winding"
+        o["logic_exempt"] = (str(o["logic_exempt"]) + "; " + why) if "logic_exempt" in o.keys() else why
     return o
 
 def box(name, lo, hi, **props):

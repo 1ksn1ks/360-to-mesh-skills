@@ -61,6 +61,8 @@ jobs:
         run: python tests/test_structure_card.py
       - name: Per-stage sessions (order, repair with failures, per-stage attempts, card hold, resume, fit result)
         run: python tests/test_stage_sessions.py
+      - name: Check rules (unseen part unconfirmed, misplaced part fails, disagreement listed and named)
+        run: python tests/test_check_rules.py
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
       - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
@@ -145,6 +147,8 @@ jobs:
         run: python tests/test_colour_check.py --blender ~/blender/blender
       - name: Structure card vs built models (from_card passes, wrong roof type or pitch fails, pending card fails, gate)
         run: python tests/test_structure_card.py --blender ~/blender/blender
+      - name: Inside-out faces, outward normals on save, exemption CLI
+        run: python tests/test_check_rules.py --blender ~/blender/blender
       - name: Repair loop locks (real .blend fingerprints)
         run: python tests/test_repair_loop.py --blender ~/blender/blender
       - name: Gate-owned judge, live save refusal

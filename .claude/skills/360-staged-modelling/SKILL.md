@@ -88,7 +88,12 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   `--stretch-m` 1.5 m past the walls, no annex volume inside the main volume (`--overlap-m` 0.05), downpipes from a gutter
   to the ground (`--pipe-m` 0.15). Equal eave HEIGHT and flat or mono-pitch falls are not required. A real exception (the
   photos show it) is a custom property on the object, `logic_exempt = "eave: lower over the open bay, photos 00018 00077"`;
-  every exemption is printed in the report, never silent.
+  every exemption is printed in the report, never silent. Set it with `scripts/exempt.py --building wiki/<id> --object
+  <name> [--object <name2>] --rule <rule> --reason "<what the photos show>"` (saves a new version; `--list`, `--remove`);
+  the gate lists every exemption as a warning.
+- **Inside-out faces**: mesh_check fails a closed mesh with faces pointing inward (`inside_out`, with the object name and
+  count, compared with Blender's own Recalculate Outside). `save_new.save` turns every closed mesh outward before it
+  saves (`normals.recalc_outward`), so a version saved through it never has them.
 `--no-logic` skips the floating, gutter and roof/volume checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
 the other building ids from the queue.
 
