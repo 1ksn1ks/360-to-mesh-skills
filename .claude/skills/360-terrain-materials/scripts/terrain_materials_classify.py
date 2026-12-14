@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""terrain_materials_classify.py - ground zones from the drone's own cloud colours.
+
+    terrain_materials_classify.py --cloud COLOURED_CLOUD [--ground terrain/ground.npz] [--band 0.6]
+                                 [--pts-per-cell 8] [--cell-min 0.25] [--cell-max 2.0] [--bin 0.05]
+                                 [--min-pts 4] [--k 6] [--seed 0] [--min-share 0.03]
+                                 [--rules rules.json] [--out zones.npz] [--json zones.json]
+
+Ground points first: with --ground (360-terrain's ground.npz) a point is ground when its cell's densest
+height E is finite and |z - E| <= --band; without it, the same densest-height rule is computed here
+(histogram mode + median within one bin, as terrain_ground.py / ground.py). Per cell then: median RGB,
+colour spread (texture), and a plane-fit normal (for the photo-measurement step's view-angle score).
+
+Classification is training-free and site-agnostic (universal): seeded k-means on [L*, a*, b*, log1p(tex)]
+of the cell medians, then centroid naming rules (greenness -> grass, dark -> asphalt, warm+rough -> soil,
+warm -> paving, bright+smooth -> concrete, rough -> gravel). Thresholds are generic defaults, overridable
+with --rules; a cluster under --min-share of the cells stays unclassified rather than guessed (the repo's
+needs-review convention). A 3x3 majority filter cleans the labels; isolated cells keep their own label.
+
+Cloud: .npz (xyz + rgb), coloured .ply (red/green/blue uchar/ushort/float), .xyz/.csv/.txt with 6 columns.
+Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), normals (ny,nx,3), npts, cell_rgb}
+     zones.json {classes, per-class stats incl. cloud-median sRGB, meta}. Exit 0 ok, 1 no ground cells.
+numpy + scipy + stdlib only (sRGB->Lab implemented here, D65).
+"""
+import argparse
+import json
+import os
+import sys
+
+import numpy as np
+from scipy import ndimage
+
+# ------------------------------------------------------------------ colour science (stdlib + numpy)
+_SRGB_M = np.array([[0.4124564, 0.3575761, 0.1804375],
+                    [0.2126729, 0.7151522, 0.0721750],
+                    [0.0193339, 0.1191920, 0.9503041]])   # sRGB -> XYZ (D65)
+_WHITE = np.array([0.95047, 1.0, 1.08883])                # D65
+
+
+def srgb_to_lab(rgb8):
+    """(N,3) sRGB 0..255 -> (N,3) CIE L*a*b* (D65). IEC 61966-2-1 EOTF, same transfer as color_mgmt."""
+    c = np.asarray(rgb8, float).reshape(-1, 3) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = lin @ _SRGB_M.T
+    t = xyz / _WHITE
+    e = 216.0 / 24389.0
+    fc = np.where(t > e, np.cbrt(t), (24389.0 / 27.0 * t + 16.0) / 116.0)
+    fx, fy, fz = fc[:, 0], fc[:, 1], fc[:, 2]
+    return np.stack([116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)], 1)
+
+
+def exg(rgb8):
+    """Excess Green index (Woebbecke et al. 1995) of one RGB triple, 0..1 inputs."""
+    r, g, b = (float(v) for v in rgb8)
+    s = r + g + b
+    return (2.0 * g - r - b) / s if s > 0 else 0.0
+
+
+# ------------------------------------------------------------------ coloured cloud
+def load_colored(path):
+    """-> (xyz (N,3) float, rgb (N,3) float 0..255)."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".npz":
+        d = np.load(path)
+        key = next((k for k in ("xyz", "points", "pts") if k in d.files), d.files[0])
+        xyz = np.asarray(d[key], float)
+        rkey = next((k for k in ("rgb", "color", "colour", "col") if k in d.files), None)
+        if rkey is None:
+            raise SystemExit(f"{path}: no rgb/color array in the npz")
+        rgb = np.asarray(d[rkey], float)
+        if rgb.max() <= 1.0:
+            rgb *= 255.0
+        return xyz[:len(rgb)], rgb[:len(xyz)]
+    if ext == ".ply":
+        return _read_ply_rgb(path)
+    a = np.loadtxt(path, delimiter="," if ext == ".csv" else None, ndmin=2)
+    if a.shape[1] < 6:
+        raise SystemExit(f"{path}: needs 6 columns x,y,z,r,g,b")
+    rgb = a[:, 3:6]
+    if rgb.max() <= 1.0:
+        rgb *= 255.0
+    return a[:, :3], rgb
+
+
+_PLY_TYPES = {"char": "i1", "uchar": "u1", "int8": "i1", "uint8": "u1", "short": "i2", "ushort": "u2",
+              "int16": "i2", "uint16": "u2", "int": "i4", "uint": "u4", "int32": "i4", "uint32": "u4",
+              "float": "f4", "float32": "f4", "double": "f8", "float64": "f8"}
+
+
+def _read_ply_rgb(path):
+    with open(path, "rb") as fh:
+        if fh.readline().strip() != b"ply":
+            raise SystemExit(f"{path}: not a PLY file")
+        fmt, n, props, in_vertex = None, 0, [], False
+        while True:
+            ln = fh.readline().decode("ascii", "replace").strip()
+            if ln.startswith("format"):
+                fmt = ln.split()[1]
+            elif ln.startswith("element"):
+                _, name, cnt = ln.split()
+                in_vertex = name == "vertex"
+                if in_vertex:
+                    n = int(cnt)
+            elif ln.startswith("property") and in_vertex:
+                props.append((ln.split()[2], _PLY_TYPES[ln.split()[1]]))
+            elif ln == "end_header":
+                break
+        names = [p[0].lower() for p in props]
+        rcol = next((i for i, nm in enumerate(names) if nm in ("red", "r", "diffuse_red")), None)
+        gcol = next((i for i, nm in enumerate(names) if nm in ("green", "g", "diffuse_green")), None)
+        bcol = next((i for i, nm in enumerate(names) if nm in ("blue", "b", "diffuse_blue")), None)
+        if rcol is None or gcol is None or bcol is None:
+            raise SystemExit(f"{path}: PLY has no red/green/blue vertex properties")
+        if fmt == "ascii":
+            a = np.loadtxt(fh, max_rows=n, ndmin=2)
+            xyz = np.stack([a[:, i] for i in (0, 1, 2)], 1)
+            rgb = np.stack([a[:, i] for i in (rcol, gcol, bcol)], 1)
+        else:
+            end = "<" if fmt == "binary_little_endian" else ">"
+            dt = np.dtype([(nm, end + t) for nm, t in props])
+            a = np.frombuffer(fh.read(dt.itemsize * n), dtype=dt, count=n)
+            xyz = np.stack([a["x"], a["y"], a["z"]], 1).astype(float)
+            rnm, gnm, bnm = props[rcol][0], props[gcol][0], props[bcol][0]
+            rgb = np.stack([a[rnm], a[gnm], a[bnm]], 1).astype(float)
+    if rgb.max() <= 1.0:
+        rgb *= 255.0
+    keep = np.isfinite(xyz).all(1) & np.isfinite(rgb).all(1)
+    return xyz[keep], rgb[keep]
+
+
+# ------------------------------------------------------------------ ground points per cell
+def densest_cell_keep(xyz, x0, y0, G, binw, min_pts):
+    """(ix, iy, keep_mask) with the densest-height rule: per cell the histogram-mode z bin, points in it."""
+    nx = int(np.ceil((xyz[:, 0].max() - x0) / G)) + 1
+    ny = int(np.ceil((xyz[:, 1].max() - y0) / G)) + 1
+    ix = np.floor((xyz[:, 0] - x0) / G).astype(np.int64)
+    iy = np.floor((xyz[:, 1] - y0) / G).astype(np.int64)
+    ok = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+    keep = np.zeros(len(xyz), bool)
+    order = np.lexsort((iy[ok], ix[ok]))
+    io = np.flatnonzero(ok)[order]
+    key = ix[io] * (ny + 2) + iy[io]
+    starts = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    ends = np.r_[starts[1:], len(key)]
+    for s, e in zip(starts, ends):
+        if e - s < min_pts:
+            continue
+        idx = io[s:e]
+        zz = xyz[idx, 2]
+        edges = np.arange(zz.min() - binw, zz.max() + 2 * binw, binw)
+        h, ed = np.histogram(zz, edges)
+        z0 = ed[h.argmax()] + binw / 2
+        keep[idx[np.abs(zz - z0) <= binw]] = True
+    return ix, iy, keep, nx, ny
+
+
+def ground_cell_keep(xyz, gz, band):
+    """Points inside the band around each ground cell's densest height (terrain_ground's ground.npz)."""
+    x0, y0, G, E = float(gz["x0"]), float(gz["y0"]), float(gz["G"]), gz["E"]
+    ny, nx = E.shape
+    ix = np.floor((xyz[:, 0] - x0) / G).astype(np.int64)
+    iy = np.floor((xyz[:, 1] - y0) / G).astype(np.int64)
+    ok = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+    keep = np.zeros(len(xyz), bool)
+    e = E[np.clip(iy, 0, ny - 1), np.clip(ix, 0, nx - 1)]
+    keep[ok] = np.isfinite(e[ok]) & (np.abs(xyz[ok, 2] - e[ok]) <= band)
+    return ix, iy, keep, nx, ny
+
+
+# ------------------------------------------------------------------ per-cell stats
+def cell_stats(ix, iy, xyz, rgb, nx, ny, min_pts):
+    """median rgb (uint8), texture (mean per-channel std), plane normal, npts per cell."""
+    npts = np.zeros((ny, nx), np.int32)
+    cell_rgb = np.zeros((ny, nx, 3), np.uint8)
+    tex = np.full((ny, nx), np.nan)
+    normals = np.full((ny, nx, 3), np.nan, np.float32)
+    key = ix * ny + iy
+    order = np.argsort(key)
+    key, order = key[order], order
+    starts = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    ends = np.r_[starts[1:], len(key)]
+    for s, e in zip(starts, ends):
+        idx = order[s:e]
+        k = key[s]
+        iy_k, ix_k = k % ny, k // ny          # key = ix * ny + iy
+        if e - s < min_pts:
+            continue
+        npts[iy_k, ix_k] = e - s
+        cell_rgb[iy_k, ix_k] = np.median(rgb[idx], 0).astype(np.uint8)
+        tex[iy_k, ix_k] = float(rgb[idx].std(0).mean())
+        p = xyz[idx]
+        c = p.mean(0)
+        d = p - c
+        A = d.T @ d + 1e-9 * np.eye(3)
+        try:
+            coef = np.linalg.solve(A, d.T @ (p[:, 2] - c[2]))
+            nrm = np.array([-coef[0], -coef[1], 1.0])
+            normals[iy_k, ix_k] = (nrm / np.linalg.norm(nrm)).astype(np.float32)
+        except np.linalg.LinAlgError:
+            pass
+    return npts, cell_rgb, tex, normals
+
+
+# ------------------------------------------------------------------ k-means (seeded, numpy only)
+def kmeans(X, k, seed, iters=30):
+    rng = np.random.default_rng(seed)
+    cents = [X[rng.integers(len(X))]]
+    for _ in range(k - 1):
+        d = np.min(np.stack([((X - c) ** 2).sum(1) for c in cents]), 0)
+        p = d / max(d.sum(), 1e-12)
+        cents.append(X[rng.choice(len(X), p=p)])
+    C = np.array(cents)
+    for _ in range(iters):
+        dist = np.stack([((X - c) ** 2).sum(1) for c in C], 1)
+        lab = dist.argmin(1)
+        newC = np.stack([X[lab == j].mean(0) if (lab == j).any() else C[j] for j in range(len(C))])
+        if np.allclose(newC, C, atol=1e-6):
+            C = newC
+            break
+        C = newC
+    return lab, C
+
+
+DEFAULT_RULES = {
+    "grass": {"a_max": -6.0, "exg_min": 0.04},
+    "asphalt": {"l_max": 38.0},
+    "soil": {"b_min": 10.0, "tex_min": 4.0},
+    "paving": {"b_min": 8.0},
+    "concrete": {"l_min": 55.0, "tex_max": 10.0},
+    "gravel": {"tex_min": 10.0},
+}
+
+
+def name_clusters(C, tex_c, rules, min_share, n_cells):
+    """-> (name per cluster, keep bool). Priority order; unnamed or too small -> unclassified."""
+    names, keep = [], []
+    for j in range(len(C)):
+        L, a, b = (float(v) * 25.0 for v in C[j, :3])   # features were scaled by /25 for k-means
+        t = tex_c[j]
+        name, ok = "unclassified", True
+        if a <= rules["grass"]["a_max"] and exg(C_rgb((L, a, b))) >= rules["grass"]["exg_min"]:
+            name = "grass"
+        elif L <= rules["asphalt"]["l_max"]:
+            name = "asphalt"
+        elif b >= rules["soil"]["b_min"] and t >= rules["soil"]["tex_min"]:
+            name = "soil"
+        elif b >= rules["paving"]["b_min"]:
+            name = "paving"
+        elif L >= rules["concrete"]["l_min"] and t <= rules["concrete"]["tex_max"]:
+            name = "concrete"
+        elif t >= rules["gravel"]["tex_min"]:
+            name = "gravel"
+        else:
+            ok = False
+        names.append(name)
+        keep.append(ok)
+    return names, keep
+
+
+def C_rgb(lab):
+    """approximate sRGB of a Lab triple (for the ExG test); Lab -> XYZ -> sRGB, D65."""
+    fy = (lab[0] + 16.0) / 116.0
+    fx = fy + lab[1] / 500.0
+    fz = fy - lab[2] / 200.0
+    e = 216.0 / 24389.0
+    f = np.array([fx, fy, fz])
+    t = np.where(f ** 3 > e, f ** 3, (f * 116.0 - 16.0) * 27.0 / 24389.0) * _WHITE
+    m = np.linalg.inv(_SRGB_M)
+    lin = np.clip(m @ t, 0.0, 1.0)
+    s = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return (s * 255.0).tolist()
+
+
+def majority_filter(labels, n_classes):
+    """3x3 majority vote over classified cells; unclassified/no-data stay -1."""
+    out = labels.copy()
+    counts = np.zeros((n_classes, labels.shape[0], labels.shape[1]))
+    for c in range(n_classes):
+        counts[c] = ndimage.uniform_filter((labels == c).astype(np.float32), size=3)
+    best = counts.argmax(0)
+    any_cls = counts.max(0) > 0
+    out[any_cls] = best[any_cls]
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cloud", required=True, help="coloured cloud (.npz xyz+rgb, coloured .ply, .xyz/.csv 6 cols)")
+    ap.add_argument("--ground", default="", help="360-terrain ground.npz: ground points within --band of E")
+    ap.add_argument("--band", type=float, default=0.6, help="ground band around E (m); splat centres sit ~0.16 m above")
+    ap.add_argument("--pts-per-cell", type=float, default=8.0)
+    ap.add_argument("--cell-min", type=float, default=0.25)
+    ap.add_argument("--cell-max", type=float, default=2.0)
+    ap.add_argument("--bin", type=float, default=0.05)
+    ap.add_argument("--min-pts", type=int, default=4)
+    ap.add_argument("--k", type=int, default=6, help="clusters (default 6 = the six ground classes)")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--min-share", type=float, default=0.03, help="clusters under this share stay unclassified")
+    ap.add_argument("--rules", default="", help="JSON overriding DEFAULT_RULES")
+    ap.add_argument("--out", required=True, help="zones.npz")
+    ap.add_argument("--json", default="", help="zones.json (default: <out>.json)")
+    a = ap.parse_args(argv)
+
+    xyz, rgb = load_colored(a.cloud)
+    if len(xyz) < 500:
+        print(f"terrain_materials_classify: only {len(xyz)} points")
+        return 1
+    gz = np.load(a.ground) if a.ground else None
+    if gz is not None:
+        ix, iy, keep, nx, ny = ground_cell_keep(xyz, gz, a.band)
+        x0, y0, G = float(gz["x0"]), float(gz["y0"]), float(gz["G"])
+    else:
+        lo = np.percentile(xyz, 0.5, axis=0)
+        hi = np.percentile(xyz, 99.5, axis=0)
+        x0, y0 = float(lo[0]), float(lo[1])
+        area = max((hi[0] - lo[0]) * (hi[1] - lo[1]), 1.0)
+        G = float(np.clip(np.sqrt(a.pts_per_cell / max(len(xyz) / area, 1e-9)), a.cell_min, a.cell_max))
+        ix, iy, keep, nx, ny = densest_cell_keep(xyz, x0, y0, G, a.bin, a.min_pts)
+    n_ground = int(keep.sum())
+    if n_ground < 100:
+        print(f"terrain_materials_classify: only {n_ground} ground points; check --ground/--band")
+        return 1
+    npts, cell_rgb, tex, normals = cell_stats(ix[keep], iy[keep], xyz[keep], rgb[keep], nx, ny, a.min_pts)
+    have = npts >= a.min_pts
+    if have.sum() < 50:
+        print(f"terrain_materials_classify: only {int(have.sum())} cells with ground colour")
+        return 1
+
+    lab_c = srgb_to_lab(cell_rgb[have].astype(float))
+    feats = np.column_stack([lab_c[:, 0] / 25.0, lab_c[:, 1] / 25.0, lab_c[:, 2] / 25.0,
+                             np.log1p(tex[have] * 4.0)])
+    k = min(a.k, int(have.sum()))
+    clab, cents = kmeans(feats, k, a.seed)
+    rules = dict(DEFAULT_RULES)
+    if a.rules:
+        rules.update(json.loads(open(a.rules, encoding="utf-8").read()))
+    tex_c = np.array([tex[have][clab == j].mean() if (clab == j).any() else 0.0 for j in range(k)])
+    names, keep_c = name_clusters(cents, tex_c, rules, a.min_share, int(have.sum()))
+    sizes = np.bincount(clab, minlength=k)
+    share = sizes / max(int(have.sum()), 1)
+    labels = np.full((ny, nx), -1, np.int16)
+    class_names = []
+    for j in range(k):
+        if not keep_c[j] or share[j] < a.min_share:
+            continue
+        nm = names[j]
+        if nm not in class_names:
+            class_names.append(nm)
+        labels[have] = np.where(clab == j, len(class_names) - 1, labels[have])
+    if not class_names:
+        print("terrain_materials_classify: every cluster stayed unclassified (raise --min-share? lower --k)")
+        return 1
+    labels = majority_filter(labels, len(class_names))
+
+    stats = {}
+    for ci, nm in enumerate(class_names):
+        m = (labels == ci) & have          # stats over cells with ground data only; the majority
+        # filter may spread a label into no-data cells for a contiguous zone map
+        stats[nm] = {"n_cells": int(m.sum()),
+                     "share": round(float(m.sum()) / max(int((have & (labels >= 0)).sum()), 1), 3),
+                     "cloud_srgb": [int(v) for v in np.median(cell_rgb[m].reshape(-1, 3), 0)],
+                     "centroid_lab": [round(float(v), 1) for v in srgb_to_lab(np.median(cell_rgb[m].reshape(-1, 3), 0)[None, :])[0]]}
+    meta = {"cloud": a.cloud, "ground": a.ground, "band": a.band, "G": round(G, 3), "k": a.k, "seed": a.seed,
+            "min_share": a.min_share, "ground_points": n_ground, "classified_cells": int((labels >= 0).sum()),
+            "unclassified_cells": int(((labels == -1) & have).sum())}
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, normals=normals, npts=npts, cell_rgb=cell_rgb)
+    jpath = a.json or (os.path.splitext(a.out)[0] + ".json")
+    with open(jpath, "w", encoding="utf-8") as fh:
+        json.dump({"classes": class_names, "stats": stats, "meta": meta}, fh, indent=1)
+    print(f"terrain_materials_classify: {n_ground} ground points, {int((labels >= 0).sum())} classified cells "
+          f"of {ny * nx}, {int(((labels == -1) & have).sum())} unclassified -> {a.out}")
+    for nm in class_names:
+        s = stats[nm]
+        print(f"  {nm:<14} {s['n_cells']:>6} cells ({s['share']:.0%})  cloud sRGB {s['cloud_srgb']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
