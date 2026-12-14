@@ -14,7 +14,9 @@ The note is written next to HANDOFF.md (FAILURE.md for the agent, repair_state.j
 runner) so it survives a context reset. The same normalised part + SAW on two attempts in a row
 stops the building (needs-human). So does running out of max_attempts. A part that passed is
 locked: its transform, mesh stats and vertex hash are compared after the attempt, and an attempt
-that changes a locked part is reverted.
+that changes a locked part is reverted. Only an object a check explicitly names as passing is locked
+(gate report `passed_objects`, checks listed in repair.lock_checks); an object nobody named, or any
+miss about the whole building (alignment, colour), locks nothing. Advisory results never touch locks.
 
     python3 repair_loop.py --unlock wiki/b01 [--part b01_wall]     # explicit unlock
     python3 repair_loop.py --status wiki/b01
@@ -305,15 +307,6 @@ def is_specific(part):
     return normalise(part) not in GENERIC_PARTS and bool(normalise(part))
 
 
-def _pass_signal(rep):
-    """True when something in this gate result actually passed, so other parts may be frozen."""
-    if not rep or rep.get("ok"):
-        return bool(rep and rep.get("ok"))
-    if (rep.get("checks") or {}).get("mesh_check") is True:
-        return True
-    return any(f.get("ok") for f in ((rep.get("visual_judge") or {}).get("frames") or []))
-
-
 _LINE_TOKENS = ("shell", "wall", "walls", "roof", "block", "volume", "parapet", "pergola", "eave", "dormer")
 
 
@@ -332,25 +325,54 @@ def implicated(obj_name, part):
     return False
 
 
-def update_locks(state, snapshot, failures, rep):
-    """freeze parts the failing checks did not name, once something has passed."""
+# checks that compare an object with the data (structure card, splat); mesh_check is hygiene, so its
+# per-object pass is reported but does not lock by default. Config: repair.lock_checks.
+DEFAULT_LOCK_CHECKS = ("card_check", "splat_check")
+# failures that are about files or paperwork, not about any object's geometry
+_FILE_PARTS = {"section", "grid", "critic", "sbs", "walk", "closeup", "handoff", "blend", "qa", "invalid",
+               "photos"}
+
+
+def _whole_building(failure):
+    """a blocking failure that names no object but is about the geometry (alignment, colour, a gate or
+    mesh miss): it could be any object, so nothing may be frozen while it stands."""
+    part = normalise(failure.get("part"))
+    if is_specific(failure.get("part")):
+        return False
+    if failure.get("source") == "hygiene" and part in _FILE_PARTS:
+        return False
+    return True
+
+
+def explicit_passes(rep, lock_checks=DEFAULT_LOCK_CHECKS):
+    """object name -> checks that named it as passing. Only rep['passed_objects'] counts (each check
+    writes the objects it verified and found right); advisory checks never count."""
+    out = {}
+    advisory = set((rep or {}).get("advisory_checks") or ())
+    for name, checks in ((rep or {}).get("passed_objects") or {}).items():
+        ok = [c for c in (checks or []) if c in lock_checks and c not in advisory]
+        if ok:
+            out[name] = ok
+    return out
+
+
+def update_locks(state, snapshot, failures, rep, lock_checks=DEFAULT_LOCK_CHECKS):
+    """lock an object only when a check explicitly names it as passing and no blocking failure implicates
+    it. Objects nobody named stay editable; advisory results never add or drop a lock."""
     if not snapshot:
         return
     locked = state.setdefault("locked", {})
-    if rep.get("ok") and not any(f.get("source") == "lock" for f in failures):
-        for name, spec in snapshot.items():
-            locked[name] = {"fingerprint": object_fingerprint(spec), "why": "building passed the gate",
-                            "locked_at": now_iso()}
+    blocking = [f for f in failures if not f.get("advisory")]
+    if any(_whole_building(f) for f in blocking):
         return
-    if not _pass_signal(rep):
-        return
-    for name, spec in snapshot.items():
-        if any(is_specific(f.get("part")) and implicated(name, f.get("part")) for f in failures):
+    for name, checks in explicit_passes(rep, lock_checks).items():
+        spec = snapshot.get(name)
+        if spec is None or name in locked:
             continue
-        if name in locked:
+        if any(is_specific(f.get("part")) and implicated(name, f.get("part")) for f in blocking):
             continue
-        locked[name] = {"fingerprint": object_fingerprint(spec),
-                        "why": "not named by the failing check", "locked_at": now_iso()}
+        locked[name] = {"fingerprint": object_fingerprint(spec), "why": "passed " + ", ".join(checks),
+                        "locked_at": now_iso()}
 
 
 def repeated_parts(prev, curr):
@@ -362,7 +384,8 @@ def repeated_parts(prev, curr):
     return out
 
 
-def record(bdir, rep, max_attempts=DEFAULT_MAX_ATTEMPTS, extra=None, snapshot=None):
+def record(bdir, rep, max_attempts=DEFAULT_MAX_ATTEMPTS, extra=None, snapshot=None,
+           lock_checks=DEFAULT_LOCK_CHECKS):
     """append this attempt. stop is 'repeat', 'budget' or None. Writes FAILURE.md unless the gate passed
     with no lock violation."""
     bdir = Path(bdir)
@@ -400,7 +423,7 @@ def record(bdir, rep, max_attempts=DEFAULT_MAX_ATTEMPTS, extra=None, snapshot=No
         state["note"] = _make_note(failures, _dead_ends(state["history"], failures))
         write_note(bdir, state["note"])
     if snapshot:
-        update_locks(state, snapshot, failures, rep if not extra else dict(rep, ok=False))
+        update_locks(state, snapshot, failures, rep if not extra else dict(rep, ok=False), lock_checks)
     save_state(bdir, state)
     return {"stop": stop, "attempt": attempt_n, "note": state.get("note"), "failures": failures,
             "repeated": repeated_parts(prev, failures), "green": green}

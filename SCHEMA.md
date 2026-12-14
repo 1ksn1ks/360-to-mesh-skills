@@ -93,7 +93,7 @@ The same endpoint can stay busy between gate calls. Top-level `"judge_gpu"` (off
 
 Scout and photo-tag walk the queue in the order workers claim buildings (nearest next first). Re-audit walks saved buildings oldest `.blend` first. Derived files go under `wiki/<id>/` (`opening_dets.json`, `opening_index.json`, `openings.json`, `facade.json`, `photo_index.json`, `best_frames.json`). `raw/` is not modified. Re-audit failures are `wiki/reaudit_queue.md` and a `NEEDS_REVIEW reaudit` cell.
 
-The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
+The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. The gate report's `passed_objects` (`{object: [check, ...]}`) is the only source of locks: an object is frozen when a check in `repair.lock_checks` names it and no blocking failure implicates it; `advisory_checks` lists checks whose results never touch locks. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
 
 The runner passes the judge fields to the worker's `artifact_gate.py` command and to its own post-worker gate check.
 The gate selects the frames from the outline-fit metrics, renders `wiki/<id>/gate_judge/` itself and sends one sheet

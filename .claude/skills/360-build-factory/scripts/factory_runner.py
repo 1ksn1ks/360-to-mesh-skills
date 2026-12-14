@@ -419,6 +419,8 @@ DEFAULTS = {
     "llm_down_grace_sec": 90,   # endpoint down this long during a run -> stop the agent, give the row back untouched
     "llm_wait_max_sec": 1800,   # before a claim, wait this long for a down endpoint, then stop the worker
     "llm_breaker_trips": 2,     # this many infra stops in a row (no build in between) stop the worker
+    # repair locks: only objects one of these checks names as passing are frozen (gate passed_objects)
+    "repair": {"lock_checks": list(repair_loop.DEFAULT_LOCK_CHECKS)},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m")
@@ -1369,7 +1371,9 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             gate = dict(gate)
             gate["ok"] = False
         decision = repair_loop.record(bdir, gate, max_attempts=max_attempts, extra=extra,
-                                      snapshot=observed.get("snapshot") or None)
+                                      snapshot=observed.get("snapshot") or None,
+                                      lock_checks=tuple((cfg.get("repair") or {}).get("lock_checks")
+                                                        or repair_loop.DEFAULT_LOCK_CHECKS))
         gate_ok = bool(gate.get("ok"))
         try:
             learn.after_attempt(cfg, row, bdir, prompt, gate, decision, observed)

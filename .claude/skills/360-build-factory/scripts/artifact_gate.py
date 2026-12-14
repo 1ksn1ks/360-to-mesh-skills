@@ -71,6 +71,7 @@ except Exception:  # pragma: no cover
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 BLEND_MAGIC = (b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd")      # plain, gzip (<= 2.9x), zstd (3.0+)
 MESH_CHECK = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts" / "mesh_check.py"
+PASSED_PREFIX = "mesh_check passed objects:"
 HANDOFF_FIELDS = [
     ("current_blend", "current .blend path", re.compile(r"\.blend|current\s+version|current\s+\.?blend", re.I)),
     ("rebuild_order", "script rebuild order", re.compile(r"rebuild|script\s+order|script\s+rebuild", re.I)),
@@ -240,11 +241,16 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
-        return False, f"Blender not found ({exe}); pass --blender PATH or set BLENDER"
+        return False, f"Blender not found ({exe}); pass --blender PATH or set BLENDER", []
     except subprocess.TimeoutExpired:
-        return False, f"mesh_check timed out after {timeout} s"
-    lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.startswith(("mesh_check", "FAIL"))]
-    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}"
+        return False, f"mesh_check timed out after {timeout} s", []
+    out = (r.stdout + r.stderr).splitlines()
+    passed = []
+    for ln in out:
+        if ln.startswith(PASSED_PREFIX):
+            passed = [n.strip() for n in ln[len(PASSED_PREFIX):].split(",") if n.strip()]
+    lines = [ln for ln in out if ln.startswith(("mesh_check", "FAIL")) and not ln.startswith(PASSED_PREFIX)]
+    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
 
 
 # ----------------------------------------------------------------------------- gate
@@ -355,13 +361,16 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
 
     checks["mesh_check"] = None
     mesh_report = None
+    passed_objects = {}
     if mesh_check:
         if newest is None:
             missing.append("mesh_check: no valid .blend to check")
             checks["mesh_check"] = False
         else:
-            ok, mesh_report = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
-                                             other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m)
+            ok, mesh_report, passed = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
+                                                     other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m)
+            for name in passed:
+                passed_objects.setdefault(name, []).append("mesh_check")
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
@@ -371,7 +380,8 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         if w:
             warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
-            "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report}
+            "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
+            "passed_objects": passed_objects}
 
 
 def main(argv=None):

@@ -108,8 +108,83 @@ def test_note_has_four_fields_and_survives_on_disk():
         assert note["expected"] and note["saw"] and note["fence"] and note["dead_ends"], note
         assert "roof" in note["fence"] and "grid" in note["fence"]
         assert decision["stop"] is None and state["attempts"] == 1
-        assert "b01_wall" in state["locked"] and "b01_roof" not in state["locked"]   # roof failed; wall passed
+        assert state["locked"] == {}, "no check named an object as passing: nothing may be frozen"
         assert "attempt 1" in note["dead_ends"][0]
+
+
+SNAP = {"b01_wall": wall_spec(), "b01_roof": wall_spec(location=[0, 4, 3], mesh_hash="roof")}
+
+
+def _locks(rep, **kw):
+    with tempfile.TemporaryDirectory() as tmp:
+        bdir = Path(tmp) / "b01"
+        bdir.mkdir()
+        rl.record(bdir, rep, max_attempts=3, snapshot=dict(SNAP), **kw)
+        return rl.load_state(bdir)["locked"]
+
+
+def test_lock_only_what_a_check_names_as_passing():
+    # the roof fails a named check, the card check names both as passing: only the wall locks
+    rep = judge_fail()
+    rep["passed_objects"] = {"b01_wall": ["card_check"], "b01_roof": ["card_check"]}
+    locked = _locks(dict(rep, visual_judge={"ok": False, "frames": []},
+                         missing=["mesh_check failed on b01_v3.blend: FAIL b01_roof: solid mesh nm=4"]))
+    assert set(locked) == {"b01_wall"}, locked
+    assert "card_check" in locked["b01_wall"]["why"]
+    # hygiene-only passes (mesh_check) do not lock by default ...
+    rep2 = dict(rep, passed_objects={"b01_wall": ["mesh_check"]}, visual_judge={"ok": True, "frames": []},
+                missing=["metric 1 m wall grids (qa/grid_*.jpg via grid.py)"])
+    assert _locks(rep2) == {}
+    # ... unless the config lists mesh_check as a lock check
+    assert set(_locks(rep2, lock_checks=("mesh_check",))) == {"b01_wall"}
+
+
+def test_alignment_or_file_miss_does_not_freeze_unnamed_objects():
+    # the old bug: one judge frame passed, one failed on alignment -> every unnamed object was frozen
+    rep = {"ok": False, "warnings": [], "checks": dict(CHECKS, mesh_check=True),
+           "missing": ["visual judge (qa-judge): 1/2 sbs frame(s) FAIL: sbs_01.jpg: misaligned roof line"],
+           "visual_judge": {"ok": False, "frames": [
+               {"frame": "sbs_01.jpg", "ok": False, "reason": "misaligned roof line"},
+               {"frame": "sbs_00.jpg", "ok": True, "reason": ""}]}}
+    assert _locks(rep) == {}
+    # alignment is about the whole building: even an explicitly passed object stays editable
+    assert _locks(dict(rep, passed_objects={"b01_wall": ["card_check"]})) == {}
+    # a file-exists miss with nothing named as passing freezes nothing either
+    rep3 = {"ok": False, "warnings": [], "checks": dict(CHECKS, mesh_check=True), "visual_judge": {},
+            "missing": ["side-by-side renders (qa/sbs_*.jpg)"]}
+    assert _locks(rep3) == {}
+    # a file-exists miss does not undo an explicit pass of an object
+    assert set(_locks(dict(rep3, passed_objects={"b01_wall": ["card_check"]}))) == {"b01_wall"}
+
+
+def test_advisory_results_never_touch_locks():
+    rep = {"ok": False, "warnings": [], "checks": dict(CHECKS), "visual_judge": {},
+           "missing": ["side-by-side renders (qa/sbs_*.jpg)"],
+           "passed_objects": {"b01_wall": ["card_check"]}, "advisory_checks": ["card_check"]}
+    assert _locks(rep) == {}
+    # an advisory whole-building failure does not block a real explicit pass
+    with tempfile.TemporaryDirectory() as tmp:
+        state = {"locked": {}}
+        fails = [{"part": "alignment", "source": "visual_judge", "advisory": True}]
+        rl.update_locks(state, dict(SNAP), fails, {"ok": False, "passed_objects": {"b01_wall": ["card_check"]}})
+        assert set(state["locked"]) == {"b01_wall"}
+
+
+def test_mesh_check_names_passing_objects():
+    sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-staged-modelling" / "scripts"))
+    import mesh_check
+    names = ["b01_roof", "b01_wall", "b01_wall.001"]
+    assert mesh_check.passed_objects(names, []) == names
+    got = mesh_check.passed_objects(names, ["b01_wall: solid mesh nm=4", "eave: b01_roof overhang 0.3 vs 0.1"])
+    assert got == ["b01_wall.001"], got
+    # a failure that names no object (budget) could be any of them
+    assert mesh_check.passed_objects(names, ["triangle budget exceeded: 20000 > 15000"]) == []
+
+
+def test_green_gate_locks_only_named_objects():
+    rep = {"ok": True, "warnings": [], "missing": [], "checks": dict(CHECKS), "visual_judge": {}}
+    assert _locks(rep) == {}
+    assert set(_locks(dict(rep, passed_objects={"b01_roof": ["splat_check"]}))) == {"b01_roof"}
 
 
 def test_normalise_same_part_and_saw():

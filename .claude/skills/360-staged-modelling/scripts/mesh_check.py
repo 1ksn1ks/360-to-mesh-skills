@@ -268,6 +268,18 @@ def gutter_problems(bpy, geos):
     return out
 
 
+def passed_objects(names, failures):
+    """objects this check verified and no failure names. A failure that names no checked object (the
+    triangle budget, a missing texture) could be any of them, so then nothing is named as passing."""
+    named = set()
+    for f in failures:
+        hit = {n for n in names if re.search(r"(?<![\w.])" + re.escape(n) + r"(?![\w.])", f)}
+        if not hit:
+            return []
+        named |= hit
+    return [n for n in names if n not in named]
+
+
 def main():
     import bmesh
     import bpy
@@ -398,12 +410,14 @@ def main():
 
     for f in failures:
         print("FAIL", f)
+    passed = passed_objects(sorted(per), failures)
+    print("mesh_check passed objects: " + ", ".join(passed))
     print("mesh_check:", "FAIL" if failures else "PASS")
     if args["json"]:
         with open(args["json"], "w", encoding="utf-8") as fh:
             json.dump({"scope": scope, "triangles": total_tris, "max_tris": args["max_tris"], "failures": failures,
                        "scene_bleed": bleed, "outliers": outliers, "logic": logic, "helpers": sorted(helpers),
-                       "objects": per}, fh, indent=1)
+                       "objects": per, "passed_objects": passed}, fh, indent=1)
     sys.exit(1 if failures else 0)
 
 
