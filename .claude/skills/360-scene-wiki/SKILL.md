@@ -10,7 +10,7 @@ The compounding memory of the whole pipeline. Layout and rules: [SCHEMA.md](../.
 ## Start a scene
 1. Create `raw/` (footage, frames, reconstruction) and `wiki/`. Never edit `raw/` afterwards.
 2. Copy templates from [templates/](templates/) into `wiki/`: `index.md`, `log.md`, `materials.md` (and write `neighbors.md` as a list of every structure on site).
-3. Reconstruct from the drone's own data only when the row is exterior (see `360-outline-fit`). When frames may be indoors, run `360-scene-classify` first and follow `scene_type`: interior uses `360-interior` (a recorded tape or known size in `scale.json`, no GPS). Then add **one row per building** to `index.md` with its count of photos taken < 25 m away and its `scene_type` (empty = exterior).
+3. Reconstruct from the drone's own data only when the row is exterior (see `360-outline-fit`). When frames may be indoors, run `360-scene-classify` first and follow `scene_type`: interior uses `360-interior` (a recorded tape or known size in `scale.json`, no GPS). Then add **one row per building** to `index.md` with its photo count from `360-outline-fit/scripts/photo_index.py` (original frames that see it at <= 0.10 m/px; the old rule, frames < 25 m away, left buildings the drone only passed far away at 0) and its `scene_type` (empty = exterior).
 4. Append an `ingest` entry to `log.md`.
 
 ## Per building

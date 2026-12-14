@@ -37,6 +37,8 @@ jobs:
         run: python examples/synthetic_scene/run_example.py --negative
       - name: Queue parsing (photo column headers such as "photos <25 m")
         run: python tests/test_queue_photos.py
+      - name: Photo count by GSD, not a fixed 25 m radius (far-only buildings get the fringe hint)
+        run: python tests/test_photo_index_gsd.py
       - name: Detail levels (low/high presets, queue column, prompt, gate, pass-2 claim, dry-run)
         run: python tests/test_detail_levels.py
       - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
