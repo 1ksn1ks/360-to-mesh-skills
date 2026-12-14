@@ -2,13 +2,16 @@
 
 ## Status
 Steps 1-3 DONE 2026-12-14 (classify, measure, library + self-test). Branch `terrain-materials`.
-Real-scene run on ~/church_test/brezovica DONE 2026-12-14 (see below). Next: fix the lighting-driven
-split (see Open) before handing materials.json to the terrain branch's `terrain_mesh.py`.
+Real-scene run on ~/church_test/brezovica DONE 2026-12-14; the lighting-driven split fix (shade-lift
+before k-means + chroma naming before brightness, log #68) applied and re-run the same day (below).
+Next: hand materials.json to the terrain branch's `terrain_mesh.py`.
 
 ## Files (all new; nothing of the terrain branch touched)
 - `scripts/terrain_materials_classify.py` — coloured cloud (+ optional `360-terrain` ground.npz) ->
-  zones.npz/zones.json: per-cell median RGB, texture, plane normal; seeded k-means + centroid naming;
-  3x3 majority filter; unclassified stays unclassified.
+  zones.npz/zones.json: per-cell median RGB, texture, plane normal; shade-lift (one-sided, masked
+  bright-reference percentile, auto radius 1/40 of the grid's long side, pct 95, gain cap 2.5) before
+  seeded k-means; centroid naming with chroma classes (soil, paving) before the brightness one
+  (asphalt); 3x3 majority filter; unclassified stays unclassified; stats on the original colours.
 - `scripts/terrain_materials_measure.py` — zones + cloud + frames.json -> materials.json: the 5-photo
   rule per class (sample_materials conventions), nearest-hit occlusion, cloud-median fallback flagged.
 - `scripts/terrain_materials_lib.py` — Blender (bridge `BL_PORT=9877`): `tm_<class>` materials via
@@ -24,24 +27,26 @@ split (see Open) before handing materials.json to the terrain branch's `terrain_
 ## Real-scene run (~/church_test/brezovica, 2026-12-14)
 - Inputs: `data/points.ply` (coloured world cloud) + `terrain/ground.npz` (terrain stage) +
   `data/transforms.json` (194 frames on disk). Outputs in `terrain_materials/`.
-- Classes: soil 5808 cells (18%, cloud [135,114,86]), grass 6490 (20%, [94,91,43]),
-  asphalt 20502 (63%, [88,82,55]). 32800 classified cells of 234398; concrete/gravel/paving
-  clusters never got named (merged into soil/asphalt by the rules).
-- Photo measurement converged: #9e918f / #827770 / #92867b with MAD 11.1 / 14.8 / 23.5 warnings —
-  the zones mix shadow and sun, so per-class photo averages cannot separate.
-- Misclassification (lighting-driven, not material-driven): shadowed ground of any material ->
-  "asphalt"; sunlit warm ground -> soil or grass. Paving-like cells (light neutral, 501): 311 ->
-  asphalt, 189 -> soil (largest blobs x[29,34] y[22,84] asphalt; x[28,29] y[41,45] soil).
-  Dirt-like cells (warm brown, 4931): only 921 -> soil; 1489 -> grass (blobs x[202,206] y[-110,-103],
-  x[78,82] y[0,8]); 2521 -> asphalt (blobs x[-18,-2] y[-81,-77], x[211,215] y[-110,-99]).
-- Renders: `terrain_materials/renders/zones_top.png` (zone shapes readable, colours converged),
-  `zones_eye_a/b.png` (sparse quads at 1.7 m — weak by nature, the zone map covers ~14% of the extent).
+- The pre-fix run (log #67: soil 18% / grass 20% / asphalt 63%, one converged cream render) is kept
+  in `terrain_materials/before/`. Post-fix classes (#68): soil 4975 cells (62%, cloud [110,97,59]),
+  grass 1090 (14%, [92,91,41]), gravel 1131 (14%, [81,78,75]), asphalt 830 (10%, [53,56,47]);
+  32800 classified cells of 234398, 0 unclassified.
+- Shadowed warm ground -> soil 68% (1783 of 2607 warm-dark cells; pre-fix 100 soil / 798 grass /
+  1709 asphalt). Smooth neutral dark -> asphalt (572 of 1428 neutral-dark cells), rough neutral ->
+  gravel (699): the paved road and the dirt paths get classes of their own.
+- Photo measurement still converges near greys: soil #8f8476 (MAD 24.3 warned), asphalt #8a7c83,
+  grass #917d5a, gravel #696d6f — the 5-photo rule still mixes lit and shadow inside a frame.
+- Renders: `renders/zones_top.png` shows distinct class colours (the pre-fix render was one cream);
+  `zones_eye_a/b.png` sparse quads at 1.7 m — weak by nature, the zone map covers ~14% of the extent.
 - Fix applied en route: per-class stats now use cells with ground data only (the 3x3 majority filter
   spreads labels into no-data cells; the median over those was [0,0,0]).
 
 ## Verified runs (2026-12-14)
-- Self-test: 21/21 PASS (recall 1.00 per class; colours within 14/255 of truth; swapped grass/asphalt
-  recall collapses to 0.00 and is caught; grey patch exits "every cluster stayed unclassified").
+- Self-test: 21/21 PASS with the shade-lift on (recall 1.00 every class; colours within 14/255 of
+  truth; swapped grass/asphalt recall collapses to 0.00 and is caught; grey patch exits "every
+  cluster stayed unclassified").
+- Real-scene re-run (#68): classify + measure on the village scene, zones_top/eye_a/eye_b rendered
+  through bridge 9877 with the measured materials.
 - Bridge 9877: reset -> plane -> library: 5 materials, 200 cards = 800 tris on a 10x10 m plane,
   `terrain_materials_v1.blend` via save_new, preview sheet with correct swatch colours + bump.
   Preview sky at Background strength 0.2 (Nishita at 1.0 washes swatches out under Standard).
@@ -55,7 +60,8 @@ split (see Open) before handing materials.json to the terrain branch's `terrain_
 ## Open
 - Naming thresholds are synthetic-calibrated defaults; calibrate on the real scene's zones (`--rules`).
 - Soil/paving/concrete can merge in deep shadow — honest compromise, shown in the preview.
-- Real scene shows the rules split by LIGHTING (shadow -> asphalt, sun -> soil/grass), so roads and
-  dirt paths get no material of their own. Fix globally (not per site): shade-normalise cell colours
-  before k-means (divide by an estimated local illuminance), or classify in a lighting-invariant space.
-  Not done yet; owner said do not change the method per building or per area.
+- The lighting split (#67) is fixed globally (#68: one-sided shade-lift before k-means + chroma
+  naming before brightness). Remaining honest limits: ground farther than the gain cap (2.5x) from
+  any lit cell stays dark and reads asphalt; warm shadowed ground with a* <= -6 and ExG >= 0.04 still
+  reads grass (554 of 2607 warm-dark cells); the 5-photo measurement still converges near greys with
+  MAD warnings — the measure step's own issue, not the classifier's.

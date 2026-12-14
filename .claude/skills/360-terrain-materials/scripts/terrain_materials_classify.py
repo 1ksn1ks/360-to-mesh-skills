@@ -4,6 +4,7 @@
     terrain_materials_classify.py --cloud COLOURED_CLOUD [--ground terrain/ground.npz] [--band 0.6]
                                  [--pts-per-cell 8] [--cell-min 0.25] [--cell-max 2.0] [--bin 0.05]
                                  [--min-pts 4] [--k 6] [--seed 0] [--min-share 0.03]
+                                 [--shade-radius auto] [--shade-pct 95] [--shade-gain 2.5]
                                  [--rules rules.json] [--out zones.npz] [--json zones.json]
 
 Ground points first: with --ground (360-terrain's ground.npz) a point is ground when its cell's densest
@@ -11,14 +12,21 @@ height E is finite and |z - E| <= --band; without it, the same densest-height ru
 (histogram mode + median within one bin, as terrain_ground.py / ground.py). Per cell then: median RGB,
 colour spread (texture), and a plane-fit normal (for the photo-measurement step's view-angle score).
 
-Classification is training-free and site-agnostic (universal): seeded k-means on [L*, a*, b*, log1p(tex)]
-of the cell medians, then centroid naming rules (greenness -> grass, dark -> asphalt, warm+rough -> soil,
-warm -> paving, bright+smooth -> concrete, rough -> gravel). Thresholds are generic defaults, overridable
-with --rules; a cluster under --min-share of the cells stays unclassified rather than guessed (the repo's
-needs-review convention). A 3x3 majority filter cleans the labels; isolated cells keep their own label.
+Classification is training-free and site-agnostic (universal): shade-lift the cell medians first
+(one global rule for the whole scene - every cell darker than its neighbourhood's lit percentile
+level is multiplied up toward it, gain capped at --shade-gain; retinex-style bright reference,
+Land & McCann; flat lighting is a no-op), then seeded k-means on [L*, a*, b*, log1p(tex)] of the
+shade-lifted colours, then centroid naming rules (greenness -> grass, warm+rough -> soil, warm ->
+paving, dark neutral -> asphalt, bright+smooth -> concrete, rough -> gravel; the chroma classes
+come before the brightness one so shadow cannot rename a warm material). Thresholds are generic
+defaults, overridable with --rules; a cluster under --min-share of the cells stays unclassified
+rather than guessed (the repo's needs-review convention). A 3x3 majority filter cleans the labels;
+isolated cells keep their own label. Stats (cloud_srgb, centroid_lab) stay on the ORIGINAL colours;
+only clustering/naming see the lifted ones, so the reported cloud colours remain what the drone saw.
 
 Cloud: .npz (xyz + rgb), coloured .ply (red/green/blue uchar/ushort/float), .xyz/.csv/.txt with 6 columns.
-Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), normals (ny,nx,3), npts, cell_rgb}
+Out: zones.npz {x0, y0, G, labels (int16, -1 = no data / unclassified), normals (ny,nx,3), npts, cell_rgb,
+     cell_rgb_norm (shade-normalised medians; stats and evidence stay on cell_rgb)}
      zones.json {classes, per-class stats incl. cloud-median sRGB, meta}. Exit 0 ok, 1 no ground cells.
 numpy + scipy + stdlib only (sRGB->Lab implemented here, D65).
 """
@@ -201,6 +209,30 @@ def cell_stats(ix, iy, xyz, rgb, nx, ny, min_pts):
     return npts, cell_rgb, tex, normals
 
 
+# ------------------------------------------------------------------ shade normalisation (global rule)
+_LUM = np.array([0.2126, 0.7152, 0.0722])
+
+
+def shade_normalise(cell_rgb, have, radius, pct, gain_cap):
+    """Lift shadowed cells toward their neighbourhood's lit level; one rule for the whole scene.
+
+    Shade only darkens (retinex-style bright-reference assumption), so the lit estimate of a cell is
+    the masked --shade-pct percentile of the ground cells' linear luminance within --shade-radius
+    cells (auto: 1/40 of the grid's long side, min 3 - shadow features scale with the scene). The
+    gain is clip(ref/Y, 1, --shade-gain): it never darkens, so flat lighting and a genuinely dark
+    material inside one large area stay untouched - only cells darker than their neighbourhood are
+    lifted, up to the cap. No-data cells stay black and are never classified.
+    """
+    rgb = cell_rgb.astype(float) / 255.0
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    Y = lin @ _LUM
+    hi = ndimage.percentile_filter(np.where(have, Y, -1.0), pct, size=2 * int(radius) + 1)
+    gain = np.clip(hi / np.maximum(Y, 1e-4), 1.0, gain_cap)
+    lin_n = np.clip(lin * gain[..., None], 0.0, 1.0)
+    s = np.where(lin_n <= 0.0031308, 12.92 * lin_n, 1.055 * lin_n ** (1 / 2.4) - 0.055)
+    return (np.clip(s, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+
 # ------------------------------------------------------------------ k-means (seeded, numpy only)
 def kmeans(X, k, seed, iters=30):
     rng = np.random.default_rng(seed)
@@ -238,14 +270,17 @@ def name_clusters(C, tex_c, rules, min_share, n_cells):
         L, a, b = (float(v) * 25.0 for v in C[j, :3])   # features were scaled by /25 for k-means
         t = tex_c[j]
         name, ok = "unclassified", True
+        # chroma classes first: warm ground is soil/paving even where shadow left it dark, so the
+        # brightness rule (asphalt) cannot eat a warm material; then neutral dark -> asphalt,
+        # neutral bright -> concrete, rough -> gravel.
         if a <= rules["grass"]["a_max"] and exg(C_rgb((L, a, b))) >= rules["grass"]["exg_min"]:
             name = "grass"
-        elif L <= rules["asphalt"]["l_max"]:
-            name = "asphalt"
         elif b >= rules["soil"]["b_min"] and t >= rules["soil"]["tex_min"]:
             name = "soil"
         elif b >= rules["paving"]["b_min"]:
             name = "paving"
+        elif L <= rules["asphalt"]["l_max"]:
+            name = "asphalt"
         elif L >= rules["concrete"]["l_min"] and t <= rules["concrete"]["tex_max"]:
             name = "concrete"
         elif t >= rules["gravel"]["tex_min"]:
@@ -296,6 +331,12 @@ def main(argv=None):
     ap.add_argument("--k", type=int, default=6, help="clusters (default 6 = the six ground classes)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--min-share", type=float, default=0.03, help="clusters under this share stay unclassified")
+    ap.add_argument("--shade-radius", type=int, default=0,
+                    help="shade-lift window radius in cells; 0 = auto (1/40 of the grid's long side, min 3), "
+                         "-1 disables the lift")
+    ap.add_argument("--shade-pct", type=float, default=95.0, help="lit-reference percentile of the window")
+    ap.add_argument("--shade-gain", type=float, default=2.5,
+                    help="max shade-lift gain (shade rarely exceeds ~2-3x; more is albedo, not shade)")
     ap.add_argument("--rules", default="", help="JSON overriding DEFAULT_RULES")
     ap.add_argument("--out", required=True, help="zones.npz")
     ap.add_argument("--json", default="", help="zones.json (default: <out>.json)")
@@ -326,7 +367,12 @@ def main(argv=None):
         print(f"terrain_materials_classify: only {int(have.sum())} cells with ground colour")
         return 1
 
-    lab_c = srgb_to_lab(cell_rgb[have].astype(float))
+    radius = a.shade_radius if a.shade_radius > 0 else max(3, int(round(max(nx, ny) / 40.0)))
+    if radius > 0:
+        cell_rgb_n = shade_normalise(cell_rgb, have, radius, a.shade_pct, a.shade_gain)
+    else:
+        cell_rgb_n = cell_rgb
+    lab_c = srgb_to_lab(cell_rgb_n[have].astype(float))
     feats = np.column_stack([lab_c[:, 0] / 25.0, lab_c[:, 1] / 25.0, lab_c[:, 2] / 25.0,
                              np.log1p(tex[have] * 4.0)])
     k = min(a.k, int(have.sum()))
@@ -346,7 +392,7 @@ def main(argv=None):
         nm = names[j]
         if nm not in class_names:
             class_names.append(nm)
-        labels[have] = np.where(clab == j, len(class_names) - 1, labels[have])
+        labels[have] = np.where(clab == j, class_names.index(nm), labels[have])
     if not class_names:
         print("terrain_materials_classify: every cluster stayed unclassified (raise --min-share? lower --k)")
         return 1
@@ -361,10 +407,13 @@ def main(argv=None):
                      "cloud_srgb": [int(v) for v in np.median(cell_rgb[m].reshape(-1, 3), 0)],
                      "centroid_lab": [round(float(v), 1) for v in srgb_to_lab(np.median(cell_rgb[m].reshape(-1, 3), 0)[None, :])[0]]}
     meta = {"cloud": a.cloud, "ground": a.ground, "band": a.band, "G": round(G, 3), "k": a.k, "seed": a.seed,
-            "min_share": a.min_share, "ground_points": n_ground, "classified_cells": int((labels >= 0).sum()),
+            "min_share": a.min_share, "shade_radius": radius, "shade_pct": a.shade_pct,
+            "shade_gain": a.shade_gain,
+            "ground_points": n_ground, "classified_cells": int((labels >= 0).sum()),
             "unclassified_cells": int(((labels == -1) & have).sum())}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, normals=normals, npts=npts, cell_rgb=cell_rgb)
+    np.savez_compressed(a.out, x0=x0, y0=y0, G=G, labels=labels, normals=normals, npts=npts,
+                        cell_rgb=cell_rgb, cell_rgb_norm=cell_rgb_n)
     jpath = a.json or (os.path.splitext(a.out)[0] + ".json")
     with open(jpath, "w", encoding="utf-8") as fh:
         json.dump({"classes": class_names, "stats": stats, "meta": meta}, fh, indent=1)
