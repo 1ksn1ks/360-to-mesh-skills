@@ -28,6 +28,8 @@
       "splat_check"
     ]
   },
+  "_structure": "Structure card review pause: with review_pause true a building whose structure.json is not approved is held before modelling (queue status NEEDS_REVIEW card). A person reads the card (and its needs_review flags), fixes or accepts it, then runs structure_card.py --approve. false = model on an unreviewed card (card_check still fails it unless the card is approved).",
+  "structure": {"review_pause": true},
   "_detail_levels": "detail_level: low (default, game-ready village building: the min_blends / min_qa_images / gate / timeout values below, <= 15k triangles) or high (hero / close-up building). The queue's 'detail' column wins per building; factory_runner.py --detail-level fills empty cells. detail_levels.high overrides the built-in high preset (min_blends / min_qa_images are floors unless set here). Both levels: clean PBR materials only, never photo-projected or baked textures.",
   "detail_level": "low",
   "detail_levels": {
@@ -57,6 +59,9 @@
     "_colour_check": "Deterministic colour check (CPU): each material's shader Base Color vs the colour 360-visual-qa/scripts/sample_materials.py measured into qa/materials_<id>.json (median of the 5 best close photos). FAIL above colour_max_de (CIEDE2000, 13 from the test set: settings log 73); materials measured with fewer than 5 frames or MAD > 12 are listed as unconfirmed, never failed. A missing materials JSON fails when this is on.",
     "colour_check": true,
     "colour_max_de": 13,
+    "_card_check": "Structure card check (Blender): the newest .blend against the building's structure.json (360-outline-fit/scripts/structure_card.py): walls, roof type, pitch, ridge direction and heights per part. auto = run when structure.json exists, require = fail without one, off. card_stage: shell | roof | all. Objects it names as passing may be locked (repair.lock_checks).",
+    "card_check": "auto",
+    "card_stage": "all",
     "_visual_judge": "Optional blind VLM judge, OFF by default. visual_judge_mode: off (no call) | advisory (writes JUDGE_NOTE.md next to HANDOFF.md and a warning; never FAILURE.md, the queue or the locks) | block (fails the gate as before). visual_judge_url = any OpenAI-compatible /v1/chat/completions endpoint; visual_judge_prompt = optional prompt file (JSON {system, prompt} or plain text). The gate (not the agent) picks the best-aligned outline-fit frames, renders gate_judge/ itself and sends one sheet per request with temperature 0 and visual_judge_seed. In block mode the gate fails when failing frames / all frames >= visual_judge_max_fail_ratio, or when fewer than visual_judge_min_frames can be judged. A small local GPU is better spent on the desktop and Blender than on a judge: colour is checked in code (gate.colour_check).",
     "visual_judge_mode": "off",
     "visual_judge_url": "",

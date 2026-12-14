@@ -72,6 +72,9 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 BLEND_MAGIC = (b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd")      # plain, gzip (<= 2.9x), zstd (3.0+)
 MESH_CHECK = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts" / "mesh_check.py"
 PASSED_PREFIX = "mesh_check passed objects:"
+CARD_CHECK = MESH_CHECK.with_name("card_check.py")
+CARD_PREFIX = "card_check passed objects:"
+CARD_FILE = "structure.json"
 HANDOFF_FIELDS = [
     ("current_blend", "current .blend path", re.compile(r"\.blend|current\s+version|current\s+\.?blend", re.I)),
     ("rebuild_order", "script rebuild order", re.compile(r"rebuild|script\s+order|script\s+rebuild", re.I)),
@@ -253,6 +256,30 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
     return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
 
 
+def run_card_check(bdir, newest, blender=None, collection=None, stage="all", timeout=900):
+    """the newest .blend against the building's locked structure card. Returns (ok, line, passed objects)."""
+    card = Path(bdir) / CARD_FILE
+    if newest is None:
+        return False, "card_check: no valid .blend to check", []
+    exe = blender or os.environ.get("BLENDER") or "blender"
+    cmd = [exe, "-b", str(newest), "--python", str(CARD_CHECK), "--", "--card", str(card), "--stage", stage]
+    if collection:
+        cmd += ["--collection", collection]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return False, f"card_check: Blender not found ({exe}); pass --blender PATH or set BLENDER", []
+    except subprocess.TimeoutExpired:
+        return False, f"card_check timed out after {timeout} s", []
+    out = (r.stdout + r.stderr).splitlines()
+    passed = []
+    for ln in out:
+        if ln.startswith(CARD_PREFIX):
+            passed = [n.strip() for n in ln[len(CARD_PREFIX):].split(",") if n.strip()]
+    lines = [ln for ln in out if ln.startswith(("FAIL", "NOTE", "card_check")) and not ln.startswith(CARD_PREFIX)]
+    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
+
+
 # ----------------------------------------------------------------------------- gate
 def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
     """measured colours (qa/materials_*.json from sample_materials.py) vs the newest .blend's shader colours.
@@ -276,7 +303,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
-                   colour_check=False, colour_max_de=None):
+                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all"):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -395,6 +422,20 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    checks["card_check"] = None
+    card_report = None
+    has_card = (bdir / CARD_FILE).is_file()
+    if card_check == "require" and not has_card:
+        checks["card_check"] = False
+        missing.append(f"card_check: no {CARD_FILE} (360-outline-fit/scripts/structure_card.py writes it before "
+                       "the model is built)")
+    elif card_check in ("auto", "require") and has_card:
+        ok, card_report, passed = run_card_check(bdir, newest, blender, collection, card_stage)
+        for name in passed:
+            passed_objects.setdefault(name, []).append("card_check")
+        checks["card_check"] = ok
+        if not ok:
+            missing.append(f"card_check failed on {newest.name if newest else '-'}: {card_report}")
     checks["colour_check"] = None
     colour = None
     if colour_check:
@@ -409,7 +450,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
-            "passed_objects": passed_objects, "colour_check": colour}
+            "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report}
 
 
 def main(argv=None):
@@ -429,6 +470,11 @@ def main(argv=None):
                     help="fail materials whose shader colour is more than --colour-max-de (CIEDE2000) from the colour "
                          "sample_materials.py measured (qa/materials_*.json)")
     ap.add_argument("--colour-max-de", type=float, default=None, help="default 13 (settings log entry 73)")
+    ap.add_argument("--card-check", choices=("off", "auto", "require"), default="off",
+                    help="the newest .blend against the building's structure.json (card_check.py): auto = when the "
+                         "file exists, require = fail without it (default off)")
+    ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
+                    help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
     ap.add_argument("--max-tris", type=int, default=15000)
     ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
@@ -478,7 +524,7 @@ def main(argv=None):
             a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
-                         a.colour_check, a.colour_max_de)
+                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -507,6 +553,8 @@ def main(argv=None):
             print(f"  [{'x' if c[k] else ' '}] {k}")
         if c["mesh_check"] is not None:
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
+        if c.get("card_check") is not None:
+            print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:
             print(f"  [{'x' if c['colour_check'] else ' '}] colour_check")
         if c.get("line_edges") is not None:

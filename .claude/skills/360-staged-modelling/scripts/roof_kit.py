@@ -222,3 +222,45 @@ def from_planefit(bid, P, ground_z, kind="gable", **kw):
     return gable_house(bid, P["ox"], P["oy"], P.get("yaw", 0.0), 2 * P["hu"], 2 * hv, P["ze"] - ground_z, pitch,
                        ground_z=ground_z, eave_over=P.get("ov", 0.35), gable_over=P.get("og", 0.25),
                        slab=P.get("rt", 0.15), hip=kind == "hip", **kw)
+
+
+KITS = ("building.gable", "building.hip", "building.shed", "building.outshot", "building.flat")
+
+
+def from_card(card, collection=None, wall_mat=None, roof_mat=None):
+    """build every kit part of a structure card (360-outline-fit/scripts/structure_card.py, structure.json) with the
+    card's own numbers: {part id: House}. Parts with kit null (needs-review) are not built; their ids are returned
+    in the second value so the builder models them by hand after review. An outshot is built as a mono-pitch volume
+    at its measured place (joint contact with its parent), so its numbers are never retyped either."""
+    if isinstance(card, str):
+        import json
+        with open(card, encoding="utf-8") as fh:
+            card = json.load(fh)
+    bid = card.get("id") or "b"
+    built, skipped = {}, []
+    order = sorted(card.get("parts") or [], key=lambda p: p.get("parent") is not None)
+    for p in order:
+        kit, pr = p.get("kit"), dict(p.get("params") or {})
+        tag = p["id"][len(bid) + 1:] + "_" if p["id"].startswith(bid + "_") else p["id"] + "_"
+        common = dict(part=tag, wall_mat=wall_mat, roof_mat=roof_mat, collection=collection)
+        if kit in ("building.gable", "building.hip"):
+            kw = {k: pr[k] for k in ("eave_over", "gable_over", "slab") if k in pr}
+            length, width = pr["length"], pr["width"]
+            yaw = pr["yaw_deg"]
+            if kit == "building.hip" and length <= width:
+                length, width, yaw = width, length, yaw + 90.0
+            built[p["id"]] = gable_house(bid, pr["cx"], pr["cy"], yaw, length, width, pr["wall_h"],
+                                         pr["pitch_deg"], ground_z=pr.get("ground_z", card.get("ground_z", 0.0)),
+                                         hip=kit == "building.hip", **kw, **common)
+        elif kit in ("building.shed", "building.outshot"):
+            kw = {k: pr[k] for k in ("eave_over", "slab") if k in pr}
+            built[p["id"]] = lean_to_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
+                                           pr["wall_h"], pr["pitch_deg"],
+                                           ground_z=pr.get("ground_z", card.get("ground_z", 0.0)), **kw, **common)
+        elif kit == "building.flat":
+            built[p["id"]] = flat_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
+                                        pr["wall_h"], ground_z=pr.get("ground_z", card.get("ground_z", 0.0)),
+                                        **common)
+        else:
+            skipped.append(p["id"])
+    return built, skipped

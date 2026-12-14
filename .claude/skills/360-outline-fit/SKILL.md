@@ -21,6 +21,7 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
 | [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
+| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the dense cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
@@ -49,6 +50,9 @@ Before trusting any fit, slice the cloud for the building (plan view + 2–3 ele
 - roof pitch and ridge height
 - footprint corners and any steps
 This prevents walls snapping to eave lines and wrong roof angles. Tool: `bld_sections.py` (pass `--ground` so colours are height above the local ground). These readings become the model's initial values and bounds.
+
+## 1b. Structure card BEFORE model.py
+Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/structure-card.md](references/structure-card.md)) before any `model.py`. It fits roof planes in the object's box, builds the roof graph (ridge, hip, valley, step) and names one kit per volume (flat, shed, gable, hip, outshot) with kit numbers only. A volume no kit can build (L/T plans, valleys) has `kit: null` and a reason. Read the card's `needs_review` list, check the volumes against the sections and photos, then `--approve` it; with `structure.review_pause` on (default) the factory holds the building until then. The approved card is locked: the shell and roof are built from it (`roof_kit.from_card`) and `card_check.py` fails a model that does not match it.
 
 ## 2. Per-building local ground plane
 - Every building gets its **own** ground plane. Terrain can vary > 1 m across one footprint; raw terrain meshes include buildings and sit ~0.5 m low around footprints.

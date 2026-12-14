@@ -25,6 +25,8 @@ No MCP in your agent? Start Blender with [scripts/blender_bridge_startup.py](scr
 
 After each stage: render, compare to photos (`sbs.py`), save a new version, update HANDOFF.
 
+**Structure card.** When the building has an approved `structure.json` (`360-outline-fit/scripts/structure_card.py`), the shell and roof come from it: `roof_kit.from_card(card)` builds every kit part with the card's numbers and returns the parts with `kit: null` for you to model after review. After the shell and again after the roof, run `blender -b <newest>.blend --python scripts/card_check.py -- --card structure.json --stage shell` (then `--stage roof`): a wall footprint, wall height, roof type, pitch, ridge direction or ridge height off the card fails. Never edit the card to make the model pass; a wrong card goes back to review. Which checks verify which kit is registered in [`kit_checkers.py`](scripts/kit_checkers.py) (buildings: `card_check` + `roof_logic`).
+
 ## Symmetry and shared parts
 - Repeated parts of one type (downpipes, hoods, roofs, ridge crosses, windows of one kind) come from **one** `parts_lib.py` function; tie symmetric overhangs/ridges in code so siblings cannot drift. One instance differing from its siblings = defect.
 - Simple roofs (gable, hip, lean-to, outshot under an eave, flat with parapet) come from ONE call of

@@ -421,10 +421,13 @@ DEFAULTS = {
     "llm_breaker_trips": 2,     # this many infra stops in a row (no build in between) stop the worker
     # repair locks: only objects one of these checks names as passing are frozen (gate passed_objects)
     "repair": {"lock_checks": list(repair_loop.DEFAULT_LOCK_CHECKS)},
+    # structure card (360-outline-fit/scripts/structure_card.py): with review_pause a building whose structure.json
+    # is not approved yet is held (queue status NEEDS_REVIEW card) instead of modelled on an unchecked card
+    "structure": {"review_pause": True},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
-             "colour_check", "colour_max_de")
+             "colour_check", "colour_max_de", "card_check", "card_stage")
 
 
 def resolve_toolkit(td, root, base):
@@ -496,11 +499,19 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
+    if g.get("card_check") in ("auto", "require"):
+        flags.append(f"--card-check {g['card_check']}")
+        if g.get("card_stage"):
+            flags.append(f"--card-stage {g['card_stage']}")
+        if g.get("blender") and not g.get("mesh_check"):
+            flags.append(f'--blender "{g["blender"]}"')
+        if g.get("collection") and not g.get("mesh_check"):
+            flags.append(f'--collection "{g["collection"]}"')
     if g.get("colour_check"):
         flags.append("--colour-check")
         if g.get("colour_max_de"):
             flags.append(f"--colour-max-de {g['colour_max_de']}")
-        if g.get("blender") and not g.get("mesh_check"):
+        if g.get("blender") and not g.get("mesh_check") and g.get("card_check") not in ("auto", "require"):
             flags.append(f'--blender "{g["blender"]}"')
     mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
     if mode in ("warn", "block"):
@@ -575,6 +586,26 @@ def with_line_edges(check):
 
 @with_visual_judge
 @with_line_edges
+def card_hold(cfg, bdir):
+    """reason to hold a building before modelling, or None. With structure.review_pause on (default), a
+    structure.json that is not approved holds the building: a person checks the card, then runs
+    structure_card.py --approve. No card at all is not a hold here (card_check require fails it in the gate)."""
+    if not (cfg.get("structure") or {}).get("review_pause", True):
+        return None
+    card = Path(bdir) / "structure.json"
+    if not card.is_file():
+        return None
+    try:
+        data = json.loads(card.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return f"structure.json unreadable ({exc})"
+    status = (data.get("review") or {}).get("status")
+    if status == "approved":
+        return None
+    flags = data.get("needs_review") or []
+    return f"structure card awaiting review ({status or 'no status'}; {len(flags)} flag(s))"
+
+
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
@@ -1350,6 +1381,15 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         return
     if "CLAIM_OK" in str(cmsg):
         log(f"[W{wid}] Blender :{worker.get('blender_port')} claimed for {bid}")
+    hold = card_hold(cfg, bdir)
+    if hold:
+        log(f"[W{wid}] {bid} held before modelling: {hold}")
+        if not lease.lost:
+            queue.set_status(bid, f"NEEDS_REVIEW card (W{wid})")
+        with STATE_LOCK:
+            RECORDS[bid].update(state="CARD REVIEW", minutes=0.0)
+        write_report(cfg, queue)
+        return
     max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
     blender = repair_loop.blender_bin(cfg)
     worker["tmp"].mkdir(parents=True, exist_ok=True)
