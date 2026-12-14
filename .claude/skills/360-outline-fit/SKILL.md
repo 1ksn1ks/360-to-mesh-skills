@@ -61,13 +61,14 @@ This prevents walls snapping to eave lines and wrong roof angles. Tool: `bld_sec
 - Read `wiki/neighbors.md` and the queue: check for adjacent structures before mistaking a lower neighbouring roof for an extension of this building (and vice versa).
 
 ## 4. Parametric outline fit
-- Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, tilt, offsets).
+- Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
 - **Pass threshold, per frame: edge error ≤ 4 px AND silhouette IoU ≥ 0.9.**
 - Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = model silhouette, magenta = cloud silhouette. Without a dense cloud, give your own masks with `--sil-dir`.
-- **Bound-hit warning:** if any parameter (overhang, tilt, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
+- **Bound-hit warning:** if any parameter (overhang, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
 - **Stale cache:** whenever the outline changes or grows, **delete the cached scoring silhouette** and recompute it with the height cut-off relative to the building's local ground. Otherwise scores lie.
-- Ignore shadows, stains and lighting; they never become geometry or asymmetry. If the building looks symmetric, tie symmetrical parameters together.
+- Ignore shadows, stains and lighting; they never become geometry or asymmetry. Symmetric parameters are always tied; an asymmetry needs a photo reason in `ASYMMETRIC`.
+- A simple volume uses the standard names (`yaw ox oy hu hv ze zr ov og rt`, references/model-format.md), so Stage 1 builds its shell straight from `params.json` with `roof_kit.from_planefit` and never retypes a number.
 
 ## 5. Critic pass (after the numbers pass)
 Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.

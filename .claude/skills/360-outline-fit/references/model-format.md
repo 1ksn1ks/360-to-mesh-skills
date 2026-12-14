@@ -36,9 +36,19 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 | `exclude_points(local_xyz) -> bool[]` | none | cloud points that are NOT this building (ivy, a tree, the neighbour's lean-to): left out of the silhouette and masked in the photos |
 | `pixel_mask(crop_bgr) -> bool[h, w]` | none | photo pixels that are neither matched nor scored |
 | `view_edges(P, C_local, f)` + `VIEW_PREFIXES` | none | camera-dependent edges (silhouettes of round things: towers, pipes) |
+| `ASYMMETRIC` | `{}` | `{parameter: photo reason}`: a tilt or a side pair the photos really show (see Rules) |
 
 ## Rules (from the skill)
 - Measure first ([bld_sections.py](../scripts/bld_sections.py)). The initial values are those measurements, and the bounds stay tight around what the cloud allows.
 - If a parameter ends on its bound, `pf_fit.py` prints `BOUND`. The fitter is escaping a hard edge. Measure the value in the section, pin it (lo/hi 1–2 % apart, comment why), refit, and record it in HANDOFF field 3. The example does this for the eave overhang.
-- Symmetric buildings: one parameter for both sides (one pitch, one overhang), so siblings cannot drift.
+- Symmetric buildings: one parameter for both sides (one pitch, one overhang), so siblings cannot drift. `pf_fit.py` refuses
+  to fit a model with a FREE `tilt`/`roll`/`lean`/`skew` parameter or with two free parameters that differ only by a side
+  (`ov_S`/`ov_N`, `pitch_l`/`pitch_r`, `hv_front`/`hv_back`). Pinned parameters (lo/hi within 2 %, or within 0.01 around
+  zero) are measured values and pass. A real asymmetry the photos show is declared in the model:
+  `ASYMMETRIC = {"ov": "north eave lower over the open bay, frames 18 and 77"}` (the parameter, or its name without the side).
+- Standard names for a simple gable or hip volume, so the Stage-1 shell comes from the fit itself
+  (`360-staged-modelling/scripts/roof_kit.py`, `from_planefit(bid, "params.json", ground_z)`): `yaw` (deg), `ox`, `oy`
+  (world centre), `hu`, `hv` (half length along the ridge / half width), `ze` (wall plate: where the roof underside meets
+  the wall, world z), `zr` (roof underside at the ridge, world z), `ov` (eave overhang), `og` (verge overhang), `rt` (slab
+  thickness). The example model uses them.
 - Ground comes from [ground.py](../scripts/ground.py) (`ground.json` next to the model). Use one height for a flat site, or `pflib.ground_z` for a slope.

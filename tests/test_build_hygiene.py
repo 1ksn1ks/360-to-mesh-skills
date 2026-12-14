@@ -20,7 +20,8 @@
    scene, an <own>_<other> name) fails for its own rule only; a logic_exempt variant passes and is reported. One roof
    slab is always inside out: the rules must not depend on face winding.
 3c. roof_kit.py: a gable, a hip with gutters, a lean-to, a gable with an outshot and gutters, a partial outshot and a
-   flat roof with parapet, all rotated, pass mesh_check with no failure; ridges meet with one pitch.
+   flat roof with parapet, all rotated, and a shell from pf_fit params (from_planefit) pass mesh_check with no
+   failure; ridges meet with one pitch, and the fitted numbers arrive unchanged.
 4. artifact_gate.py --mesh-check on a copy of the example building with an S04_ mesh saved into it -> FAIL (bleed).
 """
 import argparse
@@ -440,6 +441,8 @@ CASES = {
     "outshot_s": lambda: K.outshot("B01", K.gable_house("B01", 0, 0, 0, 8.0, 5.0, 3.0, 30), side=-1, depth=2.0,
                                    pitch_deg=20, span=(-2.0, 3.0)),
     "flat": lambda: K.flat_house("B01", 1, 1, 10, 12.0, 8.0, 6.0),
+    "planefit": lambda: K.from_planefit("B01", {"yaw": 12.0, "ox": 10.0, "oy": 5.0, "hu": 4.0, "hv": 2.5, "ze": 3.4,
+                                                "zr": 5.0, "ov": 0.3, "og": 0.3, "rt": 0.15}, ground_z=0.4),
 }
 K.hip_case = lambda: K.gutters("B01", K.gable_house("B01", 0, 0, -20, 11.0, 7.0, 3.0, 30, hip=True))
 for name, make in CASES.items():
@@ -455,11 +458,14 @@ def test_roof_kit(bl, tmp):
     tmp.mkdir(parents=True)
     out = blender_run(bl, None, KIT, tmp, SK / "360-staged-modelling" / "scripts")
     names = out.split("KIT_OK ", 1)[1].split()[0].split(",") if "KIT_OK " in out else []
-    check(len(names) == 6, f"six kit cases built ({names})")
+    check(len(names) == 7, f"seven kit cases built ({names})")
     for n in names:
         rc, rep, txt = mesh_check(bl, tmp / f"k_{n}.blend", "--building-id", "b01")
         ridges = rep.get("logic", {}).get("roof_info", {}).get("ridges", [])
         check(rc == 0 and not rep.get("failures"), f"{n}: passes ({rc}) {rep.get('failures')} {txt[-300:] if rc else ''}")
+        if n == "planefit":
+            check(ridges and abs(ridges[0]["pitch"][0] - 32.62) < 0.05 and ridges[0].get("overhang_m") == [0.3, 0.3],
+                  f"planefit: the fitted numbers arrive unchanged (pitch atan(1.6/2.5) = 32.62, overhang 0.3) ({ridges})")
         if n in ("gable", "hip", "outshot"):
             check(ridges and all(r["ridge_mismatch_m"] < 0.005 and r["pitch"][0] == r["pitch"][1] for r in ridges),
                   f"{n}: ridge found, both planes meet on it, one pitch ({ridges})")

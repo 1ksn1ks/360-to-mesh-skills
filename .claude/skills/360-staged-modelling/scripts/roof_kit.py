@@ -201,3 +201,24 @@ def gutters(bid, house, sides=(-1, 1), size=0.12, pipe=0.08, mat=None):
             out.append(_solid(f"{bid}_downpipe_{tag}{k}", *_box(x, x + pipe, yc - pipe / 2, yc + pipe / 2, 0.0, ze - size),
                               house.matrix, mat, house.collection))
     return out
+
+
+def from_planefit(bid, P, ground_z, kind="gable", **kw):
+    """the Stage-1 shell straight from a locked outline fit, so its numbers are never typed again.
+
+    P: pf_fit.py's params.json (path) or its "P" dict, with the standard names of a simple volume
+    (360-outline-fit/references/model-format.md): yaw (deg), ox, oy (world centre), hu, hv (half length / width),
+    ze (wall plate, world z), zr (roof underside at the ridge, world z), ov (eave overhang), og (verge overhang),
+    rt (slab thickness). ground_z: the model's ground height. kind: "gable" or "hip". kw: other gable_house arguments.
+    """
+    if isinstance(P, str):
+        import json
+        with open(P, encoding="utf-8") as fh:
+            P = json.load(fh)["P"]
+    if kind not in ("gable", "hip"):
+        raise ValueError("from_planefit: gable or hip")
+    hv = P["hv"]
+    pitch = math.degrees(math.atan2(P["zr"] - P["ze"], hv))
+    return gable_house(bid, P["ox"], P["oy"], P.get("yaw", 0.0), 2 * P["hu"], 2 * hv, P["ze"] - ground_z, pitch,
+                       ground_z=ground_z, eave_over=P.get("ov", 0.35), gable_over=P.get("og", 0.25),
+                       slab=P.get("rt", 0.15), hip=kind == "hip", **kw)

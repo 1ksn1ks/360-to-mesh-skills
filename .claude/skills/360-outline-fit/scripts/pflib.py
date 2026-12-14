@@ -7,6 +7,7 @@ z forward); nerfstudio transforms.json is converted by frame.py.
 import importlib.util
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -131,6 +132,47 @@ def load_model(path):
             setattr(M, k, v)
     M.EVIDENCE_ONLY = tuple(M.EVIDENCE_ONLY)
     return M
+
+
+_TILT_RX = re.compile(r"(^|_)(tilt|roll|lean|skew|tip)(_|\d|$)", re.I)
+_SIDES = ({"s", "n"}, {"e", "w"}, {"l", "r"}, {"left", "right"}, {"front", "back"})
+_SIDE_RX = re.compile(r"^(.+?)_?(s|n|e|w|l|r|left|right|front|back)$", re.I)
+
+
+def model_lint(M):
+    """Problems that make a fit build what no builder builds, or [] (pf_fit.py refuses to fit until they are gone).
+
+    * a FREE tilt / roll / lean / skew parameter: walls are plumb and ridges level; ground slope comes from ground.py
+    * two FREE parameters that differ only by a side (ov_S / ov_N, pitch_l / pitch_r, hv_front / hv_back): fitted
+      apart, they drift and the roof comes out lopsided; tie them into one parameter
+    A real exception, seen in the photos, is declared in the model: ASYMMETRIC = {"ov_N": "lower over the open bay,
+    frames 18 and 77"} (key = the parameter, or its name without the side). Pinned parameters (lo/hi within 2 %) are
+    measured values, not free, and never count (a pin at
+    zero: lo/hi within 0.01).
+    """
+    allow = {str(k).lower() for k in getattr(M, "ASYMMETRIC", {}) or {}}
+    span = np.asarray(M.HI, float) - np.asarray(M.LO, float)
+    ref = np.maximum(np.maximum(np.abs(M.LO), np.abs(M.HI)), 1e-3)
+    free = {n for n, sp, r in zip(M.NAMES, span, ref) if sp > max(0.02 * r, 0.01)}   # 0.01: a pin at zero
+    out = []
+    for n in M.NAMES:
+        if n in free and _TILT_RX.search(n) and n.lower() not in allow:
+            out.append(f"free parameter '{n}': walls are plumb and ridges level, so a building has no tilt/roll/lean; "
+                       f"pin it to 0 (ground slope belongs in ground.json), or declare ASYMMETRIC['{n}'] with the photo "
+                       f"reason")
+    groups = {}
+    for n in free:
+        m = _SIDE_RX.match(n)
+        if m:
+            groups.setdefault(m.group(1).rstrip("_").lower(), {})[m.group(2).lower()] = n
+    for base, sides in sorted(groups.items()):
+        for pair in _SIDES:
+            if pair <= set(sides):
+                a, b = (sides[k] for k in sorted(pair))
+                if not ({a.lower(), b.lower(), base} & allow):
+                    out.append(f"'{a}' and '{b}' are fitted apart: one value for both sides (a symmetric roof has one "
+                               f"pitch and one overhang), or declare ASYMMETRIC['{base}'] with the photo reason")
+    return out
 
 
 def model_world(M, P):

@@ -31,6 +31,8 @@ After each stage: render, compare to photos (`sbs.py`), save a new version, upda
   [scripts/roof_kit.py](scripts/roof_kit.py), which builds the walls and gables from the same numbers (wall plate,
   one pitch, one overhang), plus `roof_kit.gutters` for eave gutters and downpipes. Hand-model only what it cannot
   express (L/T plans, valleys, towers); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
+  Stage 1 (Shell) of a simple gable or hip volume is `roof_kit.from_planefit(bid, "<work>/params.json", ground_z)`:
+  the locked outline fit's own numbers, never retyped.
 - Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?"
 - Ignore shadows, stains and lighting — they never become geometry or asymmetry.
 - Never paste hard-coded OS paths into scripts; take paths as CLI arguments.

@@ -48,7 +48,7 @@ from scipy.optimize import least_squares
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model,  # noqa: E402
+from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model, model_lint,  # noqa: E402
                    load_points, proj)
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
@@ -107,6 +107,10 @@ class Fit:
     def __init__(self, a):
         self.a = a
         self.M = load_model(a.model)
+        bad = model_lint(self.M)
+        if bad:
+            raise SystemExit(f"{a.model}: not fitted, the model would build what no builder builds:\n  - "
+                             + "\n  - ".join(bad))
         self.bid = a.id or model_id(a.model)
         self.wd = os.path.abspath(a.out_dir)
         os.makedirs(self.wd, exist_ok=True)

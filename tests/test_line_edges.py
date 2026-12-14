@@ -255,6 +255,26 @@ def test_factory_warn_default_and_skip_status():
         _must("NEEDS_REVIEW" not in (wiki / "index.md").read_text(encoding="utf-8"), "infra must not demote")
 
 
+def test_model_lint_refuses_tilt_and_split_sides():
+    """pf_fit refuses a model with a free tilt or a side pair fitted apart; pinned or declared ones pass."""
+    import types
+
+    import pflib
+
+    def model(params, **extra):
+        return types.SimpleNamespace(NAMES=[p[0] for p in params], LO=np.array([p[2] for p in params], float),
+                                     HI=np.array([p[3] for p in params], float), **extra)
+    base = [("yaw", 0, -8, 8), ("hu", 4, 3, 5), ("hv", 2.5, 2, 3), ("ze", 3, 2.5, 3.5), ("zr", 4.6, 4, 5.5)]
+    assert pflib.model_lint(model(base + [("ov", 0.3, 0.1, 0.5)])) == []
+    bad = pflib.model_lint(model(base + [("tilt", 0, -3, 3), ("ov_S", 0.3, 0.1, 0.5), ("ov_N", 0.3, 0.1, 0.5)]))
+    assert len(bad) == 2 and "tilt" in bad[0] and "ov_N" in bad[1] and "ov_S" in bad[1], bad
+    assert pflib.model_lint(model(base + [("roll_deg", 0.0, -0.001, 0.001)])) == []        # pinned: measured, not free
+    ok = model(base + [("tilt", 0, -3, 3), ("ov_S", 0.3, 0.1, 0.5), ("ov_N", 0.3, 0.1, 0.5)],
+               ASYMMETRIC={"tilt": "leaning barn, frames 12 and 40", "ov": "lower over the open bay"})
+    assert pflib.model_lint(ok) == [], pflib.model_lint(ok)
+    assert pflib.model_lint(model(base + [("hv_front", 2, 1, 3), ("hv_back", 2, 1, 3)])) != []
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0
