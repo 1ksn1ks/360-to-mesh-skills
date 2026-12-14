@@ -25,7 +25,9 @@ litequeue (SQLite, READY/LOCKED/DONE, locked rows are released by hand) have no 
 SqliteHuey runs decorated Python functions in its own consumer and has no dependency graph or write-set guard;
 Celery and Ray need a broker or a cluster runtime (Redis/RabbitMQ, raylet/GCS) for jobs that run minutes to hours
 on a few machines. The pool keeps the factory's flock / O_EXCL lock files (already race-tested with 8 processes),
-which also work on Windows and on network folders where SQLite locking is unreliable.
+which also work on Windows and on network folders where SQLite locking is unreliable. An idle worker may look at
+pool.json before it takes that lock (settings log 81). On Windows the look shares delete, and the save renames with
+SetFileInformationByHandle FileRenameInfoEx so an open reader does not make the replace fail.
 
 LLM workers take a list of OpenAI-compatible endpoints (--llm URL[,URL...] --model NAME): the first that answers
 GET <url>/models is handed to the job as llm_base_url; no provider-specific code.
@@ -132,15 +134,127 @@ class PoolLock:
             PoolLock._local.release()
 
 
+def _read_text(path):
+    """UTF-8. On Windows the handle shares delete, so a POSIX rename can replace the file while it is open."""
+    if os.name != "nt":
+        return Path(path).read_text(encoding="utf-8")
+    return _win_read(str(path))
+
+
+def _replace(src, dst):
+    """Atomic replace. POSIX rename(2) elsewhere. On Windows, FileRenameInfoEx, not MoveFileExW."""
+    if os.name != "nt":
+        os.replace(src, dst)
+        return
+    err = _win_posix_replace(str(src), str(dst))
+    if err == 0:
+        return
+    if err in (5, 32, 33):                     # access denied, sharing violation, lock violation: caller retries
+        raise PermissionError(err, "replace", str(dst))
+    if err in (1, 50, 87):                     # invalid function, not supported, invalid parameter: this Windows has no Ex rename
+        os.replace(src, dst)
+        return
+    raise OSError(err, "replace", str(dst))
+
+
+_WIN_K32 = None
+
+
+def _win_k32():
+    global _WIN_K32
+    if _WIN_K32 is not None:
+        return _WIN_K32
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                              ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    k.CreateFileW.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    k.CloseHandle.restype = ctypes.c_int
+    k.SetFileInformationByHandle.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    k.SetFileInformationByHandle.restype = ctypes.c_int
+    _WIN_K32 = k
+    return k
+
+
+def _win_read(path):
+    """CreateFileW GENERIC_READ with FILE_SHARE_READ|WRITE|DELETE, then a CRT fd. Python's open() does not share delete."""
+    import ctypes
+    import msvcrt
+    k = _win_k32()
+    h = k.CreateFileW(path, 0x80000000, 0x1 | 0x2 | 0x4, None, 3, 0x80, None)
+    bad = ctypes.c_void_p(-1).value
+    if not h or h == bad:
+        err = ctypes.get_last_error()
+        if err in (2, 3):
+            raise FileNotFoundError(err, "open", path)
+        if err in (5, 32, 33):
+            raise PermissionError(err, "open", path)
+        raise OSError(err or 5, "open", path)
+    try:
+        fd = msvcrt.open_osfhandle(int(h), os.O_BINARY)
+    except OSError:
+        k.CloseHandle(h)
+        raise
+    if fd == -1:
+        k.CloseHandle(h)
+        raise OSError("open_osfhandle")
+    with os.fdopen(fd, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _win_rename_type(nchars):
+    """FILE_RENAME_INFO as the SDK defines it: a 4-byte flags union, then HANDLE, then the name.
+
+    MS-FSCC 2.4.43 puts 4 reserved bytes between Flags and RootDirectory. On x64 that is the alignment hole
+    before HANDLE. The Learn page also prints a second ReplaceIfExists BOOLEAN. The header does not. Do not pack.
+    """
+    import ctypes
+    class Info(ctypes.Structure):
+        _fields_ = [
+            ("Flags", ctypes.c_uint32),
+            ("RootDirectory", ctypes.c_void_p),
+            ("FileNameLength", ctypes.c_uint32),
+            ("FileName", ctypes.c_wchar * nchars),
+        ]
+    want = 20 if ctypes.sizeof(ctypes.c_void_p) == 8 else 12
+    if Info.FileName.offset != want:
+        raise OSError(f"FILE_RENAME_INFO FileName offset {Info.FileName.offset}, want {want}")
+    return Info
+
+
+def _win_posix_replace(src, dst):
+    """Rename src onto dst. Existing handles of dst keep the old bytes. New opens see dst. 0, or a Win32 error."""
+    import ctypes
+    k = _win_k32()
+    # DELETE access, share read/write/delete. FILE_FLAG_BACKUP_SEMANTICS so the same call works for a directory.
+    h = k.CreateFileW(src, 0x00010000, 0x1 | 0x2 | 0x4, None, 3, 0x02000000, None)
+    bad = ctypes.c_void_p(-1).value
+    if not h or h == bad:
+        return ctypes.get_last_error() or 5
+    try:
+        name = str(Path(dst).resolve())
+        units = len(name.encode("utf-16-le")) // 2
+        info = _win_rename_type(units + 1)()
+        info.Flags = 0x1 | 0x2               # FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS
+        info.RootDirectory = None
+        info.FileNameLength = units * 2      # bytes, the terminating NUL is not counted
+        info.FileName = name
+        ok = k.SetFileInformationByHandle(h, 22, ctypes.addressof(info), ctypes.sizeof(info))  # FileRenameInfoEx
+        return 0 if ok else (ctypes.get_last_error() or 5)
+    finally:
+        k.CloseHandle(h)
+
+
 def load(pool):
     p = Path(pool) / STATE
     for _ in range(20):
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
+            return json.loads(_read_text(p))
         except FileNotFoundError:
             return {"jobs": {}}
         except (ValueError, PermissionError):
-            time.sleep(0.005)                 # a reader outside the lock caught a replace in progress (Windows)
+            time.sleep(0.005)                 # a reader outside the lock caught a replace in progress
     return {"jobs": {}}
 
 
@@ -150,11 +264,11 @@ def save(pool, state):
     tmp.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
     for _ in range(200):
         try:
-            os.replace(tmp, p)
+            _replace(tmp, p)
             return
-        except PermissionError:               # Windows: a reader has the file open for a moment
+        except PermissionError:               # a reader without share-delete, or an antivirus scan
             time.sleep(0.002)
-    os.replace(tmp, p)
+    _replace(tmp, p)
 
 
 def kinds(pool):
@@ -241,7 +355,12 @@ def claimable(st, offers):
 
 
 def claim(pool, owner, offers, ttl):
-    # Read the queue only under the lock. An open handle makes os.replace raise WinError 5 on Windows.
+    peek = load(pool)                                       # unlocked look first: idle workers rarely take the lock
+    now = time.time()
+    stale = any(j["status"] == "running" and j["lease"] and j["lease"]["expiry"] < now
+                for j in peek["jobs"].values())
+    if not stale and not claimable(peek, offers):
+        return None
     with PoolLock(pool):
         st = load(pool)
         now = time.time()
@@ -301,13 +420,45 @@ def summary(st):
 
 
 # ----------------------------------------------------------------------------- running a job
+def _append_line(path, line):
+    """Append one complete line under an O_EXCL lock beside the file.
+
+    A bare open(..., "a") from several processes on Windows seeks to the end and writes. Two writers then land on
+    the same offset and one line never appears. The holder is presumed dead after 2 s (a kill mid-write).
+    """
+    lock = Path(str(path) + ".lock")
+    while True:
+        try:
+            os.close(os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+            break
+        except (FileExistsError, PermissionError):
+            try:
+                if time.time() - lock.stat().st_mtime > 2.0:
+                    lock.unlink()
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.001)
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(line)
+    finally:
+        for _ in range(50):
+            try:
+                lock.unlink()
+                break
+            except PermissionError:
+                time.sleep(0.001)
+            except FileNotFoundError:
+                break
+
+
 def _sleep_job(job, ctx):
     """smoke-test kind: sleep, and append "job worker start end" to args.log when given."""
     t0 = time.time()
     time.sleep(float(job["args"].get("seconds", 0.01)))
     if job["args"].get("log"):
-        with open(job["args"]["log"], "a", encoding="utf-8") as fh:
-            fh.write(f"{job['id']} {ctx['worker']} {t0:.6f} {time.time():.6f}\n")
+        _append_line(job["args"]["log"], f"{job['id']} {ctx['worker']} {t0:.6f} {time.time():.6f}\n")
     return {"slept": job["args"].get("seconds", 0.01)}
 
 

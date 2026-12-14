@@ -114,7 +114,7 @@ jobs:
         run: python tests/test_claims.py
       - name: LLM circuit breaker
         run: python tests/test_llm_breaker.py
-      - name: Job pool (the queue file stays closed across os.replace)
+      - name: Job pool (POSIX rename while readers share delete, swarms, real processes)
         run: python tests/test_job_pool.py
 
   blender:

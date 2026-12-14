@@ -123,7 +123,7 @@ The queue `scene_type` cell (empty = exterior) is printed on `--dry-run` and wri
 ## Job pool
 Buildings, terrain, materials and checks are kinds of one pool ([scripts/job_pool.py](scripts/job_pool.py)). A kind is a registry entry (the built-ins, plus `<pool>/kinds.json`). Workers are identical. A claim takes the lowest-priority ready job whose needs are done, whose writes overlap no running job, and whose resources the worker offers. Heartbeat and release must present the lease token. A stale lease returns the job to ready, or fails it at `max_attempts`.
 
-`claim` reads `pool.json` only inside the pool lock. An unlocked read holds the file open, and on Windows `os.replace` then fails with WinError 5.
+Idle workers look at `pool.json` before taking the lock, so a quiet swarm does not queue on one lock. On Windows that look shares delete, and the save uses `FileRenameInfoEx` (POSIX semantics). `os.replace` still fails with WinError 5 while a reader has the file open.
 
 ```bash
 python3 scripts/job_pool.py add --pool factory_logs/pool --kind building.card --id card-b01 --args '{"id":"b01"}'
