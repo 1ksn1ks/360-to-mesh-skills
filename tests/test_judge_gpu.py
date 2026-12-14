@@ -156,13 +156,20 @@ def test_worker_order_nearest_next():
 | b04 | sharp | 0 | todo |
 | b05 | sharp | 2 | SKIP far |
 | b06 | sharp | 2 | NEEDS_REVIEW reaudit |
+| b08 | sharp | 2 | NEEDS_REVIEW reaudit |
 """)
         (wiki / "b06").mkdir()
-        cfg = {"_wiki": wiki, "locked_ids": []}
+        (wiki / "b08").mkdir()
+        logs = Path(tmp) / "logs"
+        reaudit.write_report(logs / "reaudit_report.json", {"buildings": {
+            "b06": {"ok": False, "verdict": "judge_fail", "summary": "walk: floating roof"},
+            "b08": {"ok": None, "verdict": "infra", "summary": "judge unreachable"}}})
+        cfg = {"_wiki": wiki, "_logs": logs, "locked_ids": []}
         rows = fr.Queue(path).rows()
         order = [r["id"] for r in fr.order_candidates(rows, cfg, {"sharp"}, set(), False, None)]
         _ok(order == ["b01", "b07", "b02"], order)
-        # b03 has no folder, so pass2 does not gate-check it. b06 is the reaudit resend.
+        # b03 has no folder, so pass2 does not gate-check it. b06 is the reaudit resend (a judge FAIL);
+        # b08 has only an infra result, so it is never sent back to the builders.
         again = [r["id"] for r in fr.order_candidates(fr.Queue(path).rows(), cfg, {"sharp"}, set(), True, None)]
         _ok(again == ["b06"], again)
         _ok(again[0] and fr.order_candidates(fr.Queue(path).rows(), cfg, {"sharp"}, set(), True, None)[0]["gate_before"]["missing"],
@@ -354,14 +361,92 @@ def test_walk_rig_is_24_and_resend_mark():
         cfg = {"_wiki": wiki, "_logs": str(Path(tmp) / "logs"), "locked_ids": []}
         q = fr.Queue(queue_path)
         loop = jg.Loop(cfg, q, {"sharp"}, None)
+        for kind in ("infra", "skip", None):
+            loop._mark_queue(q.rows()[0], kind)
+            _ok("| DONE |" in queue_path.read_text(encoding="utf-8"), (kind, queue_path.read_text(encoding="utf-8")))
         row = q.rows()[0]
-        loop._mark_queue(row, False)
+        loop._mark_queue(row, "judge_fail")
         text = queue_path.read_text(encoding="utf-8")
         _ok("NEEDS_REVIEW reaudit" in text, text)
         row2 = q.rows()[0]
-        loop._mark_queue(row2, True)
+        loop._mark_queue(row2, "infra")
+        _ok("NEEDS_REVIEW reaudit" in queue_path.read_text(encoding="utf-8"), "infra must not promote either")
+        loop._mark_queue(q.rows()[0], "pass")
         _ok("DONE" in queue_path.read_text(encoding="utf-8") and "reaudit" not in queue_path.read_text(encoding="utf-8").split("b01")[-1],
             queue_path.read_text(encoding="utf-8"))
+
+
+def _frames(*spec):
+    return [{"frame": f"f{i}", "ok": ok, "reason": why} for i, (ok, why) in enumerate(spec)]
+
+
+def test_reaudit_verdict_kinds():
+    r = 0.34
+    fail2 = {"ok": False, "error": None, "max_fail_ratio": r,
+             "frames": _frames((False, "roof is grey, photo red"), (False, "misaligned: offset"), (True, ""), (True, ""))}
+    _ok(reaudit.set_verdict(fail2, r) == "judge_fail", fail2)
+    sanity = {"ok": False, "error": None,
+              "frames": _frames((False, "building covers 0.0% of the frame (< 4%: speck or empty render)"),
+                                (False, "building covers 1.8% of the frame (< 4%: speck or empty render)"), (True, ""))}
+    _ok(reaudit.set_verdict(sanity, r) == "infra", "sanity-only fails are not a judge verdict")
+    errors = {"ok": False, "error": None, "frames": _frames((False, "judge error: HTTP 500"),
+                                                             (False, "no PASS/FAIL verdict in the reply ({})"), (True, ""))}
+    _ok(reaudit.set_verdict(errors, r) == "infra", "broken replies are not a judge verdict")
+    mixed = {"ok": False, "error": None, "frames": _frames((False, "judge error: timeout"), (False, "walls hole"), (True, ""))}
+    _ok(reaudit.set_verdict(mixed, r) == "infra", "1 real FAIL of 3 stays under 0.34")
+    unreachable = {"ok": False, "error": "unreachable: refused", "frames": []}
+    _ok(reaudit.set_verdict(unreachable, r) == "infra", unreachable)
+    # the old (pre-skip) report entry for a building with no outline-fit metrics
+    legacy = {"ok": False, "summary": "visual judge: no outline-fit metrics for e01",
+              "sbs": {"ok": False, "error": "no outline-fit metrics for e01 (looked under work/)", "frames": []},
+              "walk": {"ok": True, "frames": _frames((True, ""), (True, ""))}}
+    _ok(reaudit.verdict_of(legacy, r) == "infra", legacy)
+    gate_exc = {"ok": False, "summary": "reaudit gate error: boom", "fails": 1, "total": 1}
+    _ok(reaudit.verdict_of({"ok": False, "sbs": gate_exc, "walk": None}, r) == "infra", "gate exception is infra")
+    _ok(reaudit.verdict_of({"ok": False, "sbs": fail2, "walk": None}, r) == "judge_fail", "real fail")
+    _ok(reaudit.verdict_of({"ok": None, "skipped": True}, r) == "skip", "skip")
+    _ok(reaudit.verdict_of({"ok": True}, r) == "pass", "pass")
+
+
+def test_restore_unverdicted_rows():
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki, path = _queue(tmp, """
+| id | quality | photos | status |
+|----|---------|--------|--------|
+| a1 | sharp | 2 | NEEDS_REVIEW reaudit |
+| a2 | sharp | 2 | NEEDS_REVIEW reaudit |
+| a3 | sharp | 2 | NEEDS_REVIEW reaudit |
+| a4 | sharp | 2 | NEEDS_REVIEW needs-human (W0, 40m) |
+| a5 | sharp | 2 | DONE |
+""")
+        logs = Path(tmp) / "factory_logs"
+        report = logs / "reaudit_report.json"
+        legacy = {"ok": False, "summary": "visual judge: no outline-fit metrics for a1",
+                  "sbs": {"ok": False, "error": "no outline-fit metrics for a1", "frames": []}, "walk": None}
+        real = {"ok": False, "verdict": "judge_fail", "summary": "walk: hole in roof"}
+        reaudit.write_report(report, {"buildings": {"a1": legacy, "a2": real}})
+        q = fr.Queue(path)
+        before = path.read_text(encoding="utf-8")
+        dry = reaudit.restore_unverdicted(q, report, 0.34, dry=True)
+        _ok(sorted(b for b, _ in dry) == ["a1", "a3"], dry)
+        _ok(path.read_text(encoding="utf-8") == before, "dry run must not write")
+        cfg_path = Path(tmp) / "factory.config.json"
+        cfg_path.write_text("{}", encoding="utf-8")
+        _ok(fr.main(["--config", str(cfg_path), "--restore-reaudit"]) == 0, "restore exit code")
+        st = {r["id"]: r["status"] for r in q.rows()}
+        _ok(st["a1"] == "DONE" and st["a3"] == "DONE", st)
+        _ok(st["a2"] == "NEEDS_REVIEW reaudit", st)
+        _ok(st["a4"].startswith("NEEDS_REVIEW needs-human") and st["a5"] == "DONE", st)
+        cfg = {"_wiki": wiki, "_logs": logs, "locked_ids": []}
+        for bid in ("a1", "a2", "a3"):
+            (wiki / bid).mkdir()
+        orig = fr.gate_check
+        fr.gate_check = lambda cfg, bdir: {"ok": True, "missing": []}
+        try:
+            again = [r["id"] for r in fr.order_candidates(q.rows(), cfg, {"sharp"}, set(), True, None)]
+        finally:
+            fr.gate_check = orig
+        _ok(again == ["a2"], again)
 
 
 def test_resend_table_and_best_frames_names():

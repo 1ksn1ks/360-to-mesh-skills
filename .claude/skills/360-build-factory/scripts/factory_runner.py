@@ -23,7 +23,10 @@ What it does
      "learn" in the config (default on) stores a cleared judge miss in wiki/lessons.jsonl, copies a part that
      passed into the local wiki/parts_lib, and appends an accepted step to wiki/training_examples.jsonl.
      Those are prompt text only. They do not change the gate. --export on parts_library.py does not upload.
-  --pass2 upgrades already-started buildings that fail the gate instead of taking new ones.
+  --pass2 upgrades already-started buildings that fail the gate instead of taking new ones. A NEEDS_REVIEW reaudit
+  row is resent only when factory_logs/reaudit_report.json holds a judge FAIL for it. Before every run (queue or
+  --pass2) the runner sets NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE; --restore-reaudit does only
+  that and exits (with --dry-run it only lists them).
   Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
   "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
   4x build time. The level reaches the builder prompt, the worker's gate command and every gate check of the runner.
@@ -31,7 +34,7 @@ What it does
 Usage
   factory_runner.py --config factory.config.json [--quality sharp,soft] [--timeout 5400]
                     [--max-per-worker N] [--max-attempts N] [--pass2] [--only ID] [--workers N]
-                    [--dry-run] [--no-health-check]
+                    [--dry-run] [--no-health-check] [--restore-reaudit]
   factory_runner.py --claim-status DIR                       exit 0 = free, 3 = live claim (prints it)
   factory_runner.py --claim DIR --owner NAME [--ttl SEC]     manual lease for an agent outside the runner (renew = repeat)
   factory_runner.py --release DIR --owner NAME
@@ -667,9 +670,11 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     before todo, and each of those groups keeps queue order. That is the order the judge-card
     scout and photo tagger walk, so the building a worker will take next is prepared first.
     A NEEDS_REVIEW reaudit row is a pass-2 candidate even when the mechanical gate currently passes,
-    so a walk-around miss can be resent.
+    so a walk-around miss can be resent, but only when the re-audit report holds a judge FAIL for it:
+    a skipped or errored re-audit never sends a DONE building back to the builders.
     """
     cands = []
+    report_path = Path(cfg["_logs"]) / "reaudit_report.json" if cfg.get("_logs") else None
     for r in rows:
         st = r.get("status", "")
         su = st.upper()
@@ -689,6 +694,9 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
             if not bdir.is_dir():
                 continue
             if su.startswith("NEEDS_REVIEW") and "REAUDIT" in su:
+                import reaudit
+                if report_path is None or not reaudit.judge_failed(report_path, r["id"], reaudit_ratio(cfg)):
+                    continue
                 r["gate_before"] = {"ok": False, "missing": ["reaudit failed (see reaudit_queue.md)"]}
                 cands.append(r)
                 continue
@@ -701,6 +709,23 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     if not pass2:
         cands.sort(key=lambda r: 0 if r["recovered"] or r.get("status", "").upper().startswith("IN PROGRESS") else 1)
     return cands
+
+
+def reaudit_ratio(cfg):
+    """The fail ratio the re-audit used: the judge-card block's, else the gate's, else the judge default."""
+    for value in ((cfg.get("judge_gpu") or {}).get("max_fail_ratio"), judge_opt(cfg, "visual_judge_max_fail_ratio")):
+        if value is not None:
+            return float(value)
+    return visual_judge.DEFAULT_FAIL_RATIO
+
+
+def restore_reaudit(cfg, queue, dry=False):
+    """NEEDS_REVIEW reaudit rows with no judge FAIL in the report go back to DONE (before any --pass2)."""
+    import reaudit
+    done = reaudit.restore_unverdicted(queue, Path(cfg["_logs"]) / "reaudit_report.json", reaudit_ratio(cfg), dry=dry)
+    for bid, why in done:
+        log(f"reaudit restore: {bid} {'would go' if dry else 'set'} back to DONE ({why})")
+    return done
 
 
 def _queue_claim(self, worker, cfg, qualities, skip, pass2, only=None, dry=False):
@@ -1252,6 +1277,9 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")
     ap.add_argument("--no-health-check", action="store_true", help="skip LLM endpoint health checks")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and write the report; run nothing")
+    ap.add_argument("--restore-reaudit", action="store_true",
+                    help="set NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE, then exit "
+                         "(every run does this first; with --dry-run only list them)")
     ap.add_argument("--claim-status", metavar="DIR", help="show the lease on a building folder; exit 0 free/stale, 3 live")
     ap.add_argument("--claim", metavar="DIR", help="take (or renew) a manual lease on a building folder for --owner")
     ap.add_argument("--release", metavar="DIR", help="release the manual lease of --owner on a building folder")
@@ -1280,6 +1308,11 @@ def main(argv=None):
     if not queue.path.exists():
         print(f"error: queue file not found: {queue.path}", file=sys.stderr)
         return 1
+    if a.restore_reaudit:
+        done = restore_reaudit(cfg, queue, dry=a.dry_run)
+        log(f"reaudit restore: {len(done)} row(s) {'would be ' if a.dry_run else ''}restored")
+        return 0
+    restore_reaudit(cfg, queue, dry=a.dry_run)
     workers = cfg["_workers"][: a.workers] if a.workers else cfg["_workers"]
     log(f"scene={cfg['_root']} queue={queue.path.name} workers={len(workers)} mode={'PASS-2' if a.pass2 else 'QUEUE'}")
     tk = toolkit_problems(cfg)

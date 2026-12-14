@@ -14,9 +14,16 @@ What is judged, under the gate's own numbers (same fail ratio, same temperature,
     one view every 15 degrees, the same ring views.hero starts with. Interior: the 24 looks
     from views.room. Sheets of 6 are sent one at a time.
 
-A failure is written to factory_logs/reaudit_report.json and wiki/reaudit_queue.md, and the
-queue cell becomes NEEDS_REVIEW reaudit so --pass2 can resend it. A pass clears that cell
-back to DONE only when the cell was exactly the reaudit mark.
+Every result is written to factory_logs/reaudit_report.json with a verdict:
+  pass        the judge passed every judged set
+  judge_fail  the judge itself answered FAIL on enough frames to reach the gate's fail ratio
+  infra       no usable verdict: missing metrics, an unreachable judge, a broken reply, a render error,
+              or frames that failed only the sheet sanity check (a speck or an empty render)
+  skip        nothing to re-judge (recorded once, not retried this run)
+Only judge_fail changes the queue: the cell becomes NEEDS_REVIEW reaudit so --pass2 can resend it.
+A pass clears that cell back to DONE only when the cell was exactly the reaudit mark. infra and
+skip never touch the queue. restore_unverdicted() puts DONE back on reaudit rows whose report has
+no judge_fail (the runner calls it before every queue or --pass2 run).
 
 Python 3.8+. Blender is used only for the renders.
 """
@@ -74,6 +81,90 @@ def render_command(blender, blend, rig, out_dir):
             "--engine", "workbench"]
 
 
+VERDICTS = ("pass", "judge_fail", "infra", "skip")
+SANITY_MARKERS = ("building covers", "model panel", "sanity", "silhouette is a single flat")
+REAUDIT_MARK = "NEEDS_REVIEW REAUDIT"
+
+
+def frame_kind(frame):
+    """'verdict', 'sanity' or 'error'. Reports written before the kind was recorded are read from the reason."""
+    kind = frame.get("kind")
+    if kind in ("verdict", "sanity", "error"):
+        return kind
+    reason = str(frame.get("reason") or "").strip().lower()
+    if reason.startswith(("judge error", "judge reply is not", "no pass/fail verdict")):
+        return "error"
+    if any(m in reason for m in SANITY_MARKERS):
+        return "sanity"
+    return "verdict"
+
+
+def set_verdict(judged, max_fail_ratio):
+    """Verdict of one judged set (gate sheets or walk sheets); None when the set was not judged."""
+    if not isinstance(judged, dict):
+        return None
+    if judged.get("ok") is True:
+        return "pass"
+    if judged.get("error"):
+        return "infra"
+    frames = judged.get("frames") or []
+    total = len(frames) or int(judged.get("total") or 0)
+    if not total:
+        return "infra"
+    ratio = judged.get("max_fail_ratio")
+    ratio = float(max_fail_ratio if ratio is None else ratio)
+    said_fail = sum(1 for f in frames if not f.get("ok") and frame_kind(f) == "verdict")
+    return "judge_fail" if said_fail / total >= ratio else "infra"
+
+
+def verdict_of(entry, max_fail_ratio):
+    """Verdict of a combined result or a stored report entry (old entries included)."""
+    if not isinstance(entry, dict):
+        return "skip"
+    if entry.get("verdict") in VERDICTS:
+        return entry["verdict"]
+    if entry.get("skipped"):
+        return "skip"
+    if entry.get("ok") is True:
+        return "pass"
+    kinds = [set_verdict(entry.get(k), max_fail_ratio) for k in ("sbs", "walk")]
+    kinds = [k for k in kinds if k]
+    if "judge_fail" in kinds:
+        return "judge_fail"
+    if entry.get("ok") is None and not kinds:
+        return "skip"
+    return "infra"
+
+
+def restore_unverdicted(queue, report_path, max_fail_ratio, dry=False):
+    """Set NEEDS_REVIEW reaudit rows back to DONE unless the report holds a judge_fail for them.
+
+    `queue` needs rows() and set_status(id, status). Returns [(id, why)] for the rows restored
+    (or that would be, with dry=True). A row with a live claim or a running build is not one of them,
+    because its cell is not the reaudit mark.
+    """
+    buildings = load_report(report_path).get("buildings") or {}
+    out = []
+    for row in queue.rows():
+        if not str(row.get("status") or "").strip().upper().startswith(REAUDIT_MARK):
+            continue
+        entry = buildings.get(row["id"])
+        kind = verdict_of(entry, max_fail_ratio) if entry else None
+        if kind == "judge_fail":
+            continue
+        why = f"re-audit verdict {kind}" if kind else "no re-audit verdict in the report"
+        out.append((row["id"], why))
+        if not dry:
+            queue.set_status(row["id"], "DONE")
+    return out
+
+
+def judge_failed(report_path, bid, max_fail_ratio):
+    """True when the stored re-audit of `bid` is a judge_fail (the only reason to resend it with --pass2)."""
+    entry = (load_report(report_path).get("buildings") or {}).get(bid)
+    return bool(entry) and verdict_of(entry, max_fail_ratio) == "judge_fail"
+
+
 def sheet_verdict(obj):
     if not isinstance(obj, dict):
         return False, "judge reply is not the JSON object asked for"
@@ -99,11 +190,12 @@ def judge_walk_sheets(url, sheets, model, max_fail_ratio, timeout, slot_dir, see
             raise
         except visual_judge.Unreachable as exc:
             return {"ok": False, "error": f"unreachable: {exc}", "frames": frames,
-                    "fails": 0, "total": len(sheets), "ratio": 1.0,
+                    "fails": 0, "total": len(sheets), "ratio": 1.0, "max_fail_ratio": max_fail_ratio,
                     "summary": f"reaudit unreachable at {url} ({exc})"}
         except (RuntimeError, OSError) as exc:
             ok, why = False, f"judge error: {exc}"
-        frames.append({"frame": Path(path).name, "ok": ok, "reason": why})
+        kind = "error" if not ok and why.lower().startswith(("judge error", "judge reply is not", "no pass/fail verdict")) else "verdict"
+        frames.append({"frame": Path(path).name, "ok": ok, "reason": why, "kind": kind})
     fails = sum(1 for f in frames if not f["ok"])
     total = len(frames)
     ratio = round(fails / total, 3) if total else 1.0
@@ -112,7 +204,7 @@ def judge_walk_sheets(url, sheets, model, max_fail_ratio, timeout, slot_dir, see
     summary = (f"reaudit walk ({model}): {fails}/{total} sheet(s) FAIL "
                f"({'>=' if not ok else '<'} {max_fail_ratio:g})" + (f": {bad}" if bad else ""))
     return {"ok": ok, "error": None, "frames": frames, "fails": fails, "total": total, "ratio": ratio,
-            "summary": summary}
+            "max_fail_ratio": max_fail_ratio, "summary": summary}
 
 
 def _blender_bin(explicit):
@@ -166,19 +258,17 @@ def write_report(path, report):
     path.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
 
 
-def write_resend_queue(path, report):
-    """Failures (resend with --pass2) and skips (recorded once, not resent)."""
+def write_resend_queue(path, report, max_fail_ratio=0.34):
+    """Judge failures (resend with --pass2), infra results (retried, never demote) and skips (recorded once)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# Re-audit resend queue", "",
              "| id | audited | result | why |",
              "|----|---------|--------|-----|"]
+    labels = {"judge_fail": "FAIL", "infra": "INFRA", "skip": "SKIP"}
     for bid, row in sorted((report.get("buildings") or {}).items()):
-        if row.get("skipped"):
-            result = "SKIP"
-        elif row.get("ok") is False:
-            result = "FAIL"
-        else:
+        result = labels.get(verdict_of(row, max_fail_ratio))
+        if not result:
             continue
         why = (row.get("summary") or "").replace("|", "/")
         lines.append(f"| {bid} | {row.get('audited_at', '')} | {result} | {why} |")

@@ -328,10 +328,10 @@ class Loop:
         audited = factory_runner.now_iso()
         report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
         report = reaudit.load_report(report_path)
-        report["buildings"][bid] = {"audited_at": audited, "ok": None, "skipped": True, "summary": reason,
-                                    "render": "skipped", "sbs": None, "walk": None}
+        report["buildings"][bid] = {"audited_at": audited, "ok": None, "skipped": True, "verdict": "skip",
+                                    "summary": reason, "render": "skipped", "sbs": None, "walk": None}
         reaudit.write_report(report_path, report)
-        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
+        reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report, self._ratio())
 
     def step(self):
         """One unit of work. 'yield' = a judge is waiting; 'scout'/'photo'/'reaudit' = did that;
@@ -512,8 +512,14 @@ class Loop:
         return (f"no outline-fit metrics for {bid}; re-audit skipped "
                 "(looked under work/ and the building fit/ folder). The judge does not read qa/sbs_*.")
 
+    def _ratio(self):
+        ratio = self.opt["max_fail_ratio"]
+        if ratio is None:
+            import visual_judge
+            ratio = visual_judge.DEFAULT_FAIL_RATIO
+        return ratio
+
     def _reaudit_one(self):
-        import visual_judge
         now = time.time()
         rows = [r for r in saved_rows(self.cfg, self._rows())
                 if r["id"] not in self._skip["reaudit"]
@@ -521,9 +527,7 @@ class Loop:
         if not rows:
             self._say("reaudit-idle", "judge gpu: reaudit idle: no saved building left to judge this run")
             return None
-        ratio = self.opt["max_fail_ratio"]
-        if ratio is None:
-            ratio = visual_judge.DEFAULT_FAIL_RATIO
+        ratio = self._ratio()
         for row in rows:
             bdir = self._bdir(row)
             if _claimed(bdir):
@@ -549,14 +553,15 @@ class Loop:
                 continue
             import factory_runner
             audited = factory_runner.now_iso()
+            verdict = reaudit.verdict_of(result, ratio)
             report_path = Path(self.cfg["_logs"]) / "reaudit_report.json"
             report = reaudit.load_report(report_path)
             report["buildings"][row["id"]] = {"audited_at": audited, "ok": result["ok"], "skipped": False,
-                                              "summary": result["summary"], "render": result["render"],
-                                              "sbs": result["sbs"], "walk": result["walk"]}
+                                              "verdict": verdict, "summary": result["summary"],
+                                              "render": result["render"], "sbs": result["sbs"], "walk": result["walk"]}
             reaudit.write_report(report_path, report)
-            reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report)
-            self._mark_queue(row, result["ok"])
+            reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report, ratio)
+            self._mark_queue(row, verdict)
             self._reaudit_at[row["id"]] = time.time()
             self._say(f"reaudit:{row['id']}:{result['summary']}",
                       f"judge gpu: reaudit {row['id']} -> {result['summary']}")
@@ -587,7 +592,8 @@ class Loop:
             return "yield"
         except Exception as exc:  # noqa: BLE001
             self._say(f"reaudit-exc:{bdir.name}", f"judge gpu: reaudit {bdir.name} gate error: {exc}")
-            return {"ok": False, "summary": f"reaudit gate error: {exc}", "fails": 1, "total": 1}
+            return {"ok": False, "error": f"reaudit gate error: {exc}", "summary": f"reaudit gate error: {exc}",
+                    "frames": [], "fails": 0, "total": 0}
         return None
 
     def _walk(self, row, bdir):
@@ -615,10 +621,7 @@ class Loop:
                 existing = reaudit.render_walk(blender, max(blends, key=lambda p: p.stat().st_mtime), cams, dest)
             except Exception as exc:  # noqa: BLE001
                 return None, f"24-view render failed: {exc}"
-        ratio = self.opt["max_fail_ratio"]
-        if ratio is None:
-            import visual_judge
-            ratio = visual_judge.DEFAULT_FAIL_RATIO
+        ratio = self._ratio()
         try:
             judged = reaudit.judge_walk_sheets(self.opt["url"], existing, self.opt["model"], ratio,
                                               self.opt["timeout"], self.opt["slot_dir"], self.opt["seed"])
@@ -626,16 +629,17 @@ class Loop:
             return "yield", ""
         return judged, "reused" if reused else "rendered"
 
-    def _mark_queue(self, row, ok):
-        if ok is None or _claimed(self._bdir(row)):
+    def _mark_queue(self, row, verdict):
+        """Only a judge_fail demotes, and only a pass promotes back. infra and skip leave the cell alone."""
+        if verdict not in ("pass", "judge_fail") or _claimed(self._bdir(row)):
             return
         status = row.get("status") or ""
         upper = status.upper()
         if upper.startswith(("RUNNING", "PASS2")):
             return
-        if ok is False and (upper.startswith("DONE") or upper.startswith("NEEDS_REVIEW REAUDIT")):
+        if verdict == "judge_fail" and (upper.startswith("DONE") or upper.startswith(reaudit.REAUDIT_MARK)):
             self.queue.set_status(row["id"], "NEEDS_REVIEW reaudit")
-        elif ok is True and upper.startswith("NEEDS_REVIEW REAUDIT"):
+        elif verdict == "pass" and upper.startswith(reaudit.REAUDIT_MARK):
             self.queue.set_status(row["id"], "DONE")
 
 

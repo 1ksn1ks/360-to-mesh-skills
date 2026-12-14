@@ -292,6 +292,19 @@ def frame_verdict(obj):
     return not reasons, "; ".join(reasons)
 
 
+NON_VERDICT_REASONS = ("judge error", "judge reply is not", "no pass/fail verdict")
+
+
+def reply_kind(ok, reason):
+    """'verdict' when the judge answered PASS/FAIL, 'error' when the call or the reply was broken.
+
+    The gate fails both. Only a re-audit tells them apart: an error there must not demote a DONE building.
+    """
+    if ok:
+        return "verdict"
+    return "error" if str(reason or "").strip().lower().startswith(NON_VERDICT_REASONS) else "verdict"
+
+
 # ----------------------------------------------------------------------------- building
 def _finish(res, max_fail_ratio, model):
     res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
@@ -324,7 +337,7 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
         rel = sheet["frame"]
         sane, why = judge_evidence.verify_sheet(sheet)
         if not sane:
-            res["frames"].append({"frame": rel, "ok": False, "reason": why, "delta": None})
+            res["frames"].append({"frame": rel, "ok": False, "reason": why, "delta": None, "kind": "sanity"})
             if log:
                 log(f"  judge {rel}: FAIL {why}")
             continue
@@ -341,7 +354,7 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
         except RuntimeError as exc:
             ok, why = False, f"judge error: {exc}"
         d = None if ok else colour_delta(sheet["path"])
-        res["frames"].append({"frame": rel, "ok": ok, "reason": why, "delta": d})
+        res["frames"].append({"frame": rel, "ok": ok, "reason": why, "delta": d, "kind": reply_kind(ok, why)})
         if log:
             log(f"  judge {rel}: {'PASS' if ok else 'FAIL ' + why}")
     return _finish(res, max_fail_ratio, model)
