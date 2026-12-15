@@ -83,10 +83,10 @@ def topdown():
 
 def upright(name):
     c2w = np.eye(4)
-    c2w[:, 0] = (1.0, 0.0, 0.0)
-    c2w[:, 1] = (0.0, 0.0, -1.0)
-    c2w[:, 2] = (0.0, 1.0, 0.0)
-    c2w[:, 3] = (0.0, -10.0, 1.5)
+    c2w[:3, 0] = (1.0, 0.0, 0.0)
+    c2w[:3, 1] = (0.0, 0.0, -1.0)
+    c2w[:3, 2] = (0.0, 1.0, 0.0)
+    c2w[:3, 3] = (0.0, -10.0, 1.5)
     return {"name": name, "w2c": np.linalg.inv(c2w), "fx": 500.0, "fy": 500.0,
             "cx": 320.0, "cy": 240.0, "W": 640, "H": 480}
 
@@ -317,14 +317,14 @@ def test_evidence():
     frame2 = upright("shot_b")
     verts = [(-0.4, 0.0, 1.1), (0.4, 0.0, 1.1), (0.4, 0.0, 1.9), (-0.4, 0.0, 1.9)]
     window = part("B01_windows", verts, [(0, 1, 2, 3)])
-    box = percent_box(frame, verts)
-    one = {"shot_a": [{"type": "window", "box": box}]}
+    win_box = percent_box(frame, verts)
+    one = {"shot_a": [{"type": "window", "box": win_box}]}
     fails = support.evidence_failures([window], [frame], one, {})
     check(has(fails, "need 2"), "one photo is not enough ({})".format(fails))
-    two = {"shot_a": [{"type": "window", "box": box}], "shot_b": [{"type": "window", "box": box}]}
+    two = {"shot_a": [{"type": "window", "box": win_box}], "shot_b": [{"type": "window", "box": win_box}]}
     fails = support.evidence_failures([window], [frame, frame2], two, {})
     check(not fails, "two window photos pass ({})".format(fails))
-    index = {"shot_a": {"b01/windows": box}, "shot_b": {"b01/windows": box}}
+    index = {"shot_a": {"b01/windows": win_box}, "shot_b": {"b01/windows": win_box}}
     fails = support.evidence_failures([window], [], {}, index)
     check(not fails, "a photo-index tail match counts ({})".format(fails))
     wall_v = [(-3, 0, 0), (3, 0, 0), (3, 0, 3), (-3, 0, 3)]
