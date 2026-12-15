@@ -1,7 +1,7 @@
 # Plane finding with Open3D instead of hand-written RANSAC
 
-Status: stopped. Code is a3b5eb600e508029dd0efdb6c4574af036678624, then 941b28ace24e59403c559e742e77f878547dacae, then bd41ba36616e3b0f367f8a0040adba2f9ead9f5d. Run 49409886034 failed. Not merged. Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A. Qwen tests on Ubuntu (U1, U2) are not started.
-Fix attempts: the hand-written roof RANSAC had six CI rounds (settings log 74, 74b–74f), which is why this note replaced it. The Open3D finder then had two failed fixes (normal split, run 49408202802; full-cloud inliers, run 49409886034). That is the two-attempt limit. The root cause below is rewritten from run 49409886034. There is no third change to `planes_o3d.py`.
+Status: superseded by [plane-detection-rootcause.md](plane-detection-rootcause.md). Code below is a3b5eb600e508029dd0efdb6c4574af036678624, then 941b28ace24e59403c559e742e77f878547dacae, then bd41ba36616e3b0f367f8a0040adba2f9ead9f5d. Run 49409886034 failed. Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A.
+Fix attempts: the hand-written roof RANSAC had six CI rounds (settings log 74, 74b–74f), which is why this note replaced it. The Open3D finder then had two failed fixes (normal split, run 49408202802; full-cloud inliers, run 49409886034). The root cause is rewritten in plane-detection-rootcause.md. That note chooses the next change. The thresholds in this file are not retuned.
 
 Line numbers are at main f064657.
 
@@ -204,7 +204,7 @@ The hip at σ = 0.07 m is five planes on both jobs, so `volume_part` takes the f
 
 The chimney fixture places 60 points (`tests/test_structure_card.py:256`). The Blender job kept a level plane of 120 points and a separate `building.flat` part beside the gable. Two kits means two components, and the flat one's cell area reached `min_part_m2` (`structure_card.py:591-598`, default 6.0 m² at `:58`) instead of staying in `minor_patches`. `absorb_on_larger` (`:177-195`) did not dissolve that level plane. The no-Blender job passed the same test. `step_m` (0.35 m) and `min_part_m2` stay.
 
-**Stopped.** No further edit of `planes_o3d.py`, of these thresholds, or of the tests. Parts B and C do not start. PR 23 stays open and is not merged.
+**Superseded.** Further edits follow [plane-detection-rootcause.md](plane-detection-rootcause.md). The thresholds in this file are not retuned. Parts B and C do not start from this note.
 
 ## 4. Tests
 

@@ -415,6 +415,20 @@ def extent(XY, ax, ay, lo=2, hi=98):
     return (np.percentile(u, lo), np.percentile(u, hi)), (np.percentile(v, lo), np.percentile(v, hi))
 
 
+def extent_uniform(XY, ax, ay, lo=2, hi=98):
+    """Centre and full width of a uniform plan projection.
+
+    The p-th percentile of a uniform on [a, b] is a + (p/100)*(b-a), so the lo-hi
+    range is (hi-lo)/100 of the true width (David & Nagaraja 2003). lo=2, hi=98
+    keeps the 2% outlier cut and divides by 0.96. plane-detection-rootcause.md 3.2.
+    """
+    (q0, q1), (r0, r1) = extent(XY, ax, ay, lo, hi)
+    scale = (hi - lo) / 100.0
+    du, dv = (q1 - q0) / scale, (r1 - r0) / scale
+    cu, cv = (q0 + q1) / 2.0, (r0 + r1) / 2.0
+    return (cu - du / 2.0, cu + du / 2.0), (cv - dv / 2.0, cv + dv / 2.0)
+
+
 def min_area_yaw(XY):
     """yaw of the minimum-area bounding rectangle (rotating calipers over the hull directions, 1 deg grid)."""
     best = (1e18, 0.0)
@@ -467,7 +481,7 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
                 "fit": dict(fit, needs_review=why)}
         return part
     ax, ay = frame_of(yaw)
-    (u0, u1), (v0, v1) = extent(XY, ax, ay)
+    (u0, u1), (v0, v1) = extent_uniform(XY, ax, ay)
     cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
     centre = cu * ax + cv * ay
     roof_len, roof_wid = u1 - u0, v1 - v0
@@ -492,7 +506,7 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
     zs = R[idx, 2]
     ridge_z, eave_z = float(np.percentile(zs, 98)), float(np.percentile(zs, 2))
     fit.update(ridge_z=round(ridge_z, 3), eave_z=round(eave_z, 3), roof_length=round(roof_len, 2),
-               roof_width=round(roof_wid, 2), walls_seen=bool(wall_ok),
+               roof_width=round(roof_wid, 2), walls_seen=bool(wall_ok), extent="uniform-quantile 2-98",
                uncovered=round(float(uncovered(R[idx], ax, ay, (u0, u1, v0, v1), o["cell"])), 3))
     params = {"cx": round(float(centre[0]), 3), "cy": round(float(centre[1]), 3), "yaw_deg": round(float(yaw), 2),
               "length": round(float(length), 3), "width": round(float(width), 3), "ground_z": round(ground, 3)}

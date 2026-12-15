@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Structure card from a cloud, and the model checked against it.
 
-    python tests/test_structure_card.py [--blender /path/to/blender]
+    python tests/test_structure_card.py [--blender /path/to/blender] [--dump cards.json]
 
 Synthetic clouds sampled from known houses (rotated, with walls, ground and noise): the card must name the kit
 (gable, hip, flat; gable + outshot; two stepped flat volumes) and its numbers (pitch within 2 deg, yaw within 3 deg,
@@ -28,12 +28,14 @@ import structure_card as sc  # noqa: E402
 STAGED = ROOT / ".claude" / "skills" / "360-staged-modelling" / "scripts"
 GATE_DIR = ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"
 BLENDER = None
-RNG = np.random.default_rng(1)
 
 
-def sample_quad(p0, p1, p2, dens, rng=None):
+def _rng(seed):
+    return np.random.default_rng(seed)
+
+
+def sample_quad(p0, p1, p2, dens, *, rng):
     """parallelogram p0 + s(p1-p0) + t(p2-p0) sampled at dens points / m2."""
-    rng = RNG if rng is None else rng
     a, b = np.subtract(p1, p0), np.subtract(p2, p0)
     area = np.linalg.norm(np.cross(a, b))
     n = max(3, int(area * dens))
@@ -41,17 +43,16 @@ def sample_quad(p0, p1, p2, dens, rng=None):
     return np.asarray(p0) + s[:, None] * a + t[:, None] * b
 
 
-def sample_tri(p0, p1, p2, dens, rng=None):
-    Q = sample_quad(p0, p1, p2, dens, rng)
+def sample_tri(p0, p1, p2, dens, *, rng):
+    Q = sample_quad(p0, p1, p2, dens, rng=rng)
     s = (Q - p0)
     a, b = np.subtract(p1, p0), np.subtract(p2, p0)
     M = np.linalg.lstsq(np.c_[a, b], s.T, rcond=None)[0].T
     return Q[M.sum(1) <= 1]
 
 
-def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, dens=60, rng=None):
+def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, dens=60, *, rng):
     """cloud of one volume: walls (to wall_h), roof planes with overhang ov, in world coords."""
-    rng = RNG if rng is None else rng
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
 
     def w(u, v, z):
@@ -60,23 +61,23 @@ def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, de
     t = math.tan(math.radians(pitch))
     pts = []
     for (u0, v0), (u1, v1) in (((-hl, -hw), (hl, -hw)), ((hl, -hw), (hl, hw)), ((hl, hw), (-hl, hw)), ((-hl, hw), (-hl, -hw))):
-        pts.append(sample_quad(w(u0, v0, 0), w(u1, v1, 0), w(u0, v0, wall_h), dens / 3, rng))
+        pts.append(sample_quad(w(u0, v0, 0), w(u1, v1, 0), w(u0, v0, wall_h), dens / 3, rng=rng))
     ze = wall_h - ov * t
     if kind == "flat":
-        pts.append(sample_quad(w(-hl, -hw, wall_h), w(hl, -hw, wall_h), w(-hl, hw, wall_h), dens, rng))
+        pts.append(sample_quad(w(-hl, -hw, wall_h), w(hl, -hw, wall_h), w(-hl, hw, wall_h), dens, rng=rng))
     elif kind == "shed":
         zt = wall_h + W * t
-        pts.append(sample_quad(w(-hl - ov, -hw - ov, ze), w(hl + ov, -hw - ov, ze), w(-hl - ov, hw, zt), dens, rng))
+        pts.append(sample_quad(w(-hl - ov, -hw - ov, ze), w(hl + ov, -hw - ov, ze), w(-hl - ov, hw, zt), dens, rng=rng))
     elif kind == "gable":
         zr = wall_h + hw * t
         for sgn in (-1, 1):
             pts.append(sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze),
-                                   w(-hl - ov, 0, zr), dens, rng))
+                                   w(-hl - ov, 0, zr), dens, rng=rng))
     elif kind == "hip":
         zr = wall_h + hw * t
         r = hl - hw
         for sgn in (-1, 1):
-            Q = sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze), w(-hl - ov, 0, zr), dens, rng)
+            Q = sample_quad(w(-hl - ov, sgn * (hw + ov), ze), w(hl + ov, sgn * (hw + ov), ze), w(-hl - ov, 0, zr), dens, rng=rng)
             pts.append(Q)
         # trim the long sides to trapezoids (wide at the eave, ridge shorter by the width) and add the hip ends.
         # same plan as roof_kit.gable_house(hip=True): at local y the half-length is r + |y|.
@@ -85,12 +86,11 @@ def house(cx, cy, yaw, L, W, wall_h, pitch, kind="gable", ov=0.4, ground=0.0, de
         keep = np.abs(loc[:, 0]) <= r + np.abs(loc[:, 1])
         pts[-2:] = [P[keep]]
         for sgn in (-1, 1):
-            pts.append(sample_tri(w(sgn * (hl + ov), -hw - ov, ze), w(sgn * (hl + ov), hw + ov, ze), w(sgn * r, 0, zr), dens, rng))
+            pts.append(sample_tri(w(sgn * (hl + ov), -hw - ov, ze), w(sgn * (hl + ov), hw + ov, ze), w(sgn * r, 0, zr), dens, rng=rng))
     return np.concatenate(pts)
 
 
-def scene(*vols, extent=40.0, rng=None, sigma=0.02):
-    rng = RNG if rng is None else rng
+def scene(*vols, extent=40.0, sigma=0.02, rng):
     n = int(extent ** 2 * 8)
     g = np.c_[rng.uniform(-extent / 2, extent / 2, (n, 2)), np.zeros(n)]
     P = np.concatenate([g] + list(vols))
@@ -115,7 +115,7 @@ def yaw_near(a, b, tol, period=180.0):
 
 
 def test_gable_numbers():
-    c = card_of(scene(house(2, 1, 30, 10, 6, 3.0, 35)))
+    c = card_of(scene(house(2, 1, 30, 10, 6, 3.0, 35, rng=_rng(11)), rng=_rng(12)))
     assert kits(c) == ["building.gable"], kits(c)
     p = c["parts"][0]["params"]
     assert near(p["pitch_deg"], 35, 2) and yaw_near(p["yaw_deg"], 30, 3), p
@@ -125,34 +125,35 @@ def test_gable_numbers():
 
 
 def test_hip_and_flat():
-    c = card_of(scene(house(0, 0, -20, 12, 7, 3.0, 30, kind="hip")))
+    c = card_of(scene(house(0, 0, -20, 12, 7, 3.0, 30, kind="hip", rng=_rng(21)), rng=_rng(22)))
     assert kits(c) == ["building.hip"], (kits(c), c["graph"]["edges"])
-    c = card_of(scene(house(0, 0, 10, 9, 7, 4.0, 0, kind="flat")))
+    c = card_of(scene(house(0, 0, 10, 9, 7, 4.0, 0, kind="flat", rng=_rng(23)), rng=_rng(24)))
     assert kits(c) == ["building.flat"], kits(c)
     assert near(c["parts"][0]["params"]["wall_h"], 4.0 - 0.15, 0.3), c["parts"][0]["params"]
 
 
 def test_gable_with_outshot_and_stepped_flats():
-    main = house(0, 0, 0, 10, 6, 4.0, 40)
-    lean = house(0, -4.6, 0, 8, 3, 2.2, 15, kind="shed")
-    c = card_of(scene(main, lean))
+    main = house(0, 0, 0, 10, 6, 4.0, 40, rng=_rng(31))
+    lean = house(0, -4.6, 0, 8, 3, 2.2, 15, kind="shed", rng=_rng(32))
+    c = card_of(scene(main, lean, rng=_rng(33)))
     assert kits(c) == ["building.gable", "building.outshot"], kits(c)
     out = next(p for p in c["parts"] if p["kit"] == "building.outshot")
     assert out["parent"] == next(p["id"] for p in c["parts"] if p["kit"] == "building.gable") and out["joint"] == "contact"
-    c = card_of(scene(house(-4, 0, 0, 8, 8, 6.0, 0, kind="flat"), house(4.5, 0, 0, 8, 8, 3.0, 0, kind="flat")))
+    c = card_of(scene(house(-4, 0, 0, 8, 8, 6.0, 0, kind="flat", rng=_rng(34)),
+                      house(4.5, 0, 0, 8, 8, 3.0, 0, kind="flat", rng=_rng(35)), rng=_rng(36)))
     assert kits(c) == ["building.flat", "building.flat"], kits(c)
 
 
 def test_l_plan_is_needs_review():
-    a = house(0, 0, 0, 12, 6, 3.0, 35)
-    b = house(4.5, 6, 90, 9, 6, 3.0, 35)
-    P = scene(a, b)
+    a = house(0, 0, 0, 12, 6, 3.0, 35, rng=_rng(41))
+    b = house(4.5, 6, 90, 9, 6, 3.0, 35, rng=_rng(42))
+    P = scene(a, b, rng=_rng(43))
     c = card_of(P)
     assert "needs-review" in kits(c) or len(c["needs_review"]) > 0, (kits(c), c["graph"]["edges"])
 
 
 def test_schema_and_review_flag():
-    c = card_of(scene(house(0, 0, 0, 8, 6, 3.0, 30)))
+    c = card_of(scene(house(0, 0, 0, 8, 6, 3.0, 30, rng=_rng(51)), rng=_rng(52)))
     for k in ("schema", "domain", "id", "scale", "up", "ground_z", "review", "parts", "needs_review"):
         assert k in c, k
     assert c["domain"] == "building" and c["review"]["status"] == "pending"
@@ -167,7 +168,7 @@ def test_schema_and_review_flag():
 
 def test_crop_reads_only_the_box():
     with tempfile.TemporaryDirectory() as tmp:
-        P = RNG.uniform(-50, 50, (5000, 3)).astype(np.float32)
+        P = _rng(61).uniform(-50, 50, (5000, 3)).astype(np.float32)
         path = Path(tmp) / "c.ply"
         with open(path, "wb") as fh:
             fh.write(b"ply\nformat binary_little_endian 1.0\nelement vertex 5000\nproperty float x\nproperty float y\n"
@@ -200,7 +201,7 @@ def test_card_check_on_built_models():
         print("    (skipped: no --blender)")
         return
     scripts = ROOT / ".claude" / "skills" / "360-staged-modelling" / "scripts"
-    c = card_of(scene(house(2, 1, 30, 12, 6, 3.0, 35)))
+    c = card_of(scene(house(2, 1, 30, 12, 6, 3.0, 35, rng=_rng(71)), rng=_rng(72)))
     with tempfile.TemporaryDirectory() as tmp:
         cp = Path(tmp) / "structure.json"
         cp.write_text(json.dumps(c), encoding="utf-8")
@@ -244,17 +245,17 @@ def test_card_check_on_built_models():
 
 def test_opposed_sheds_are_flagged():
     """a gable whose ridge band the cloud lost reads as two sheds rising toward each other: flagged, never trusted."""
-    P = house(0, 0, 0, 10, 6, 3.0, 35)
+    P = house(0, 0, 0, 10, 6, 3.0, 35, rng=_rng(81))
     P = P[~((np.abs(P[:, 1]) < 0.8) & (P[:, 2] > 3.3))]
-    c = card_of(scene(P))
+    c = card_of(scene(P, rng=_rng(82)))
     assert kits(c) == ["building.shed", "building.shed"], kits(c)
     assert any("opposed sheds" in f for f in c["needs_review"]), c["needs_review"]
 
 
 def test_small_patches_are_not_parts():
     """a chimney-sized block on a gable roof is a minor patch, not a volume."""
-    chim = np.concatenate([sample_quad((1, 1, 4.6), (2.2, 1, 4.6), (1, 2.2, 4.6), 60)])
-    c = card_of(scene(house(0, 0, 0, 10, 6, 3.0, 35), chim))
+    chim = sample_quad((1, 1, 4.6), (2.2, 1, 4.6), (1, 2.2, 4.6), 60, rng=_rng(83))
+    c = card_of(scene(house(0, 0, 0, 10, 6, 3.0, 35, rng=_rng(84)), chim, rng=_rng(85)))
     assert kits(c) == ["building.gable"], (kits(c), c["graph"]["planes"])
     assert c["minor_patches"], c
 
@@ -279,7 +280,7 @@ def test_review_pause_holds_unapproved_cards():
     with tempfile.TemporaryDirectory() as tmp:
         cfg = {"structure": {"review_pause": True}}
         assert fr.card_hold(cfg, tmp) is None                          # no card: nothing to hold on
-        card = sc.build_card(scene(house(0, 0, 0, 10, 6, 3.0, 35)), "b01", dict(sc.DEFAULTS))
+        card = sc.build_card(scene(house(0, 0, 0, 10, 6, 3.0, 35, rng=_rng(91)), rng=_rng(92)), "b01", dict(sc.DEFAULTS))
         cp = Path(tmp) / "structure.json"
         cp.write_text(json.dumps(card), encoding="utf-8")
         assert "awaiting review" in fr.card_hold(cfg, tmp)
@@ -332,7 +333,7 @@ def _stepped_kits(card):
 
 
 def _fixture_clouds():
-    """Same houses as the G1 tests. Each call takes a private rng and does not touch RNG."""
+    """Same houses as the single-sample tests. Each call takes the generator it is given."""
     def gable(rng):
         return (house(2, 1, 30, 10, 6, 3.0, 35, rng=rng),)
 
@@ -376,7 +377,7 @@ def test_known_bad_noise_above_fixed_limit_finds_planes():
 
 
 def test_missing_open3d_exits_2():
-    """G5: a missing Open3D import exits 2 and names the install line. Both scripts."""
+    """G6: a missing Open3D import exits 2 and names the install line. Both scripts."""
     import builtins
     import io
 
@@ -423,7 +424,7 @@ def test_missing_open3d_exits_2():
 
 
 def test_noise_sweep():
-    """G2: same kits at 2, 5, 7 and 10 cm. At 15 cm the right kit or needs-review, never a wrong kit."""
+    """Noise sweep: same kits at 2, 5, 7 and 10 cm. At 15 cm the right kit or needs-review, never a wrong kit."""
     for i, (name, make, expected, allowed, check) in enumerate(_fixture_clouds()):
         for j, sigma in enumerate((0.02, 0.05, 0.07, 0.10, 0.15)):
             vols = make(np.random.default_rng(1000 + 10 * i + j))
@@ -439,10 +440,196 @@ def test_noise_sweep():
                 assert kits(card) == expected or reviewed, (name, sigma, kits(card), card["needs_review"])
 
 
+def _kit_fixtures():
+    """G2 shapes. eave is the symmetric overhang (gable and hip). A square has no unique yaw.
+
+    The outshot part is built as a shed. volume_part stores half the mean side overhang for a
+    shed, and attach_outshots does not recompute it, so that part is not checked against ov.
+    """
+    return (
+        ("gable",
+         lambda rng: (house(2, 1, 30, 10, 6, 3.0, 35, rng=rng),),
+         ["building.gable"],
+         [{"kit": "building.gable", "pitch": 35, "yaw": 30, "length": 10, "width": 6, "eave": 0.4, "cx": 2}]),
+        ("hip",
+         lambda rng: (house(0, 0, -20, 12, 7, 3.0, 30, kind="hip", rng=rng),),
+         ["building.hip"],
+         [{"kit": "building.hip", "pitch": 30, "yaw": -20, "length": 12, "width": 7, "eave": 0.4, "cx": 0}]),
+        ("flat",
+         lambda rng: (house(0, 0, 10, 9, 7, 4.0, 0, kind="flat", rng=rng),),
+         ["building.flat"],
+         [{"kit": "building.flat", "yaw": 10, "length": 9, "width": 7, "wall_h": 4.0 - 0.15, "cx": 0}]),
+        ("outshot",
+         lambda rng: (house(0, 0, 0, 10, 6, 4.0, 40, rng=rng),
+                      house(0, -4.6, 0, 8, 3, 2.2, 15, kind="shed", rng=rng)),
+         ["building.gable", "building.outshot"],
+         [{"kit": "building.gable", "pitch": 40, "yaw": 0, "length": 10, "width": 6, "eave": 0.4, "cx": 0},
+          {"kit": "building.outshot", "pitch": 15, "yaw": 0, "length": 8, "width": 3, "cx": 0, "cy": -4.6}]),
+        ("stepped",
+         lambda rng: (house(-4, 0, 0, 8, 8, 6.0, 0, kind="flat", rng=rng),
+                      house(4.5, 0, 0, 8, 8, 3.0, 0, kind="flat", rng=rng)),
+         ["building.flat", "building.flat"],
+         [{"kit": "building.flat", "length": 8, "width": 8, "wall_h": 6.0 - 0.15, "cx": -4},
+          {"kit": "building.flat", "length": 8, "width": 8, "wall_h": 3.0 - 0.15, "cx": 4.5}]),
+    )
+
+
+def _check_shape(card, expected, parts, eave_tol):
+    assert kits(card) == expected, (kits(card), card.get("needs_review"))
+    got = sorted(card["parts"], key=lambda p: (p["kit"] or "", p["params"].get("cx", 0), p["params"].get("cy", 0)))
+    want = sorted(parts, key=lambda d: (d["kit"], d.get("cx", 0), d.get("cy", 0)))
+    assert len(got) == len(want), (kits(card), want)
+    for g, w in zip(got, want):
+        p = g["params"]
+        assert g["kit"] == w["kit"], (g["kit"], w["kit"])
+        if "pitch" in w:
+            assert near(p["pitch_deg"], w["pitch"], 2), p
+        if "yaw" in w and abs(w["length"] - w["width"]) > 0.4:
+            assert yaw_near(p["yaw_deg"], w["yaw"], 3), p
+        assert near(p["length"], w["length"], 0.4) and near(p["width"], w["width"], 0.4), p
+        if "wall_h" in w:
+            assert near(p["wall_h"], w["wall_h"], 0.4), p
+        if "eave" in w:
+            assert near(p["eave_over"], w["eave"], eave_tol), p
+
+
+def test_shapes_on_five_seeds():
+    """G2: every kit fixture on 5 seeds at 2 cm and 7 cm. plane-detection-rootcause.md."""
+    for i, (name, make, expected, parts) in enumerate(_kit_fixtures()):
+        for s in range(5):
+            for k, (sigma, eave_tol) in enumerate(((0.02, 0.1), (0.07, 0.25))):
+                vols = make(_rng(2000 + 100 * i + s))
+                card = card_of(scene(*vols, rng=_rng(3000 + 100 * i + 10 * s + k), sigma=sigma))
+                try:
+                    _check_shape(card, expected, parts, eave_tol)
+                except AssertionError as exc:
+                    raise AssertionError(f"{name} seed {s} sigma {sigma}: {exc}") from exc
+
+
+def test_overhang_sweep():
+    """G3: eave_over within 0.1 m of ov for a gable and a hip. plane-detection-rootcause.md."""
+    for i, ov in enumerate((0.0, 0.4, 0.8)):
+        for j, kind in enumerate(("gable", "hip")):
+            h = house(0, 0, 15, 10, 6, 3.0, 35, kind=kind, ov=ov, rng=_rng(4000 + 10 * i + j))
+            c = card_of(scene(h, rng=_rng(4100 + 10 * i + j), sigma=0.02))
+            assert kits(c) == [f"building.{kind}"], (kind, ov, kits(c), c.get("needs_review"))
+            assert near(c["parts"][0]["params"]["eave_over"], ov, 0.1), (kind, ov, c["parts"][0]["params"])
+
+
+def test_fixture_card_does_not_depend_on_order():
+    """G1: a fixture is unchanged when another fixture is built between two calls. No module RNG."""
+    assert "RNG" not in globals()
+
+    def gable():
+        return _card_bytes(card_of(scene(house(2, 1, 30, 10, 6, 3.0, 35, rng=_rng(101)), rng=_rng(102))))
+
+    first = gable()
+    card_of(scene(house(0, 0, -20, 12, 7, 3.0, 30, kind="hip", rng=_rng(103)), rng=_rng(104)))
+    assert gable() == first
+
+
+def test_known_bad_fixture_without_generator():
+    """B5: house() or scene() without rng raises TypeError. plane-detection-rootcause.md."""
+    for fn in (lambda: house(0, 0, 0, 10, 6, 3.0, 35),
+               lambda: scene(np.zeros((4, 3))),
+               lambda: sample_quad((0, 0, 0), (1, 0, 0), (0, 1, 0), 10)):
+        try:
+            fn()
+        except TypeError:
+            continue
+        raise AssertionError("missing rng did not raise TypeError")
+
+
+def _smaller_plane_extent(Q, n):
+    n = np.asarray(n, float)
+    n = n / (np.linalg.norm(n) or 1.0)
+    tmp = np.array([1.0, 0.0, 0.0]) if abs(float(n[0])) < 0.9 else np.array([0.0, 1.0, 0.0])
+    ax = np.cross(n, tmp)
+    ax = ax / (np.linalg.norm(ax) or 1.0)
+    ay = np.cross(n, ax)
+    if len(Q) < 2:
+        return 0.0
+    u, v = Q @ ax, Q @ ay
+    du = (np.percentile(u, 98) - np.percentile(u, 2)) / 0.96
+    dv = (np.percentile(v, 98) - np.percentile(v, 2)) / 0.96
+    return float(min(du, dv))
+
+
+def _assert_min_edge(P):
+    """B7: no returned plane is thinner than the roof min_edge. plane-detection-rootcause.md."""
+    import planes_o3d
+    R = sc.top_points(P, sc.ground_level(P), dict(sc.DEFAULTS))
+    min_edge = float(planes_o3d.ROOF["min_edge"])
+    for p in planes_o3d.detect(R, "roof", split_deg=sc.DEFAULTS["merge_deg"]):
+        ext = _smaller_plane_extent(R[p["idx"]], p["n"])
+        assert ext + 1e-6 >= min_edge, (ext, int(len(p["idx"])))
+
+
+def _edge_types(card):
+    return [e["type"] for e in card.get("graph", {}).get("edges", [])]
+
+
+def test_known_bad_fold_is_not_one_plane():
+    """B6: a symmetric gable is two slopes and one ridge, never a flat. plane-detection-rootcause.md."""
+    for i, pitch in enumerate((10, 20, 35, 50)):
+        h = house(0, 0, 0, 10, 6, 3.0, pitch, rng=_rng(5000 + i))
+        c = card_of(scene(h, rng=_rng(5100 + i), sigma=0.02))
+        assert "building.flat" not in kits(c), (pitch, kits(c))
+        sloped = [p for p in c["graph"]["planes"] if p["tilt_deg"] >= sc.DEFAULTS["flat_deg"]]
+        ridges = [t for t in _edge_types(c) if t == "ridge"]
+        assert len(sloped) == 2 and len(ridges) == 1, (pitch, c["graph"], kits(c))
+
+
+def test_known_bad_no_ridge_strip():
+    """B7: one gable ridge; a hip has one ridge and four hips, at sigma <= 0.10 m, over 5 seeds."""
+    for s in range(5):
+        for k, sigma in enumerate((0.02, 0.05, 0.07, 0.10)):
+            g = scene(house(2, 1, 30, 10, 6, 3.0, 35, rng=_rng(7000 + s)),
+                      rng=_rng(7100 + 10 * s + k), sigma=sigma)
+            cg = card_of(g)
+            _assert_min_edge(g)
+            assert _edge_types(cg).count("ridge") == 1, (s, sigma, _edge_types(cg), kits(cg))
+            h = scene(house(0, 0, -20, 12, 7, 3.0, 30, kind="hip", rng=_rng(8000 + s)),
+                      rng=_rng(8100 + 10 * s + k), sigma=sigma)
+            ch = card_of(h)
+            _assert_min_edge(h)
+            types = _edge_types(ch)
+            assert types.count("ridge") == 1 and types.count("hip") == 4, (s, sigma, types, kits(ch))
+
+
+def test_known_bad_chimney_is_not_a_part():
+    """B8: a lid of at most 1.5 m2 stays a minor patch. The gable kit stays. plane-detection-rootcause.md."""
+    for s in range(5):
+        chim = sample_quad((1, 1, 4.6), (2.2, 1, 4.6), (1, 2.2, 4.6), 60, rng=_rng(9000 + s))
+        h = house(0, 0, 0, 10, 6, 3.0, 35, rng=_rng(9100 + s))
+        c = card_of(scene(h, chim, rng=_rng(9200 + s)))
+        assert kits(c) == ["building.gable"], (s, kits(c), c.get("minor_patches"))
+        assert c["minor_patches"], (s, c.get("minor_patches"), c["graph"]["planes"])
+
+
+def fixture_dump():
+    """One seeded cloud per kit fixture for the cross-OS compare (G5)."""
+    out = {}
+    for i, (name, make, _expected, _parts) in enumerate(_kit_fixtures()):
+        vols = make(_rng(2000 + 100 * i))
+        c = card_of(scene(*vols, rng=_rng(3000 + 100 * i), sigma=0.02))
+        out[name] = {
+            "kits": [p["kit"] for p in c["parts"]],
+            "params": [p["params"] for p in c["parts"]],
+            "planes": c.get("graph", {}).get("planes", []),
+        }
+    return out
+
+
 def main():
     global BLENDER
+    dump = None
+    if "--dump" in sys.argv:
+        dump = sys.argv[sys.argv.index("--dump") + 1]
     if "--blender" in sys.argv:
         BLENDER = sys.argv[sys.argv.index("--blender") + 1]
+    if dump:
+        Path(dump).write_text(json.dumps(fixture_dump(), indent=1), encoding="utf-8")
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
     for t in tests:
