@@ -430,16 +430,64 @@ def extent_uniform(XY, ax, ay, lo=2, hi=98):
     return (cu - du / 2.0, cu + du / 2.0), (cv - dv / 2.0, cv + dv / 2.0)
 
 
+# card_check len_m. A rectangle whose sides differ by at most this has no unique yaw.
+# plane-detection-rootcause-2.md sections 1.1 and 3.5. Not tuned.
+YAW_TIE_M = 0.6
+
+
+def _quarter_turn(a, b):
+    """True when two yaws are the same rectangle turned 90 degrees."""
+    d = abs(float(a) - float(b)) % 180.0
+    d = min(d, 180.0 - d)
+    return abs(d - 90.0) < 1e-6
+
+
+def orient_longer(yaw, along, across):
+    """Return (yaw in [0, 180), along, across, yaw_period).
+
+    Length is the side along yaw. When the across side is longer by more than
+    YAW_TIE_M, swap the sides and add 90 degrees. A difference within YAW_TIE_M
+    is a tie: the sides stay, and yaw_period is 90. Otherwise yaw_period is 180.
+    Open3D OrientedBoundingBox puts the longest axis first (note section 1.1).
+    """
+    yaw = float(yaw) % 180.0
+    along, across = float(along), float(across)
+    if abs(along - across) <= YAW_TIE_M:
+        return yaw, along, across, 90
+    if across > along:
+        return (yaw + 90.0) % 180.0, across, along, 180
+    return yaw, along, across, 180
+
+
 def min_area_yaw(XY):
-    """yaw of the minimum-area bounding rectangle (rotating calipers over the hull directions, 1 deg grid)."""
-    best = (1e18, 0.0)
+    """Yaw in [0, 180) of the minimum-area box, with the longer side along yaw.
+
+    A 1 degree grid over the 2-98 percentile box. Two orientations 90 degrees
+    apart are the same rectangle (Freeman and Shapira 1975). When their areas
+    differ by at most a side move of YAW_TIE_M, the longer side wins, and a
+    side tie keeps the lower yaw.
+    """
+    best = None
     for yaw in range(0, 180):
         ax, ay = frame_of(yaw)
         (u0, u1), (v0, v1) = extent(XY, ax, ay)
-        area = (u1 - u0) * (v1 - v0)
-        if area < best[0]:
-            best = (area, float(yaw))
-    return best[1]
+        along, across = float(u1 - u0), float(v1 - v0)
+        area = along * across
+        cand = (area, float(yaw), along, across)
+        if best is None:
+            best = cand
+            continue
+        band = YAW_TIE_M * max(best[2], best[3], along, across, 1.0)
+        if _quarter_turn(yaw, best[1]) and abs(area - best[0]) <= band:
+            # Same rectangle. Prefer the longer along-side, then the lower yaw.
+            short = 1 if across > along + YAW_TIE_M else 0
+            best_short = 1 if best[3] > best[2] + YAW_TIE_M else 0
+            if (short, float(yaw)) < (best_short, best[1]):
+                best = cand
+        elif area < best[0]:
+            best = cand
+    yaw, _along, _across, _period = orient_longer(best[1], best[2], best[3])
+    return yaw
 
 
 def volume_part(pid, R, P, planes, group, edges, ground, o):
@@ -481,29 +529,55 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
         part = {"id": pid, "kit": None, "params": {}, "parent": None, "joint": "rigid", "symmetry": [],
                 "fit": dict(fit, needs_review=why)}
         return part
-    ax, ay = frame_of(yaw)
-    (u0, u1), (v0, v1) = extent_uniform(XY, ax, ay)
-    cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
-    centre = cu * ax + cv * ay
-    roof_len, roof_wid = u1 - u0, v1 - v0
-    # facade points under the roof edge give the wall footprint and so the overhangs
-    W = P[(P[:, 2] > ground + o["wall_band"]) & (P[:, 2] < ground + o["min_roof_h"] - 0.2)]
-    if len(W):
-        u, v = W[:, :2] @ ax, W[:, :2] @ ay
-        W = W[(u > u0 - 0.5) & (u < u1 + 0.5) & (v > v0 - 0.5) & (v < v1 + 0.5)]
-    wall_ok = len(W) >= 50
-    if wall_ok:
-        (wu0, wu1), (wv0, wv1) = extent(W[:, :2], ax, ay, 5, 95)
-        # walls are the footprint; a wall run reaching past the roof points (within reach) means the cloud missed the
-        # roof edge, not that the walls are wrong. Beyond that reach the facade points belong to something else.
-        reach = 2 * o["default_overhang"] + 1.0
-        length = max(1.0, wu1 - wu0 if wu1 - wu0 <= roof_len + reach else roof_len)
-        width = max(1.0, wv1 - wv0 if wv1 - wv0 <= roof_wid + reach else roof_wid)
-    else:
-        length = max(roof_len / 2, roof_len - 2 * o["default_overhang"])     # never negative on a small roof
-        width = max(roof_wid / 2, roof_wid - 2 * o["default_overhang"])
-    ov_side = max(0.0, (roof_wid - width) / 2)
-    ov_end = max(0.0, (roof_len - length) / 2)
+    # Flats take yaw from the min-area box. The written length and width can still
+    # come out swapped (walls, not the percentile box), so measure again on that yaw.
+    # Ridge and uphill yaws are not min-area yaws (note section 1.1).
+    yaw_period = None
+    for _pass in range(3):
+        ax, ay = frame_of(yaw)
+        (u0, u1), (v0, v1) = extent_uniform(XY, ax, ay)
+        cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+        centre = cu * ax + cv * ay
+        roof_len, roof_wid = float(u1 - u0), float(v1 - v0)
+        # facade points under the roof edge give the wall footprint and so the overhangs
+        W = P[(P[:, 2] > ground + o["wall_band"]) & (P[:, 2] < ground + o["min_roof_h"] - 0.2)]
+        if len(W):
+            u, v = W[:, :2] @ ax, W[:, :2] @ ay
+            W = W[(u > u0 - 0.5) & (u < u1 + 0.5) & (v > v0 - 0.5) & (v < v1 + 0.5)]
+        wall_ok = len(W) >= 50
+        if wall_ok:
+            (wu0, wu1), (wv0, wv1) = extent(W[:, :2], ax, ay, 5, 95)
+            # walls are the footprint; a wall run reaching past the roof points (within reach) means the cloud missed the
+            # roof edge, not that the walls are wrong. Beyond that reach the facade points belong to something else.
+            reach = 2 * o["default_overhang"] + 1.0
+            length = max(1.0, wu1 - wu0 if wu1 - wu0 <= roof_len + reach else roof_len)
+            width = max(1.0, wv1 - wv0 if wv1 - wv0 <= roof_wid + reach else roof_wid)
+        else:
+            length = max(roof_len / 2, roof_len - 2 * o["default_overhang"])     # never negative on a small roof
+            width = max(roof_wid / 2, roof_wid - 2 * o["default_overhang"])
+        ov_side = max(0.0, (roof_wid - width) / 2)
+        ov_end = max(0.0, (roof_len - length) / 2)
+        if kit != "building.flat":
+            break
+        yaw2, length2, width2, yaw_period = orient_longer(yaw, length, width)
+        if abs((yaw2 - float(yaw)) % 180.0) < 1e-6:
+            yaw = yaw2
+            break
+        if _pass == 2:
+            # The footprint's long side is across this yaw. Centre is unchanged
+            # under a 90 degree turn; the roof box is remeasured in the new frame.
+            yaw = yaw2
+            length, width = length2, width2
+            ov_side, ov_end = ov_end, ov_side
+            ax, ay = frame_of(yaw)
+            (u0, u1), (v0, v1) = extent_uniform(XY, ax, ay)
+            cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+            centre = cu * ax + cv * ay
+            roof_len, roof_wid = float(u1 - u0), float(v1 - v0)
+            break
+        yaw = yaw2
+    if yaw_period == 90:
+        fit["yaw_period"] = 90
     zs = R[idx, 2]
     ridge_z, eave_z = float(np.percentile(zs, 98)), float(np.percentile(zs, 2))
     fit.update(ridge_z=round(ridge_z, 3), eave_z=round(eave_z, 3), roof_length=round(roof_len, 2),
