@@ -1,0 +1,4877 @@
+{
+ "finder": "current",
+ "status": "ran",
+ "seeds": 20,
+ "sigmas": [
+  0.02,
+  0.05,
+  0.07,
+  0.1,
+  0.15
+ ],
+ "need_at_most_0.07": 19,
+ "hits": {
+  "gable": {
+   "0.02": 20,
+   "0.05": 20,
+   "0.07": 20,
+   "0.1": 20,
+   "0.15": 20
+  },
+  "hip": {
+   "0.02": 20,
+   "0.05": 20,
+   "0.07": 20,
+   "0.1": 20,
+   "0.15": 20
+  },
+  "flat": {
+   "0.02": 20,
+   "0.05": 20,
+   "0.07": 20,
+   "0.1": 20,
+   "0.15": 20
+  },
+  "outshot": {
+   "0.02": 20,
+   "0.05": 20,
+   "0.07": 20,
+   "0.1": 20,
+   "0.15": 3
+  },
+  "stepped": {
+   "0.02": 20,
+   "0.05": 20,
+   "0.07": 20,
+   "0.1": 19,
+   "0.15": 20
+  }
+ },
+ "short": [],
+ "wrong_kit": [
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.shed",
+    "building.shed"
+   ]
+  }
+ ],
+ "eave_miss": [
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ]
+  }
+ ],
+ "pass": false,
+ "rows": [
+  {
+   "fixture": "gable",
+   "seed": 0,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 1,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 2,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 3,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 4,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 5,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 6,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 7,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 8,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 9,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 10,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 11,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 12,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 13,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 14,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 15,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 16,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 17,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 18,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 19,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 1,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 6,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 7,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 12,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 13,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 14,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 0,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 1,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 2,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 3,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 4,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 5,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 6,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 7,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 8,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 9,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 10,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 11,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 12,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 13,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 14,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 15,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 16,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 17,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 18,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 19,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 0,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 1,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 2,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 3,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 4,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 5,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 6,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 7,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 8,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 9,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 10,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 11,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 12,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 13,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 14,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 15,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 16,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 17,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 18,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 19,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 0,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 1,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 2,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 3,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 4,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 5,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 6,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 7,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 8,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 9,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 10,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 11,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 12,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 13,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 15,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 16,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 17,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 18,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "gable",
+   "seed": 19,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 0,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 1,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 2,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 3,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 4,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 5,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 6,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 7,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 8,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 9,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 10,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 11,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 12,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 13,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 14,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 15,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 16,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 17,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 18,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 19,
+   "sigma": 0.02,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 1,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 6,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 7,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 12,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 13,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 14,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 0,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 1,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 2,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 3,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 4,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 5,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 6,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 7,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 8,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 9,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 10,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 11,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 12,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 13,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 14,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 15,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 16,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 17,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 18,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 19,
+   "sigma": 0.07,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 0,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 1,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 2,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 3,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 4,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 5,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 6,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 7,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 8,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 9,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 10,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 11,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 12,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 13,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 14,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 15,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 16,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 17,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 18,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 19,
+   "sigma": 0.1,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 0,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 1,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 2,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 3,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 4,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 5,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 6,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 7,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 8,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 9,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 10,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 11,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 12,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 13,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 15,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 16,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 17,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 18,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "hip",
+   "seed": 19,
+   "sigma": 0.15,
+   "kits": [
+    "building.hip"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 0,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 1,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 2,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 3,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 4,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 5,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 6,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 7,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 8,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 9,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 10,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 11,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 12,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 13,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 14,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 15,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 16,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 17,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 18,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 19,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 1,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 6,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 7,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 12,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 13,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 14,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 0,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 1,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 2,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 3,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 4,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 5,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 6,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 7,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 8,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 9,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 10,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 11,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 12,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 13,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 14,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 15,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 16,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 17,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 18,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 19,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 0,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 1,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 2,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 3,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 4,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 5,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 6,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 7,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 8,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 9,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 10,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 11,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 12,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 13,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 14,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 15,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 16,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 17,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 18,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 19,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 0,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 1,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 2,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 3,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 4,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 5,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 6,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 7,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 8,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 9,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 10,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 11,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 12,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 13,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 15,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 16,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 17,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 18,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "flat",
+   "seed": 19,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 1,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 6,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 7,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 12,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 13,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.02,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 1,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 6,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 7,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 12,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 13,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 1,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 6,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 7,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 12,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 13,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.07,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 1,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 6,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 7,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 12,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 13,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 0,
+   "sigma": 0.15,
+   "kits": [
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 1,
+   "sigma": 0.15,
+   "kits": [
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 2,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 3,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 4,
+   "sigma": 0.15,
+   "kits": [
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 5,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 6,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 7,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 8,
+   "sigma": 0.15,
+   "kits": [
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 9,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 10,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 11,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 12,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 13,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.shed",
+    "building.shed"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 15,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 16,
+   "sigma": 0.15,
+   "kits": [
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 17,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 18,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "outshot",
+   "seed": 19,
+   "sigma": 0.15,
+   "kits": [
+    "building.gable"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 0,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 1,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 2,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 3,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 4,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 5,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 6,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 7,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 8,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 9,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 10,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 11,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 12,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 13,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 14,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 15,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 16,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 17,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 18,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 19,
+   "sigma": 0.02,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 0,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 1,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 2,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 3,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 4,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 5,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 6,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 7,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 8,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 9,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 10,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 11,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 12,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 13,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 14,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 15,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 16,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 17,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 18,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 19,
+   "sigma": 0.05,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 0,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 1,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 2,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 3,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 4,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 5,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 6,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 7,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 8,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 9,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 10,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 11,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 12,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 13,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 14,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 15,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 16,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 17,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 18,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 19,
+   "sigma": 0.07,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 0,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 1,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 2,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 3,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 4,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 5,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 6,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 7,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "needs-review"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 8,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 9,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 10,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 11,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 12,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 13,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 14,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 15,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 16,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 17,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 18,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 19,
+   "sigma": 0.1,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 0,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 1,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 2,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 3,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 4,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 5,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 6,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 7,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 8,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 9,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 10,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 11,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 12,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 13,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 14,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 15,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 16,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 17,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 18,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  },
+  {
+   "fixture": "stepped",
+   "seed": 19,
+   "sigma": 0.15,
+   "kits": [
+    "building.flat",
+    "building.flat"
+   ],
+   "error": null
+  }
+ ]
+}

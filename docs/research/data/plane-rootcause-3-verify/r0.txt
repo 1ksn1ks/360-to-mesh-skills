@@ -1,0 +1,24 @@
+    (skipped: no --blender)
+  ok    test_card_check_on_built_models
+  ok    test_crop_reads_only_the_box
+  ok    test_deterministic
+  ok    test_fixture_card_does_not_depend_on_order
+  ok    test_gable_numbers
+  ok    test_gable_with_outshot_and_stepped_flats
+  ok    test_hip_and_flat
+  ok    test_kit_registry
+  FAIL  test_known_bad_chimney_is_not_a_part AssertionError (0, ['building.flat', 'building.gable'], [])
+  ok    test_known_bad_fixture_without_generator
+  ok    test_known_bad_fold_is_not_one_plane
+  ok    test_known_bad_no_ridge_strip
+  ok    test_known_bad_noise_above_fixed_limit_finds_planes
+  ok    test_l_plan_is_needs_review
+  ok    test_missing_open3d_exits_2
+  FAIL  test_noise_sweep AssertionError ('outshot', 0.1, ['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])
+  ok    test_opposed_sheds_are_flagged
+  ok    test_overhang_sweep
+  ok    test_review_pause_holds_unapproved_cards
+  ok    test_schema_and_review_flag
+  FAIL  test_shapes_on_five_seeds AssertionError outshot seed 2 sigma 0.07: {'cx': -0.006, 'cy': -0.529, 'yaw_deg': 180.0, 'length': 10.053, 'width': 7.062, 'ground_z': -0.016, 'pitch_deg': 40.07, 'eave_over': np.float64(0.436), 'wall_h': np.float64(2.974), 'gable_over': np.float64(0.334)}
+  FAIL  test_small_patches_are_not_parts AssertionError (['building.flat', 'building.gable'], [{'id': 0, 'tilt_deg': 35.0, 'points': 2564, 'normal': [0.0001, 0.5738, 0.819]}, {'id': 1, 'tilt_deg': 35.0, 'points': 2676, 'normal': [0.0001, -0.5734, 0.8193]}, {'id': 2, 'tilt_deg': 0.5, 'points': 119, 'normal': [0.0088, -0.0, 1.0]}])
+FAILED: 4

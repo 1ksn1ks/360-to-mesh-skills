@@ -1,0 +1,24 @@
+    (skipped: no --blender)
+  ok    test_card_check_on_built_models
+  ok    test_crop_reads_only_the_box
+  ok    test_deterministic
+  ok    test_fixture_card_does_not_depend_on_order
+  ok    test_gable_numbers
+  ok    test_gable_with_outshot_and_stepped_flats
+  ok    test_hip_and_flat
+  ok    test_kit_registry
+  ok    test_known_bad_chimney_is_not_a_part
+  ok    test_known_bad_fixture_without_generator
+  ok    test_known_bad_fold_is_not_one_plane
+  ok    test_known_bad_no_ridge_strip
+  ok    test_known_bad_noise_above_fixed_limit_finds_planes
+  ok    test_l_plan_is_needs_review
+  ok    test_missing_open3d_exits_2
+  FAIL  test_noise_sweep AssertionError ('outshot', 0.15, ['building.gable'], [])
+  ok    test_opposed_sheds_are_flagged
+  ok    test_overhang_sweep
+  ok    test_review_pause_holds_unapproved_cards
+  ok    test_schema_and_review_flag
+  FAIL  test_shapes_on_five_seeds AssertionError stepped seed 0 sigma 0.02: {'cx': -3.998, 'cy': -0.019, 'yaw_deg': 87.0, 'length': 8.251, 'width': 8.483, 'ground_z': 0.004, 'wall_h': 5.888}
+  ok    test_small_patches_are_not_parts
+FAILED: 2

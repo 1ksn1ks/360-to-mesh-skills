@@ -1,0 +1,187 @@
+== P1 chimney: B8 seeds 0-4 and the small-patch fixture, sigma 0.02
+B8 seed 0: planes 3, edges ['step', 'ridge'], labels unsettled True
+  plane 0: points 2570, tilt 35.0, band 0.059
+  plane 1: points 2652, tilt 35.0, band 0.058
+  plane 2: points 130, tilt 1.3, band 0.055, in lid box 86, outside 44, outside median |y| 0.668, x span -5.06..4.98
+  group [0, 1]: touched-cell area 76.5 m2, won-cell area 75.75 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 7.0 m2, won-cell area 1.25 m2 (min_part_m2 6.0)
+  card kits ['building.flat', 'building.gable'], minor []
+B8 seed 1: planes 3, edges ['step', 'ridge'], labels unsettled True
+  plane 0: points 2566, tilt 35.0, band 0.058
+  plane 1: points 2667, tilt 35.0, band 0.061
+  plane 2: points 104, tilt 0.1, band 0.056, in lid box 88, outside 16, outside median |y| 0.693, x span -2.44..2.27
+  group [0, 1]: touched-cell area 76.25 m2, won-cell area 75.5 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 4.5 m2, won-cell area 1.5 m2 (min_part_m2 6.0)
+  card kits ['building.gable'], minor [{'planes': [2], 'area_m2': 4.5}]
+B8 seed 2: planes 3, edges ['step', 'ridge'], labels unsettled False
+  plane 0: points 2536, tilt 35.0, band 0.059
+  plane 1: points 2673, tilt 35.0, band 0.060
+  plane 2: points 110, tilt 1.2, band 0.047, in lid box 85, outside 25, outside median |y| 0.821, x span -5.41..2.51
+  group [0, 1]: touched-cell area 76.25 m2, won-cell area 75.25 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 5.75 m2, won-cell area 1.75 m2 (min_part_m2 6.0)
+  card kits ['building.gable'], minor [{'planes': [2], 'area_m2': 5.75}]
+B8 seed 3: planes 3, edges ['step', 'ridge'], labels unsettled False
+  plane 0: points 2665, tilt 35.0, band 0.059
+  plane 1: points 2564, tilt 35.0, band 0.058
+  plane 2: points 133, tilt 0.3, band 0.056, in lid box 90, outside 43, outside median |y| 0.716, x span -5.35..5.25
+  group [0, 1]: touched-cell area 76.25 m2, won-cell area 75.75 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 7.25 m2, won-cell area 1.25 m2 (min_part_m2 6.0)
+  card kits ['building.flat', 'building.gable'], minor []
+B8 seed 4: planes 3, edges ['step', 'ridge'], labels unsettled False
+  plane 0: points 2588, tilt 35.0, band 0.059
+  plane 1: points 2658, tilt 35.0, band 0.058
+  plane 2: points 103, tilt 0.3, band 0.058, in lid box 90, outside 13, outside median |y| 0.701, x span 0.54..3.83
+  group [0, 1]: touched-cell area 76.5 m2, won-cell area 75.5 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 4.0 m2, won-cell area 1.5 m2 (min_part_m2 6.0)
+  card kits ['building.gable'], minor [{'planes': [2], 'area_m2': 4.0}]
+small patch: planes 3, edges ['step', 'ridge'], labels unsettled False
+  plane 0: points 2564, tilt 35.0, band 0.057
+  plane 1: points 2676, tilt 35.0, band 0.059
+  plane 2: points 119, tilt 0.5, band 0.065, in lid box 87, outside 32, outside median |y| 0.672, x span -5.10..2.01
+  group [0, 1]: touched-cell area 76.25 m2, won-cell area 75.75 m2 (min_part_m2 6.0)
+  group [2]: touched-cell area 6.0 m2, won-cell area 1.25 m2 (min_part_m2 6.0)
+  card kits ['building.flat', 'building.gable'], minor []
+== P2 outshot: G2 seeds 0-4
+G2 seed 0 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2878, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.138 cy 0.007 yaw 0.01 raw ridge yaw 0.0107; labels unsettled False
+G2 seed 0 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 3019, below y -3.5: 117 (median y -4.68), smaller extent 6.22; valley sample median y []; gable width 6.279 cy -0.112 yaw 0.0 raw ridge yaw 0.0035; labels unsettled False
+G2 seed 1 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2889, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.149 cy -0.022 yaw 180.0 raw ridge yaw 179.9982; labels unsettled False
+G2 seed 1 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 2927, below y -3.5: 2 (median y -3.55), smaller extent 4.48; valley sample median y []; gable width 6.252 cy -0.014 yaw 0.02 raw ridge yaw 0.0191; labels unsettled False
+G2 seed 2 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2888, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.148 cy 0.008 yaw 179.99 raw ridge yaw 179.9937; labels unsettled False
+G2 seed 2 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3018, below y -3.5: 125 (median y -4.69), smaller extent 6.21; valley sample median y []; gable width 7.062 cy -0.529 yaw 180.0 raw ridge yaw 179.9969; labels unsettled False
+G2 seed 3 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2889, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.146 cy -0.011 yaw 180.0 raw ridge yaw 179.9974; labels unsettled False
+G2 seed 3 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 2915, below y -3.5: 1 (median y -3.52), smaller extent 4.43; valley sample median y []; gable width 6.249 cy -0.007 yaw 0.01 raw ridge yaw 0.0141; labels unsettled False
+G2 seed 4 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2885, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.148 cy 0.02 yaw 180.0 raw ridge yaw 179.9953; labels unsettled False
+G2 seed 4 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 3089, below y -3.5: 166 (median y -4.68), smaller extent 6.36; valley sample median y []; gable width 7.15 cy -0.643 yaw 179.99 raw ridge yaw 179.9946; labels unsettled False
+== P2 outshot: the noise-sweep clouds
+noise sweep sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2885, below y -3.5: 0, smaller extent 4.41; valley sample median y []; gable width 6.144 cy 0.002 yaw 179.99 raw ridge yaw 179.9867; labels unsettled False
+noise sweep sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2926, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.211 cy -0.016 yaw 179.99 raw ridge yaw 179.9949; labels unsettled False
+noise sweep sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3083, below y -3.5: 159 (median y -4.65), smaller extent 6.30; valley sample median y []; gable width 7.009 cy -0.632 yaw 179.97 raw ridge yaw 179.9718; labels unsettled False
+noise sweep sigma 0.1: kits ['needs-review']; south face 1: points 3117, below y -3.5: 201 (median y -4.65), smaller extent 6.42; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9456; labels unsettled False
+noise sweep sigma 0.15: kits ['building.gable']; south face 1: points 4336, below y -3.5: 1474 (median y -5.04), smaller extent 8.00; valley sample median y []; gable width 9.267 cy -1.445 yaw 0.09 raw ridge yaw 0.0866; labels unsettled True
+== P2 outshot: the 20-seed sweep clouds
+sweep seed 0 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2886, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.143 cy 0.007 yaw 179.99 raw ridge yaw 179.9906; labels unsettled False
+sweep seed 1 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2878, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.147 cy 0.0 yaw 0.01 raw ridge yaw 0.0061; labels unsettled False
+sweep seed 2 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2892, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.147 cy 0.008 yaw 0.0 raw ridge yaw 0.001; labels unsettled False
+sweep seed 3 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2884, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.146 cy 0.007 yaw 179.99 raw ridge yaw 179.9949; labels unsettled False
+sweep seed 4 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2891, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.143 cy -0.008 yaw 0.01 raw ridge yaw 0.0082; labels unsettled False
+sweep seed 5 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2868, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.144 cy 0.005 yaw 0.01 raw ridge yaw 0.0137; labels unsettled False
+sweep seed 6 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2883, below y -3.5: 0, smaller extent 4.47; valley sample median y []; gable width 6.145 cy 0.0 yaw 180.0 raw ridge yaw 179.9996; labels unsettled False
+sweep seed 7 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2887, below y -3.5: 0, smaller extent 4.46; valley sample median y []; gable width 6.149 cy -0.003 yaw 0.02 raw ridge yaw 0.0199; labels unsettled False
+sweep seed 8 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2887, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.146 cy -0.01 yaw 0.0 raw ridge yaw 0.0012; labels unsettled False
+sweep seed 9 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2876, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.15 cy 0.001 yaw 0.0 raw ridge yaw 0.0011; labels unsettled False
+sweep seed 10 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2875, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.145 cy 0.003 yaw 0.0 raw ridge yaw 0.0038; labels unsettled False
+sweep seed 11 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2877, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.149 cy -0.007 yaw 179.99 raw ridge yaw 179.9932; labels unsettled False
+sweep seed 12 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2888, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.147 cy -0.0 yaw 180.0 raw ridge yaw 179.9965; labels unsettled False
+sweep seed 13 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2880, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.137 cy 0.019 yaw 0.0 raw ridge yaw 0.0011; labels unsettled False
+sweep seed 14 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 0: points 2890, below y -3.5: 0, smaller extent 4.41; valley sample median y []; gable width 6.146 cy 0.008 yaw 180.0 raw ridge yaw 179.9963; labels unsettled True
+sweep seed 15 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2887, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.155 cy 0.001 yaw 0.01 raw ridge yaw 0.0073; labels unsettled False
+sweep seed 16 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2884, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.144 cy 0.0 yaw 0.02 raw ridge yaw 0.0154; labels unsettled False
+sweep seed 17 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2883, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.149 cy -0.009 yaw 0.0 raw ridge yaw 0.0011; labels unsettled False
+sweep seed 18 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 1: points 2888, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.142 cy 0.01 yaw 0.01 raw ridge yaw 0.0101; labels unsettled False
+sweep seed 19 sigma 0.02: kits ['building.gable', 'building.outshot']; south face 2: points 2881, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.143 cy 0.009 yaw 179.99 raw ridge yaw 179.9913; labels unsettled False
+sweep seed 0 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2907, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.209 cy 0.006 yaw 179.98 raw ridge yaw 179.9753; labels unsettled False
+sweep seed 1 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2913, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.204 cy -0.004 yaw 179.98 raw ridge yaw 179.9843; labels unsettled True
+sweep seed 2 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2913, below y -3.5: 1 (median y -3.52), smaller extent 4.42; valley sample median y []; gable width 6.218 cy 0.007 yaw 180.0 raw ridge yaw 179.9993; labels unsettled False
+sweep seed 3 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2912, below y -3.5: 1 (median y -3.52), smaller extent 4.44; valley sample median y []; gable width 6.218 cy 0.004 yaw 179.98 raw ridge yaw 179.9848; labels unsettled False
+sweep seed 4 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2915, below y -3.5: 0, smaller extent 4.48; valley sample median y []; gable width 6.205 cy -0.005 yaw 179.99 raw ridge yaw 179.9936; labels unsettled False
+sweep seed 5 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2895, below y -3.5: 1 (median y -3.50), smaller extent 4.42; valley sample median y []; gable width 6.199 cy 0.007 yaw 0.0 raw ridge yaw 0.0012; labels unsettled False
+sweep seed 6 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2902, below y -3.5: 2 (median y -3.52), smaller extent 4.46; valley sample median y []; gable width 6.205 cy 0.009 yaw 0.01 raw ridge yaw 0.0098; labels unsettled False
+sweep seed 7 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2894, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.209 cy -0.01 yaw 180.0 raw ridge yaw 179.9968; labels unsettled False
+sweep seed 8 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2912, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.204 cy -0.012 yaw 0.01 raw ridge yaw 0.0088; labels unsettled False
+sweep seed 9 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2900, below y -3.5: 2 (median y -3.51), smaller extent 4.45; valley sample median y []; gable width 6.223 cy 0.003 yaw 0.02 raw ridge yaw 0.02; labels unsettled False
+sweep seed 10 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2901, below y -3.5: 2 (median y -3.52), smaller extent 4.43; valley sample median y []; gable width 6.208 cy 0.0 yaw 179.99 raw ridge yaw 179.9913; labels unsettled False
+sweep seed 11 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2905, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.214 cy -0.015 yaw 0.04 raw ridge yaw 0.0443; labels unsettled False
+sweep seed 12 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2933, below y -3.5: 0, smaller extent 4.45; valley sample median y []; gable width 6.21 cy 0.005 yaw 179.96 raw ridge yaw 179.9586; labels unsettled False
+sweep seed 13 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2908, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.189 cy 0.019 yaw 0.04 raw ridge yaw 0.0379; labels unsettled False
+sweep seed 14 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2911, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.203 cy 0.002 yaw 179.97 raw ridge yaw 179.9719; labels unsettled False
+sweep seed 15 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2904, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.215 cy -0.006 yaw 179.99 raw ridge yaw 179.9903; labels unsettled False
+sweep seed 16 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 0: points 2910, below y -3.5: 0, smaller extent 4.43; valley sample median y []; gable width 6.208 cy -0.003 yaw 0.03 raw ridge yaw 0.033; labels unsettled True
+sweep seed 17 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2893, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.21 cy -0.015 yaw 0.04 raw ridge yaw 0.041; labels unsettled True
+sweep seed 18 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 1: points 2916, below y -3.5: 0, smaller extent 4.42; valley sample median y []; gable width 6.206 cy 0.016 yaw 0.03 raw ridge yaw 0.0286; labels unsettled False
+sweep seed 19 sigma 0.05: kits ['building.gable', 'building.outshot']; south face 2: points 2917, below y -3.5: 0, smaller extent 4.44; valley sample median y []; gable width 6.219 cy 0.012 yaw 179.99 raw ridge yaw 179.9929; labels unsettled False
+sweep seed 0 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3043, below y -3.5: 145 (median y -4.71), smaller extent 6.40; valley sample median y []; gable width 7.312 cy -0.644 yaw 0.02 raw ridge yaw 0.0205; labels unsettled True
+sweep seed 1 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 3077, below y -3.5: 155 (median y -4.73), smaller extent 6.38; valley sample median y []; gable width 7.19 cy -0.678 yaw 0.01 raw ridge yaw 0.0145; labels unsettled False
+sweep seed 2 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3046, below y -3.5: 140 (median y -4.67), smaller extent 6.31; valley sample median y []; gable width 6.996 cy -0.593 yaw 0.09 raw ridge yaw 0.0859; labels unsettled False
+sweep seed 3 sigma 0.07: kits ['needs-review']; south face 0: points 3068, below y -3.5: 156 (median y -4.65), smaller extent 6.30; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0072; labels unsettled False
+sweep seed 4 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 2933, below y -3.5: 1 (median y -3.53), smaller extent 4.47; valley sample median y []; gable width 6.243 cy -0.014 yaw 0.01 raw ridge yaw 0.0052; labels unsettled False
+sweep seed 5 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 3034, below y -3.5: 146 (median y -4.69), smaller extent 6.33; valley sample median y []; gable width 7.261 cy -0.621 yaw 0.07 raw ridge yaw 0.0734; labels unsettled False
+sweep seed 6 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 3063, below y -3.5: 157 (median y -4.69), smaller extent 6.35; valley sample median y []; gable width 7.11 cy -0.644 yaw 179.95 raw ridge yaw 179.9491; labels unsettled False
+sweep seed 7 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 3059, below y -3.5: 144 (median y -4.68), smaller extent 6.31; valley sample median y []; gable width 6.811 cy -0.603 yaw 0.04 raw ridge yaw 0.037; labels unsettled False
+sweep seed 8 sigma 0.07: kits ['needs-review']; south face 1: points 3087, below y -3.5: 156 (median y -4.68), smaller extent 6.35; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0545; labels unsettled False
+sweep seed 9 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 2928, below y -3.5: 3 (median y -3.54), smaller extent 4.45; valley sample median y []; gable width 6.265 cy -0.0 yaw 179.97 raw ridge yaw 179.9723; labels unsettled False
+sweep seed 10 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 2915, below y -3.5: 4 (median y -3.54), smaller extent 4.43; valley sample median y []; gable width 6.262 cy 0.006 yaw 179.97 raw ridge yaw 179.9664; labels unsettled False
+sweep seed 11 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 3085, below y -3.5: 146 (median y -4.69), smaller extent 6.34; valley sample median y []; gable width 7.054 cy -0.627 yaw 0.02 raw ridge yaw 0.0158; labels unsettled False
+sweep seed 12 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3093, below y -3.5: 151 (median y -4.64), smaller extent 6.30; valley sample median y []; gable width 7.359 cy -0.602 yaw 0.02 raw ridge yaw 0.0207; labels unsettled False
+sweep seed 13 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3093, below y -3.5: 168 (median y -4.69), smaller extent 6.36; valley sample median y []; gable width 7.177 cy -0.643 yaw 0.06 raw ridge yaw 0.0629; labels unsettled False
+sweep seed 14 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 0: points 3075, below y -3.5: 151 (median y -4.65), smaller extent 6.26; valley sample median y []; gable width 7.152 cy -0.61 yaw 0.02 raw ridge yaw 0.0155; labels unsettled False
+sweep seed 15 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 3053, below y -3.5: 130 (median y -4.67), smaller extent 6.29; valley sample median y []; gable width 6.908 cy -0.563 yaw 0.03 raw ridge yaw 0.0282; labels unsettled False
+sweep seed 16 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 2929, below y -3.5: 3 (median y -3.54), smaller extent 4.45; valley sample median y []; gable width 6.252 cy 0.002 yaw 0.05 raw ridge yaw 0.0534; labels unsettled False
+sweep seed 17 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 2910, below y -3.5: 2 (median y -3.52), smaller extent 4.46; valley sample median y []; gable width 6.266 cy -0.016 yaw 0.04 raw ridge yaw 0.045; labels unsettled False
+sweep seed 18 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 1: points 3070, below y -3.5: 153 (median y -4.71), smaller extent 6.38; valley sample median y []; gable width 7.257 cy -0.647 yaw 0.06 raw ridge yaw 0.0633; labels unsettled False
+sweep seed 19 sigma 0.07: kits ['building.gable', 'building.outshot']; south face 2: points 3055, below y -3.5: 152 (median y -4.67), smaller extent 6.39; valley sample median y []; gable width 6.957 cy -0.633 yaw 179.97 raw ridge yaw 179.9688; labels unsettled False
+sweep seed 0 sigma 0.1: kits ['needs-review']; south face 1: points 3121, below y -3.5: 217 (median y -4.70), smaller extent 6.58; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9747; labels unsettled False
+sweep seed 1 sigma 0.1: kits ['needs-review']; south face 0: points 3110, below y -3.5: 222 (median y -4.65), smaller extent 6.43; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.8876; labels unsettled True
+sweep seed 2 sigma 0.1: kits ['needs-review']; south face 2: points 3144, below y -3.5: 246 (median y -4.66), smaller extent 6.52; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9299; labels unsettled False
+sweep seed 3 sigma 0.1: kits ['needs-review']; south face 0: points 3143, below y -3.5: 236 (median y -4.68), smaller extent 6.48; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0138; labels unsettled False
+sweep seed 4 sigma 0.1: kits ['needs-review']; south face 1: points 3146, below y -3.5: 238 (median y -4.72), smaller extent 6.58; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0106; labels unsettled False
+sweep seed 5 sigma 0.1: kits ['needs-review']; south face 0: points 3135, below y -3.5: 247 (median y -4.72), smaller extent 6.53; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0519; labels unsettled True
+sweep seed 6 sigma 0.1: kits ['needs-review']; south face 1: points 3122, below y -3.5: 234 (median y -4.65), smaller extent 6.45; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0551; labels unsettled False
+sweep seed 7 sigma 0.1: kits ['needs-review']; south face 0: points 3097, below y -3.5: 221 (median y -4.73), smaller extent 6.58; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9265; labels unsettled True
+sweep seed 8 sigma 0.1: kits ['needs-review']; south face 1: points 3156, below y -3.5: 249 (median y -4.71), smaller extent 6.58; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0063; labels unsettled False
+sweep seed 9 sigma 0.1: kits ['needs-review']; south face 0: points 3128, below y -3.5: 226 (median y -4.66), smaller extent 6.51; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0281; labels unsettled False
+sweep seed 10 sigma 0.1: kits ['needs-review']; south face 2: points 3152, below y -3.5: 244 (median y -4.69), smaller extent 6.57; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0546; labels unsettled False
+sweep seed 11 sigma 0.1: kits ['needs-review']; south face 0: points 3136, below y -3.5: 230 (median y -4.64), smaller extent 6.42; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0631; labels unsettled True
+sweep seed 12 sigma 0.1: kits ['needs-review']; south face 2: points 3131, below y -3.5: 232 (median y -4.64), smaller extent 6.45; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0893; labels unsettled False
+sweep seed 13 sigma 0.1: kits ['needs-review']; south face 2: points 3145, below y -3.5: 236 (median y -4.63), smaller extent 6.43; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0297; labels unsettled True
+sweep seed 14 sigma 0.1: kits ['needs-review']; south face 0: points 3157, below y -3.5: 216 (median y -4.68), smaller extent 6.54; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9989; labels unsettled False
+sweep seed 15 sigma 0.1: kits ['needs-review']; south face 1: points 3123, below y -3.5: 220 (median y -4.65), smaller extent 6.42; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9652; labels unsettled True
+sweep seed 16 sigma 0.1: kits ['needs-review']; south face 0: points 3134, below y -3.5: 229 (median y -4.67), smaller extent 6.51; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.974; labels unsettled False
+sweep seed 17 sigma 0.1: kits ['needs-review']; south face 2: points 3108, below y -3.5: 221 (median y -4.67), smaller extent 6.43; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9992; labels unsettled False
+sweep seed 18 sigma 0.1: kits ['building.gable', 'building.outshot']; south face 0: points 3115, below y -3.5: 221 (median y -4.66), smaller extent 6.45; valley sample median y []; gable width 7.302 cy -0.688 yaw 180.0 raw ridge yaw 179.9984; labels unsettled True
+sweep seed 19 sigma 0.1: kits ['needs-review']; south face 2: points 3171, below y -3.5: 260 (median y -4.68), smaller extent 6.57; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9323; labels unsettled False
+sweep seed 0 sigma 0.15: kits ['needs-review']; south face 0: points 3224, below y -3.5: 482 (median y -4.74), smaller extent 7.12; valley sample median y [-4.25]; gable width None cy None yaw None raw ridge yaw 179.9457; labels unsettled True
+sweep seed 1 sigma 0.15: kits ['needs-review']; south face 0: points 2573, below y -3.5: 368 (median y -4.94), smaller extent 7.30; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9115; labels unsettled True
+sweep seed 2 sigma 0.15: kits ['building.gable']; south face 1: points 4391, below y -3.5: 1551 (median y -5.00), smaller extent 8.06; valley sample median y []; gable width 9.268 cy -1.451 yaw 179.99 raw ridge yaw 179.9889; labels unsettled False
+sweep seed 3 sigma 0.15: kits ['building.gable']; south face 0: points 4373, below y -3.5: 1491 (median y -5.02), smaller extent 8.01; valley sample median y []; gable width 9.252 cy -1.444 yaw 179.96 raw ridge yaw 179.9631; labels unsettled False
+sweep seed 4 sigma 0.15: kits ['needs-review']; south face 1: points 2497, below y -3.5: 305 (median y -4.88), smaller extent 7.09; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.1265; labels unsettled True
+sweep seed 5 sigma 0.15: kits ['needs-review']; south face 0: points 3104, below y -3.5: 370 (median y -4.72), smaller extent 6.89; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.8344; labels unsettled False
+sweep seed 6 sigma 0.15: kits ['needs-review']; south face 1: points 3070, below y -3.5: 362 (median y -4.66), smaller extent 6.75; valley sample median y [-4.12]; gable width None cy None yaw None raw ridge yaw 179.9691; labels unsettled True
+sweep seed 7 sigma 0.15: kits ['building.gable']; south face 0: points 4333, below y -3.5: 1463 (median y -5.10), smaller extent 8.03; valley sample median y []; gable width 9.254 cy -1.455 yaw 0.05 raw ridge yaw 0.0549; labels unsettled False
+sweep seed 8 sigma 0.15: kits ['needs-review']; south face 1: points 2492, below y -3.5: 297 (median y -4.78), smaller extent 6.81; valley sample median y [-4.25]; gable width None cy None yaw None raw ridge yaw 0.017; labels unsettled True
+sweep seed 9 sigma 0.15: kits ['needs-review']; south face 2: points 3164, below y -3.5: 402 (median y -4.67), smaller extent 6.91; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0784; labels unsettled True
+sweep seed 10 sigma 0.15: kits ['needs-review']; south face 2: points 3118, below y -3.5: 334 (median y -4.69), smaller extent 6.73; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9866; labels unsettled False
+sweep seed 11 sigma 0.15: kits ['building.gable']; south face 1: points 4379, below y -3.5: 1501 (median y -5.05), smaller extent 8.04; valley sample median y []; gable width 9.255 cy -1.462 yaw 179.99 raw ridge yaw 179.9895; labels unsettled False
+sweep seed 12 sigma 0.15: kits ['needs-review']; south face 2: points 3148, below y -3.5: 358 (median y -4.77), smaller extent 6.93; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.9303; labels unsettled True
+sweep seed 13 sigma 0.15: kits ['needs-review']; south face 1: points 3169, below y -3.5: 383 (median y -4.74), smaller extent 6.88; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.0531; labels unsettled True
+sweep seed 14 sigma 0.15: kits ['building.shed', 'building.shed']; south face 1: points 2929, below y -3.5: 800 (median y -5.73), smaller extent 7.49; valley sample median y []; gable width None cy None yaw None raw ridge yaw None; labels unsettled True
+sweep seed 15 sigma 0.15: kits ['building.gable']; south face 1: points 4348, below y -3.5: 1528 (median y -5.07), smaller extent 8.01; valley sample median y []; gable width 9.268 cy -1.452 yaw 0.02 raw ridge yaw 0.0219; labels unsettled False
+sweep seed 16 sigma 0.15: kits ['building.gable', 'building.shed']; south face 0: points 3176, below y -3.5: 826 (median y -4.96), smaller extent 7.35; south face 1: points 720, below y -3.5: 356 (median y -3.92), smaller extent 5.77; valley sample median y []; gable width 9.143 cy -1.108 yaw 179.91 raw ridge yaw 179.9076; labels unsettled True
+sweep seed 17 sigma 0.15: kits ['needs-review']; south face 1: points 3101, below y -3.5: 357 (median y -4.75), smaller extent 6.87; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 179.928; labels unsettled False
+sweep seed 18 sigma 0.15: kits ['needs-review']; south face 2: points 2920, below y -3.5: 411 (median y -4.89), smaller extent 7.16; valley sample median y [-4.5]; gable width None cy None yaw None raw ridge yaw 0.1291; labels unsettled True
+sweep seed 19 sigma 0.15: kits ['building.gable']; south face 1: points 4358, below y -3.5: 1509 (median y -4.94), smaller extent 7.98; valley sample median y []; gable width 9.243 cy -1.414 yaw 0.06 raw ridge yaw 0.0644; labels unsettled True
+== P3 normals on the outshot sweep clouds, seeds 0-4
+sigma 0.02 seed 0: south face median angle 2.8 deg (p95 9.0); lean-to median 2.7 (p95 7.4); lean-to points within 15 deg of the face normal 0.6% of 1259
+sigma 0.02 seed 1: south face median angle 2.8 deg (p95 9.2); lean-to median 2.8 (p95 7.9); lean-to points within 15 deg of the face normal 0.3% of 1311
+sigma 0.02 seed 2: south face median angle 2.9 deg (p95 10.9); lean-to median 2.8 (p95 8.6); lean-to points within 15 deg of the face normal 1.2% of 1286
+sigma 0.02 seed 3: south face median angle 3.0 deg (p95 13.4); lean-to median 2.6 (p95 8.3); lean-to points within 15 deg of the face normal 0.3% of 1276
+sigma 0.02 seed 4: south face median angle 2.8 deg (p95 10.4); lean-to median 2.8 (p95 7.5); lean-to points within 15 deg of the face normal 0.2% of 1258
+sigma 0.05 seed 0: south face median angle 3.3 deg (p95 8.2); lean-to median 2.9 (p95 7.0); lean-to points within 15 deg of the face normal 0.2% of 1246
+sigma 0.05 seed 1: south face median angle 3.2 deg (p95 8.1); lean-to median 3.3 (p95 6.4); lean-to points within 15 deg of the face normal 0.2% of 1298
+sigma 0.05 seed 2: south face median angle 3.2 deg (p95 8.3); lean-to median 3.2 (p95 7.2); lean-to points within 15 deg of the face normal 0.0% of 1277
+sigma 0.05 seed 3: south face median angle 3.3 deg (p95 7.7); lean-to median 3.2 (p95 6.7); lean-to points within 15 deg of the face normal 0.0% of 1272
+sigma 0.05 seed 4: south face median angle 3.4 deg (p95 7.2); lean-to median 3.1 (p95 6.9); lean-to points within 15 deg of the face normal 0.2% of 1263
+sigma 0.07 seed 0: south face median angle 4.5 deg (p95 10.7); lean-to median 4.4 (p95 9.5); lean-to points within 15 deg of the face normal 0.5% of 1254
+sigma 0.07 seed 1: south face median angle 4.8 deg (p95 10.2); lean-to median 4.8 (p95 11.1); lean-to points within 15 deg of the face normal 1.1% of 1301
+sigma 0.07 seed 2: south face median angle 4.7 deg (p95 11.3); lean-to median 4.6 (p95 10.1); lean-to points within 15 deg of the face normal 1.2% of 1290
+sigma 0.07 seed 3: south face median angle 4.7 deg (p95 10.1); lean-to median 4.4 (p95 10.8); lean-to points within 15 deg of the face normal 0.9% of 1278
+sigma 0.07 seed 4: south face median angle 4.6 deg (p95 10.3); lean-to median 4.6 (p95 10.7); lean-to points within 15 deg of the face normal 0.9% of 1265
+sigma 0.1 seed 0: south face median angle 6.4 deg (p95 15.5); lean-to median 6.3 (p95 15.1); lean-to points within 15 deg of the face normal 1.9% of 1244
+sigma 0.1 seed 1: south face median angle 6.4 deg (p95 14.5); lean-to median 6.9 (p95 16.0); lean-to points within 15 deg of the face normal 3.2% of 1288
+sigma 0.1 seed 2: south face median angle 6.8 deg (p95 15.3); lean-to median 7.1 (p95 16.8); lean-to points within 15 deg of the face normal 4.6% of 1261
+sigma 0.1 seed 3: south face median angle 6.8 deg (p95 16.4); lean-to median 7.6 (p95 16.3); lean-to points within 15 deg of the face normal 3.6% of 1271
+sigma 0.1 seed 4: south face median angle 6.7 deg (p95 15.8); lean-to median 6.8 (p95 15.6); lean-to points within 15 deg of the face normal 5.4% of 1245
+sigma 0.15 seed 0: south face median angle 10.1 deg (p95 24.2); lean-to median 11.5 (p95 26.1); lean-to points within 15 deg of the face normal 8.6% of 1208
+sigma 0.15 seed 1: south face median angle 9.8 deg (p95 23.3); lean-to median 11.3 (p95 27.3); lean-to points within 15 deg of the face normal 10.3% of 1265
+sigma 0.15 seed 2: south face median angle 10.2 deg (p95 24.4); lean-to median 10.0 (p95 26.7); lean-to points within 15 deg of the face normal 7.3% of 1266
+sigma 0.15 seed 3: south face median angle 10.4 deg (p95 27.7); lean-to median 10.2 (p95 27.8); lean-to points within 15 deg of the face normal 9.6% of 1232
+sigma 0.15 seed 4: south face median angle 9.9 deg (p95 25.3); lean-to median 11.3 (p95 25.5); lean-to points within 15 deg of the face normal 11.1% of 1233
