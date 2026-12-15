@@ -899,3 +899,203 @@ onion,Onion,round,crop,0.56,17,collapse,4,4,True,1.0,1.0,1.0,0.584,0.584,0.0,0.2
 operculicarya-pachypus,Operculicarya pachypus,round,broadleaf,3.11,17,collapse,1650,1650,True,1.0,1.0,1.0,2.977,2.977,0.0,1.556,1.556,0.0,822,822,0.0,0.0,False
 orange-bromeliad,Orange Bromeliad,conical,tropical,1.49,17,collapse,1934,1934,True,1.0,1.0,1.0,1.49,1.49,0.0,0.894,0.894,0.0,1934,1934,0.4343,0.0,True
 organ-pipe-cactus,Organ Pipe Cactus,columnar,cactus,4.9,17,collapse,1540,1540,True,1.0,1.0,1.0,4.9,4.9,0.0,2.037,2.037,0.0,1540,1540,0.0,0.0,False
+orchid-tree,Orchid Tree,round,flowering,8.5,17,collapse,5296,2998,True,0.9394,0.92,0.9392,9.349,9.349,0.0,6.054,6.054,0.0,3946,2235,0.0,0.0,False
+oriental-hackberry,Oriental Hackberry,round,broadleaf,8.0,17,collapse,3784,2999,True,0.9515,0.9392,0.9392,7.626,7.626,0.0,4.909,4.909,0.0,2578,2043,0.0,0.0,False
+oriental-plane,Oriental Plane,round,broadleaf,23.0,17,collapse,5862,2999,True,0.7859,0.7659,0.7889,24.71,24.71,0.0,16.343,15.926,-2.55,4410,2256,0.0,-1.81,False
+ostrich-fern,Ostrich Fern,round,fern,1.25,17,collapse,4,4,True,1.0,1.0,1.0,1.303,1.303,0.0,0.908,0.908,0.0,4,4,0.0,0.0,False
+oriental-spruce,Oriental Spruce,conical,conifer,25.0,23,collapse,9782,2999,True,0.8131,0.7759,0.8698,25.869,25.869,0.0,8.178,8.178,0.0,6176,1894,0.0,-1.58,False
+outeniqua-yellowwood,Outeniqua Yellowwood,round,conifer,25.0,23,collapse,12816,2999,True,0.7807,0.764,0.7677,24.941,24.886,-0.22,11.525,11.497,-0.24,10578,2476,0.0,0.32,False
+oxeye-daisy,Oxeye Daisy,round,flower,0.58,17,collapse,4,4,True,1.0,1.0,1.0,0.605,0.605,0.0,0.298,0.298,0.0,4,4,0.0,0.0,False
+overcup-oak,Overcup Oak,round,broadleaf,18.0,17,collapse,7184,2999,True,0.811,0.7859,0.82,19.513,19.513,0.0,9.929,9.828,-1.02,5498,2295,0.0,-0.13,False
+pachypodium-baronii,Pachypodium baronii,columnar,succulent,1.48,17,collapse,964,964,True,1.0,1.0,1.0,1.467,1.467,0.0,0.604,0.604,0.0,964,964,0.0,0.0,False
+pacara-earpod-tree,Pacara Earpod Tree,round,broadleaf,17.83,17,collapse,8164,2999,True,0.835,0.8162,0.8162,17.446,17.446,0.0,14.384,14.384,0.0,6148,2259,0.0,-0.95,False
+pachypodium-brevicaule,Pachypodium brevicaule,round,succulent,0.21,17,collapse,1264,1264,True,1.0,1.0,1.0,0.207,0.207,0.0,0.169,0.169,0.0,1264,1264,0.068,0.0,False
+pachypodium-geayi,Pachypodium geayi,columnar,succulent,5.84,17,collapse,294,294,True,1.0,1.0,1.0,5.84,5.84,0.0,1.134,1.134,0.0,294,294,0.0,0.0,False
+pachypodium-densiflorum,Pachypodium densiflorum,round,succulent,0.86,17,collapse,2518,2518,True,1.0,1.0,1.0,0.852,0.852,0.0,0.555,0.555,0.0,2518,2518,0.0929,0.0,False
+pachypodium-horombense,Pachypodium horombense,columnar,succulent,0.67,17,collapse,754,754,True,1.0,1.0,1.0,0.669,0.669,0.0,0.333,0.333,0.0,754,754,0.0716,0.0,False
+pachypodium-rutenbergianum,Pachypodium rutenbergianum,round,succulent,5.22,17,collapse,1660,1660,True,1.0,1.0,1.0,5.22,5.22,0.0,3.291,3.291,0.0,1660,1660,0.0,0.0,False
+paepalanthus-bromelioides,Paepalanthus bromelioides,round,herb,0.96,17,collapse,2018,2018,True,1.0,1.0,1.0,0.96,0.96,0.0,0.489,0.489,0.0,2018,2018,0.2577,0.0,True
+pacific-silver-fir,Pacific Silver Fir,conical,conifer,27.4,23,collapse,9360,2999,True,0.7404,0.7166,0.8535,28.457,28.37,-0.31,8.134,8.134,0.0,5562,1782,0.0,-2.13,False
+pacific-dogwood,Pacific Dogwood,round,flowering,9.4,17,collapse,5918,2999,True,0.8905,0.868,0.8952,9.215,9.215,0.0,5.681,5.681,0.0,4292,2175,0.0,-2.28,False
+palo-santo,Palo Santo,round,broadleaf,7.91,17,collapse,2008,2008,True,1.0,1.0,1.0,7.802,7.802,0.0,4.634,4.634,0.0,1108,1108,0.0,0.0,False
+pampas-grass,Pampas Grass,round,grass,2.69,17,collapse,4,4,True,1.0,1.0,1.0,2.804,2.804,0.0,1.682,1.682,0.0,4,4,0.0,0.0,False
+panda-plant,Panda Plant,round,succulent,0.38,17,collapse,3096,3000,True,1.0,0.9999,1.0,0.38,0.38,0.0,0.198,0.198,0.0,3096,3000,0.012,0.0,False
+panicle-hydrangea,Panicle Hydrangea,round,shrub,2.47,17,collapse,4990,2999,True,0.9356,0.913,0.9913,2.917,2.898,-0.65,1.786,1.786,0.0,3920,2356,0.0,0.0,False
+paper-birch,Paper Birch,conical,broadleaf,18.0,17,collapse,6112,2998,True,0.903,0.879,0.9579,18.227,18.227,0.0,6.596,6.412,-2.79,4570,2243,0.0,-0.92,False
+papyrus-sedge,Papyrus Sedge,round,marsh,2.64,17,collapse,2336,2336,True,1.0,1.0,1.0,2.575,2.575,0.0,2.058,2.058,0.0,2336,2336,0.0,0.0,False
+paperbark-maple,Paperbark Maple,round,broadleaf,8.8,17,collapse,5860,2999,True,0.8523,0.8343,0.8941,9.669,9.635,-0.35,5.222,5.222,0.0,4366,2235,0.0,0.0,False
+parana-pine,Paraná Pine,round,conifer,25.0,23,collapse,8702,2999,True,0.8738,0.8144,0.8144,27.07,27.07,0.0,13.235,13.235,0.0,5936,2046,0.0,0.0,False
+parrot-heliconia,Parrot Heliconia,round,flower,1.45,17,collapse,4,4,True,1.0,1.0,1.0,1.511,1.511,0.0,0.746,0.746,0.0,4,4,0.0,0.0,False
+parapiptadenia-rigida,Parapiptadenia rigida,round,broadleaf,18.46,17,collapse,4882,2999,True,0.9431,0.9336,0.935,19.65,19.65,0.0,9.12,9.12,0.0,3436,2111,0.0,0.0,False
+paspalum-fasciculatum,Paspalum fasciculatum,round,grass,1.54,17,collapse,4,4,True,1.0,1.0,1.0,1.605,1.605,0.0,0.702,0.702,0.0,4,4,0.0,0.0,False
+peace-lily,Peace Lily,conical,tropical,0.48,17,collapse,254,254,True,1.0,1.0,1.0,0.48,0.48,0.0,0.339,0.339,0.0,254,254,0.0,0.0,False
+patagonian-cypress,Patagonian Cypress,round,conifer,28.5,23,collapse,3982,2999,True,0.9586,0.9518,0.9706,30.142,30.142,0.0,9.34,9.34,0.0,1990,1499,0.0,0.0,False
+pau-terra,Pau-terra,round,broadleaf,9.2,17,collapse,3898,2999,True,0.9632,0.956,0.967,8.999,8.999,0.0,4.418,4.405,-0.3,2758,2122,0.0,0.0,False
+peach-palm,Peach Palm,round,palm,12.9,17,collapse,4316,2999,True,0.8082,0.7911,0.846,12.455,12.442,-0.1,4.348,4.34,-0.2,3536,2457,0.0,-0.32,False
+peach-tree,Peach Tree,round,broadleaf,4.6,17,collapse,4832,2999,True,0.9027,0.8612,0.8612,4.945,4.945,0.0,2.86,2.86,0.0,3536,2195,0.0,-0.15,False
+peanut,Peanut,round,crop,0.36,17,collapse,4,4,True,1.0,1.0,1.0,0.375,0.375,0.0,0.287,0.287,0.0,4,4,0.0,0.0,False
+peachleaf-willow,Peachleaf Willow,round,broadleaf,13.0,17,collapse,6328,2999,True,0.7466,0.7253,0.7779,13.053,13.053,0.0,7.283,7.227,-0.77,4708,2231,0.0,-0.08,False
+pear-tree,Pear Tree,round,broadleaf,6.2,17,collapse,4746,2998,True,0.9326,0.9164,0.9164,6.822,6.822,0.0,2.623,2.618,-0.22,3408,2154,0.0,-1.61,False
+pearl-millet,Pearl Millet,round,crop,1.78,17,collapse,4,4,True,1.0,1.0,1.0,1.855,1.855,0.0,0.646,0.646,0.0,4,4,0.0,0.0,False
+pendulous-sedge,Pendulous Sedge,round,marsh,1.22,17,collapse,1602,1602,True,1.0,1.0,1.0,1.214,1.214,0.0,1.726,1.726,0.0,1602,1602,0.0,0.0,False
+pecan,Pecan,round,broadleaf,24.0,17,collapse,7080,2999,True,0.8969,0.8846,0.902,26.785,26.785,0.0,15.624,15.624,0.0,5466,2316,0.0,-1.45,False
+pequi,Pequi,round,flowering,8.21,17,collapse,6218,2999,True,0.9156,0.9081,0.9081,8.332,8.332,0.0,6.119,6.119,0.0,4712,2273,0.0,-0.57,False
+perriers-baobab,Perrier’s Baobab,round,broadleaf,10.8,17,collapse,1842,1842,True,1.0,1.0,1.0,12.124,12.124,0.0,4.65,4.65,0.0,888,888,0.0,0.0,False
+persian-silk-tree,Persian Silk Tree,round,flowering,8.0,17,collapse,6164,2999,True,0.8747,0.799,0.799,8.032,8.032,0.0,9.063,9.063,0.0,4736,2304,0.0,-0.57,False
+peruvian-apple-cactus,Peruvian Apple Cactus,columnar,cactus,5.5,17,collapse,1008,1008,True,1.0,1.0,1.0,5.5,5.5,0.0,1.256,1.256,0.0,1008,1008,0.0,0.0,False
+philodendron-mamei,Philodendron mamei,round,tropical,0.86,17,collapse,1314,1314,True,1.0,1.0,1.0,0.858,0.858,0.0,0.941,0.941,0.0,1314,1314,0.0023,0.0,False
+peruvian-pepper-tree,Peruvian Pepper Tree,round,broadleaf,8.36,17,collapse,7042,2999,True,0.7919,0.7695,0.7882,7.472,7.444,-0.37,6.152,6.152,0.0,5290,2253,0.0,-0.77,False
+philodendron-pastazanum,Philodendron pastazanum,round,tropical,1.14,17,collapse,1168,1168,True,1.0,1.0,1.0,1.135,1.135,0.0,1.23,1.23,0.0,1168,1168,0.0009,0.0,False
+philodendron-verrucosum,Philodendron verrucosum,round,tropical,0.75,17,collapse,1466,1466,True,1.0,1.0,1.0,0.748,0.748,0.0,0.602,0.602,0.0,1466,1466,0.002,0.0,False
+phragmipedium-besseae,Phragmipedium besseae,columnar,herb,0.39,17,collapse,710,710,True,1.0,1.0,1.0,0.39,0.39,0.0,0.143,0.143,0.0,710,710,0.1901,0.0,False
+phragmipedium-longifolium,Phragmipedium longifolium,round,herb,0.86,17,collapse,430,430,True,1.0,1.0,1.0,0.86,0.86,0.0,0.441,0.441,0.0,430,430,0.0837,0.0,False
+pickerelweed,Pickerelweed,round,aquatic,0.96,17,collapse,9646,3000,True,0.8625,0.8037,0.9836,0.959,0.959,0.0,0.486,0.487,0.09,9646,3000,0.0,0.01,False
+pigface,Pigface,round,flower,0.16,17,collapse,4,4,True,1.0,1.0,1.0,0.167,0.167,0.0,0.129,0.129,0.0,4,4,0.0,0.0,False
+pilu,Pilu,round,shrub,3.1,17,collapse,13928,2999,True,0.6769,0.6544,0.6765,2.998,2.998,-0.01,3.081,3.06,-0.69,6666,1435,0.0,-0.56,False
+pin-oak,Pin Oak,conical,broadleaf,21.0,17,collapse,5494,2999,True,0.9268,0.9133,0.944,21.841,21.841,0.0,10.115,10.115,0.0,3076,1679,0.0,-3.13,False
+pincushion-protea,Pincushion Protea,round,shrub,1.29,17,collapse,4780,2999,True,0.9481,0.9336,0.9857,1.317,1.317,0.0,1.355,1.355,0.0,3902,2448,0.0,0.0,False
+pine-muhly,Pine Muhly,round,grass,0.9,17,collapse,4,4,True,1.0,1.0,1.0,0.938,0.938,0.0,0.496,0.496,0.0,4,4,0.0,0.0,False
+pink-everlasting,Pink Everlasting,round,flower,0.42,17,collapse,4,4,True,1.0,1.0,1.0,0.438,0.438,0.0,0.193,0.193,0.0,4,4,0.0,0.0,False
+pink-muhly,Pink Muhly,round,grass,0.92,17,collapse,4,4,True,1.0,1.0,1.0,0.959,0.959,0.0,0.626,0.626,0.0,4,4,0.0,0.0,False
+pink-ball-tree,Pink Ball Tree,conical,shrub,4.67,17,collapse,4852,2999,True,0.9599,0.9487,0.9836,4.878,4.878,0.0,3.64,3.64,0.0,3842,2375,0.0,0.0,False
+pink-lapacho,Pink Lapacho,round,flowering,11.76,17,collapse,7188,2999,True,0.8341,0.8211,0.8464,12.967,12.967,0.0,8.197,7.98,-2.65,5370,2241,0.0,-1.78,False
+pink-quill,Pink Quill,conical,epiphyte,0.31,17,collapse,320,320,True,1.0,1.0,1.0,0.305,0.305,0.0,0.257,0.257,0.0,320,320,0.0563,0.0,False
+pink-wood-sorrel,Pink Wood Sorrel,round,flower,0.19,17,collapse,4,4,True,1.0,1.0,1.0,0.198,0.198,0.0,0.138,0.138,0.0,4,4,0.0,0.0,False
+pink-trumpet-tree,Pink Trumpet Tree,round,flowering,15.68,17,collapse,4582,2998,True,0.9428,0.9362,0.9425,17.296,17.296,0.0,9.031,9.031,0.0,3316,2171,0.0,-1.44,False
+pitch-pine,Pitch Pine,round,conifer,14.0,23,collapse,5040,2998,True,0.9332,0.9211,0.9234,13.743,13.743,0.0,8.104,8.104,0.0,3534,2103,0.0,0.0,False
+plantago-rigida,Plantago rigida,round,herb,0.2,17,collapse,3948,3000,True,0.999,0.9987,0.9987,0.2,0.2,0.02,0.296,0.296,0.02,3948,3000,0.0,0.01,False
+pleroma-mutabile,Pleroma mutabile,round,flowering,9.18,17,collapse,5056,2999,True,0.9454,0.9338,0.9437,10.306,10.306,0.0,4.622,4.622,0.0,3664,2174,0.0,-0.53,False
+poinsettia,Poinsettia,round,shrub,2.13,17,collapse,1842,1842,True,1.0,1.0,1.0,2.622,2.622,0.0,1.767,1.767,0.0,1096,1096,0.0,0.0,False
+polka-dot-begonia,Polka Dot Begonia,round,tropical,0.93,17,collapse,2680,2680,True,1.0,1.0,1.0,0.927,0.927,0.0,0.504,0.504,0.0,2680,2680,0.1254,0.0,False
+polka-dot-plant,Polka Dot Plant,round,herb,0.37,17,collapse,13872,3000,True,0.9906,0.9882,0.9987,0.37,0.37,-0.05,0.213,0.213,-0.02,13872,3000,0.0,-0.05,False
+polylepis,Polylepis,round,broadleaf,6.4,17,collapse,6192,2999,True,0.7659,0.745,0.745,6.772,6.772,0.0,4.305,4.228,-1.79,4188,2029,0.0,-1.01,False
+polylepis-incana,Polylepis incana,round,broadleaf,6.91,17,collapse,5760,2998,True,0.8493,0.8324,0.8324,7.977,7.977,0.0,4.661,4.65,-0.24,3852,2006,0.0,-0.08,False
+polylepis-pauta,Polylepis pauta,round,broadleaf,8.46,17,collapse,5804,2999,True,0.8951,0.8778,0.8778,8.386,8.386,0.0,5.606,5.606,0.0,3884,2007,0.0,0.0,False
+polylepis-reticulata,Polylepis reticulata,round,broadleaf,5.15,17,collapse,3438,2999,True,0.9818,0.9764,0.9764,4.784,4.784,0.0,3.463,3.463,0.0,1914,1670,0.0,0.0,False
+ponderosa-pine,Ponderosa Pine,round,conifer,28.0,23,collapse,3866,2999,True,0.9831,0.976,0.9838,29.881,29.881,0.0,11.144,11.144,0.0,1934,1500,0.0,0.0,False
+portuguese-oak,Portuguese Oak,round,broadleaf,13.0,17,collapse,4864,2999,True,0.9016,0.8836,0.8836,12.659,12.659,0.0,8.157,8.157,0.0,3358,2071,0.0,0.0,False
+potato,Potato,round,crop,0.64,17,collapse,4,4,True,1.0,1.0,1.0,0.667,0.667,0.0,0.478,0.478,0.0,4,4,0.0,0.0,False
+post-oak,Post Oak,round,broadleaf,14.0,17,collapse,4032,2999,True,0.9504,0.9425,0.9467,13.763,13.763,0.0,8.929,8.929,0.0,2760,2053,0.0,0.0,False
+prairie-coneflower,Prairie Coneflower,round,flower,0.75,17,collapse,4,4,True,1.0,1.0,1.0,0.782,0.782,0.0,0.29,0.29,0.0,4,4,0.0,0.0,False
+prairie-crocus,Prairie Crocus,round,flower,0.21,17,collapse,4,4,True,1.0,1.0,1.0,0.219,0.219,0.0,0.137,0.137,0.0,4,4,0.0,0.0,False
+prairie-coreopsis,Prairie Coreopsis,round,flower,0.58,17,collapse,4,4,True,1.0,1.0,1.0,0.605,0.605,0.0,0.316,0.316,0.0,4,4,0.0,0.0,False
+prairie-smoke,Prairie Smoke,round,flower,0.35,17,collapse,4,4,True,1.0,1.0,1.0,0.365,0.365,0.0,0.223,0.223,0.0,4,4,0.0,0.0,False
+prayer-plant,Prayer Plant,conical,tropical,0.32,17,collapse,210,210,True,1.0,1.0,1.0,0.309,0.309,0.0,0.28,0.28,0.0,210,210,0.0,0.0,False
+prickly-pear,Prickly Pear,round,cactus,2.1,17,collapse,616,616,True,1.0,1.0,1.0,2.1,2.1,0.0,1.511,1.511,0.0,616,616,0.0,0.0,False
+primrose,Primrose,round,flower,0.14,17,collapse,4,4,True,1.0,1.0,1.0,0.146,0.146,0.0,0.108,0.108,0.0,4,4,0.0,0.0,False
+princess-flower,Princess Flower,round,shrub,2.32,17,collapse,5140,2999,True,0.9728,0.9566,0.9946,2.594,2.594,0.0,1.659,1.659,0.0,4010,2340,0.0,0.0,False
+pumpkin,Pumpkin,round,crop,0.56,17,collapse,4,4,True,1.0,1.0,1.0,0.584,0.584,0.0,0.949,0.949,0.0,4,4,0.0,0.0,False
+pseudobombax-longiflorum,Pseudobombax longiflorum,round,broadleaf,11.22,17,collapse,2152,2152,True,1.0,1.0,1.0,12.414,12.414,0.0,5.218,5.218,0.0,1258,1258,0.0,0.0,False
+pseudobombax-munguba,Pseudobombax munguba,round,broadleaf,17.6,17,collapse,5080,2998,True,0.8766,0.8486,0.9287,19.166,19.092,-0.39,10.487,10.487,0.0,3688,2177,0.0,0.0,False
+purple-coneflower,Purple Coneflower,round,flower,0.89,17,collapse,4,4,True,1.0,1.0,1.0,0.928,0.928,0.0,0.512,0.512,0.0,4,4,0.0,0.0,False
+pumpkin-ash,Pumpkin Ash,round,broadleaf,24.0,17,collapse,5598,2998,True,0.9636,0.952,0.9683,26.19,26.19,0.0,12.589,12.589,0.0,4104,2199,0.0,0.0,False
+purple-moor-grass,Purple Moor Grass,round,grass,1.12,17,collapse,4,4,True,1.0,1.0,1.0,1.167,1.167,0.0,0.553,0.553,0.0,4,4,0.0,0.0,False
+purple-glory-tree,Purple Glory Tree,round,flowering,8.23,17,collapse,7356,2999,True,0.8725,0.8536,0.897,8.328,8.328,0.0,5.578,5.559,-0.33,5604,2285,0.0,-0.43,False
+purple-needlegrass,Purple Needlegrass,round,grass,0.86,17,collapse,4,4,True,1.0,1.0,1.0,0.896,0.896,0.0,0.494,0.494,0.0,4,4,0.0,0.0,False
+purple-pampas-grass,Purple Pampas Grass,round,grass,2.73,17,collapse,4,4,True,1.0,1.0,1.0,2.846,2.846,0.0,1.09,1.09,0.0,4,4,0.0,0.0,False
+purple-saxifrage,Purple Saxifrage,columnar,herb,0.07,17,collapse,884,884,True,1.0,1.0,1.0,0.07,0.07,0.0,0.034,0.034,0.0,884,884,0.4118,0.0,True
+purpletop-vervain,Purpletop Vervain,round,flower,1.32,17,collapse,4,4,True,1.0,1.0,1.0,1.376,1.376,0.0,0.461,0.461,0.0,4,4,0.0,0.0,False
+puya-clava-herculis,Puya clava-herculis,conical,herb,2.41,17,collapse,2170,2170,True,1.0,1.0,1.0,2.408,2.408,0.0,0.881,0.881,0.0,2170,2170,0.0,0.0,False
+puya-hamata,Puya hamata,conical,herb,3.05,17,collapse,2848,2848,True,1.0,1.0,1.0,3.048,3.048,0.0,0.848,0.848,0.0,2848,2848,0.0056,0.0,False
+pyrenean-oak,Pyrenean Oak,round,broadleaf,15.0,17,collapse,4284,2999,True,0.9447,0.933,0.9395,14.782,14.782,0.0,10.372,10.372,0.0,2952,2067,0.0,0.0,False
+paramo-bamboo,Páramo Bamboo,columnar,bamboo,2.12,17,collapse,8292,3000,True,0.8783,0.8597,0.9323,2.12,2.12,0.0,0.985,0.984,-0.09,8292,3000,0.0,0.0,False
+paramo-grass,Páramo Grass,round,grass,0.97,17,collapse,4,4,True,1.0,1.0,1.0,1.011,1.011,0.0,0.683,0.683,0.0,4,4,0.0,0.0,False
+pohutukawa,Pōhutukawa,round,flowering,10.0,17,collapse,7652,2999,True,0.8165,0.7528,0.7528,10.012,10.012,0.0,10.66,10.66,0.0,6164,2416,0.0,0.0,False
+quaking-grass,Quaking Grass,round,grass,0.51,17,collapse,4,4,True,1.0,1.0,1.0,0.532,0.532,0.0,0.31,0.31,0.0,4,4,0.0,0.0,False
+puriri,Pūriri,round,broadleaf,17.0,17,collapse,7206,2998,True,0.8094,0.7592,0.7592,16.485,16.485,0.0,15.663,15.568,-0.61,5466,2275,0.0,-1.67,False
+quaking-aspen,Quaking Aspen,columnar,broadleaf,15.0,17,collapse,7452,2999,True,0.8352,0.8111,0.9177,15.565,15.521,-0.29,5.284,5.144,-2.66,5466,2200,0.0,0.0,False
+qualea-parviflora,Qualea parviflora,round,flowering,7.43,17,collapse,3566,2999,True,0.9714,0.9661,0.9773,7.909,7.909,0.0,3.211,3.211,0.0,2336,1965,0.0,-0.25,False
+queen-victoria-agave,Queen Victoria Agave,round,succulent,0.38,17,collapse,6114,3000,True,0.9997,0.9995,1.0,0.278,0.278,0.0,0.237,0.237,0.0,6114,3000,0.0217,0.0,False
+queen-palm,Queen Palm,round,palm,11.63,17,collapse,4408,2998,True,0.8043,0.7864,0.8427,11.647,11.634,-0.12,4.786,4.775,-0.21,3628,2469,0.0,-0.2,False
+queensland-kauri,Queensland Kauri,round,broadleaf,29.0,17,collapse,8140,2999,True,0.9025,0.8899,0.9178,32.563,32.563,0.0,10.673,10.473,-1.87,6382,2352,0.0,0.0,False
+quindio-wax-palm,Quindío Wax Palm,round,palm,29.4,17,collapse,4196,2998,True,0.9131,0.8825,0.8825,29.187,29.187,0.0,4.599,4.582,-0.36,3464,2476,0.0,-0.48,False
+quinine-tree,Quinine Tree,round,broadleaf,8.8,17,collapse,7214,2998,True,0.8467,0.8345,0.8486,7.944,7.944,0.0,5.433,5.433,0.0,5522,2296,0.0,-1.24,False
+radish,Radish,round,crop,0.27,17,collapse,4,4,True,1.0,1.0,1.0,0.281,0.281,0.0,0.237,0.237,0.0,4,4,0.0,0.0,False
+quiver-tree,Quiver Tree,conical,broadleaf,7.0,17,collapse,6638,2999,True,0.8887,0.8553,0.8943,7.965,7.965,0.0,4.043,4.043,0.0,4466,2018,0.0,0.0,False
+radiata-pine,Radiata Pine,round,conifer,26.0,23,collapse,3694,2999,True,0.9642,0.9566,0.9772,28.234,28.234,0.0,12.857,12.857,0.0,1462,1187,0.0,0.0,False
+rainforest-liana,Rainforest Liana,columnar,climber,5.6,17,collapse,3460,3000,True,0.9876,0.9818,0.9818,5.6,5.6,0.0,1.672,1.672,0.0,3460,3000,0.0,0.0,False
+rainbow-eucalyptus,Rainbow Eucalyptus,round,broadleaf,27.0,17,collapse,5252,2999,True,0.8845,0.8731,0.8735,29.424,29.424,0.0,11.921,11.921,0.0,3866,2208,0.0,0.0,False
+ramsons,Ramsons,round,flower,0.29,17,collapse,4,4,True,1.0,1.0,1.0,0.302,0.302,0.0,0.223,0.223,0.0,4,4,0.0,0.0,False
+rambutan,Rambutan,round,broadleaf,13.0,17,collapse,6730,2999,True,0.8972,0.8857,0.8994,14.348,14.348,0.0,8.241,8.241,0.0,5176,2307,0.0,0.0,False
+rapeseed,Rapeseed,round,crop,1.21,17,collapse,4,4,True,1.0,1.0,1.0,1.261,1.261,0.0,0.476,0.476,0.0,4,4,0.0,0.0,False
+ravenea-xerophila,Ravenea xerophila,round,palm,5.77,17,collapse,2312,2312,True,1.0,1.0,1.0,6.183,6.183,0.0,2.675,2.675,0.0,1628,1628,0.0,0.0,False
+rauli,Raulí,round,broadleaf,26.0,17,collapse,5904,2999,True,0.8519,0.83,0.8826,27.071,27.023,-0.18,11.664,11.598,-0.57,4344,2207,0.0,-0.2,False
+real-yellowwood,Real Yellowwood,round,conifer,21.2,23,collapse,8672,2999,True,0.7648,0.7536,0.7603,21.376,21.374,-0.01,9.739,9.644,-0.97,6854,2371,0.0,0.0,False
+red-alder,Red Alder,round,broadleaf,23.0,17,collapse,6216,2999,True,0.9018,0.886,0.9157,24.769,24.769,0.0,9.941,9.842,-0.99,4596,2218,0.0,-0.47,False
+red-angels-trumpet,Red Angel’s Trumpet,round,shrub,3.7,17,collapse,2546,2546,True,1.0,1.0,1.0,3.943,3.943,0.0,2.764,2.764,0.0,1872,1872,0.0,0.0,False
+red-angelim,Red Angelim,round,broadleaf,30.0,17,collapse,8940,2999,True,0.8785,0.8545,0.8545,31.613,31.613,0.0,14.852,14.603,-1.68,6858,2301,0.0,-1.97,False
+red-bloodwood,Red Bloodwood,round,broadleaf,18.0,17,collapse,4620,2999,True,0.7295,0.7001,0.7001,17.687,17.423,-1.49,8.729,8.657,-0.83,3168,2057,0.0,0.0,False
+red-bog-moss,Red Bog Moss,round,moss,0.09,17,collapse,8494,3000,True,0.9882,0.9822,0.9937,0.088,0.088,0.0,0.136,0.136,0.03,8494,3000,0.0,0.01,False
+red-cinchona,Red Cinchona,round,flowering,14.9,17,collapse,4880,2999,True,0.9648,0.9534,0.962,16.451,16.451,0.0,6.707,6.554,-2.29,3488,2144,0.0,-1.61,False
+red-elderberry,Red Elderberry,round,shrub,3.22,17,collapse,3516,2999,True,0.9881,0.9843,0.9855,4.127,4.127,0.0,2.601,2.601,0.0,2800,2389,0.0,0.0,False
+red-flowering-currant,Red Flowering Currant,round,shrub,2.19,17,collapse,5394,2999,True,0.8884,0.8739,0.9412,2.538,2.538,0.0,1.507,1.507,0.0,4324,2404,0.0,0.0,False
+red-flowering-gum,Red Flowering Gum,round,flowering,9.0,17,collapse,9316,2998,True,0.795,0.7757,0.7873,9.658,9.658,0.0,5.849,5.614,-4.02,7432,2393,0.0,-3.25,False
+red-hot-poker,Red Hot Poker,round,flower,1.09,17,collapse,4,4,True,1.0,1.0,1.0,1.136,1.136,0.0,0.517,0.517,0.0,4,4,0.0,0.0,False
+red-huckleberry,Red Huckleberry,round,shrub,2.12,17,collapse,3550,2999,True,0.9635,0.9607,0.9744,2.454,2.454,0.0,1.661,1.661,0.0,2708,2288,0.0,0.0,False
+red-mallee,Red Mallee,conical,broadleaf,4.8,17,collapse,8488,2999,True,0.708,0.5872,0.5872,5.054,5.054,0.0,5.156,5.156,0.0,6664,2355,0.0,0.0,False
+red-mangrove,Red Mangrove,round,broadleaf,7.0,17,collapse,5658,2998,True,0.8947,0.8747,0.8992,6.743,6.743,0.0,4.465,4.465,0.0,3864,2048,0.0,0.0,False
+red-maple,Red Maple,round,broadleaf,9.0,17,collapse,5424,2998,True,0.8662,0.8419,0.8727,9.994,9.994,0.0,5.014,5.014,0.0,3798,2100,0.0,0.0,False
+red-osier-dogwood,Red Osier Dogwood,round,shrub,2.27,17,collapse,4564,2999,True,0.8281,0.8067,0.9382,2.754,2.721,-1.2,1.954,1.954,0.0,3590,2359,0.0,0.0,False
+red-petunia,Red Petunia,round,flower,0.4,17,collapse,4,4,True,1.0,1.0,1.0,0.417,0.417,0.0,0.227,0.227,0.0,4,4,0.0,0.0,False
+red-pine,Red Pine,round,conifer,24.0,23,collapse,3796,2999,True,0.9804,0.9725,0.9869,25.845,25.845,0.0,8.982,8.982,0.0,1972,1558,0.0,0.0,False
+red-raspberry,Red Raspberry,round,berry,1.48,17,collapse,2226,2226,True,1.0,1.0,1.0,1.472,1.472,0.0,1.834,1.834,0.0,2226,2226,0.0,0.0,False
+red-snakebark-maple,Red Snakebark Maple,round,broadleaf,11.0,17,collapse,6136,2999,True,0.8783,0.8678,0.8949,12.908,12.908,0.0,6.039,6.039,0.0,4624,2260,0.0,-0.55,False
+red-sesbania,Red Sesbania,round,shrub,2.55,17,collapse,4686,2999,True,0.9654,0.9584,0.9836,3.006,3.006,0.0,1.948,1.948,0.0,3676,2353,0.0,0.0,False
+red-spruce,Red Spruce,conical,conifer,21.0,23,collapse,8944,2999,True,0.8447,0.8252,0.8929,21.598,21.598,0.0,7.339,7.339,0.0,5620,1885,0.0,-2.04,False
+red-stringybark,Red Stringybark,round,broadleaf,23.0,17,collapse,5702,2999,True,0.8718,0.8068,0.8068,21.843,21.842,-0.0,9.782,9.399,-3.92,4226,2223,0.0,-0.71,False
+red-ti-plant,Red Ti Plant,columnar,tropical,1.83,17,collapse,158,158,True,1.0,1.0,1.0,1.816,1.816,0.0,0.816,0.816,0.0,158,158,0.0,0.0,False
+redcurrant,Redcurrant,round,berry,1.25,17,collapse,4972,3000,True,0.9907,0.9872,0.9939,1.25,1.25,0.0,1.239,1.239,0.0,4972,3000,0.0,0.0,False
+red-tingle,Red Tingle,round,broadleaf,30.0,17,collapse,5738,2998,True,0.8167,0.7432,0.7432,28.59,28.421,-0.59,13.733,13.27,-3.37,3878,2027,0.0,0.0,False
+rhizophora-racemosa,Rhizophora racemosa,round,broadleaf,10.4,17,collapse,6848,2998,True,0.8652,0.8521,0.8577,10.359,10.359,0.0,6.229,6.229,0.0,4820,2111,0.0,0.0,False
+rice,Rice,round,crop,1.02,17,collapse,4,4,True,1.0,1.0,1.0,1.063,1.063,0.0,0.442,0.442,0.0,4,4,0.0,0.0,False
+rio-grande-cherry,Rio Grande Cherry,round,broadleaf,6.45,17,collapse,3912,2999,True,0.9506,0.9409,0.9526,6.644,6.644,0.0,2.788,2.788,0.0,2682,2056,0.0,0.0,False
+rimu,Rimu,round,conifer,26.0,23,collapse,7222,2999,True,0.8438,0.8317,0.8608,27.393,27.244,-0.55,11.06,11.06,0.0,5584,2319,0.0,0.0,False
+river-red-gum,River Red Gum,round,broadleaf,17.0,17,collapse,8516,2999,True,0.6578,0.5377,0.5377,16.694,16.671,-0.14,14.234,14.234,0.0,6194,2182,0.0,-0.94,False
+river-birch,River Birch,round,broadleaf,17.0,17,collapse,7542,2999,True,0.851,0.83,0.8707,16.641,16.641,0.0,7.132,7.037,-1.33,5760,2291,0.0,-0.63,False
+roble-beech,Roble Beech,round,broadleaf,24.0,17,collapse,7522,2998,True,0.8279,0.8114,0.8274,25.692,25.692,0.0,12.1,12.022,-0.64,5770,2301,0.0,0.0,False
+rock-elm,Rock Elm,round,broadleaf,21.0,17,collapse,6244,2998,True,0.9004,0.892,0.8989,23.01,23.01,0.0,9.284,9.284,0.0,4792,2302,0.0,0.0,False
+rocky-mountain-juniper,Rocky Mountain Juniper,conical,conifer,7.35,23,collapse,5064,2998,True,0.9191,0.9069,0.9544,7.892,7.892,0.0,2.824,2.824,0.0,2958,1752,0.0,-1.19,False
+rocky-mountain-bristlecone-pine,Rocky Mountain Bristlecone Pine,round,conifer,8.0,23,collapse,4600,2998,True,0.9315,0.9171,0.9171,7.497,7.497,0.0,4.558,4.558,0.0,3376,2201,0.0,0.0,False
+rose-gum,Rose Gum,round,broadleaf,30.0,17,collapse,4990,2998,True,0.8216,0.806,0.8068,28.968,28.772,-0.68,10.404,10.222,-1.75,3634,2184,0.0,0.0,False
+rose-apple,Rose Apple,round,broadleaf,10.0,17,collapse,4634,2998,True,0.9259,0.9164,0.9295,9.975,9.975,0.0,5.898,5.898,0.0,3182,2059,0.0,0.0,False
+rough-barked-apple,Rough-barked Apple,round,broadleaf,19.0,17,collapse,6168,2999,True,0.8308,0.774,0.774,18.917,18.917,0.0,13.433,13.433,0.0,4620,2247,0.0,-0.0,False
+rosemary,Rosemary,round,shrub,1.25,17,collapse,7306,2998,True,0.696,0.6685,0.8,1.67,1.661,-0.53,0.963,0.963,0.0,5660,2324,0.0,0.36,False
+round-leaved-sundew,Round-leaved Sundew,round,carnivorous,0.06,17,collapse,3712,3000,True,0.9999,0.9997,1.0,0.06,0.06,0.0,0.055,0.055,0.0,3712,3000,0.9517,0.0,True
+royal-bluebell,Royal Bluebell,round,flower,0.26,17,collapse,4,4,True,1.0,1.0,1.0,0.271,0.271,0.0,0.149,0.149,0.0,4,4,0.0,0.0,False
+royal-fern,Royal Fern,round,fern,1.39,17,collapse,4,4,True,1.0,1.0,1.0,1.449,1.449,0.0,1.43,1.43,0.0,4,4,0.0,0.0,False
+royal-poinciana,Royal Poinciana,round,flowering,9.0,17,collapse,7264,2999,True,0.8601,0.7777,0.7777,9.446,9.446,0.0,9.812,9.812,0.0,5578,2303,0.0,0.0,False
+rubber-rabbitbrush,Rubber Rabbitbrush,round,shrub,1.24,17,collapse,6132,2999,True,0.8618,0.833,0.833,1.55,1.55,0.0,1.02,1.02,0.0,4846,2370,0.0,-0.0,False
+rubber-tree,Rubber Tree,round,broadleaf,23.0,17,collapse,6410,2999,True,0.9326,0.9195,0.9195,24.013,24.013,0.0,12.925,12.925,0.0,4964,2323,0.0,0.0,False
+rye,Rye,round,crop,1.44,17,collapse,4,4,True,1.0,1.0,1.0,1.501,1.501,0.0,0.378,0.378,0.0,4,4,0.0,0.0,False
+ruellia-asperula,Ruellia asperula,columnar,shrub,1.39,17,collapse,2604,2604,True,1.0,1.0,1.0,1.699,1.699,0.0,0.71,0.71,0.0,1906,1906,0.0,0.0,False
+sacred-fig,Sacred Fig,round,broadleaf,21.0,17,collapse,7532,2999,True,0.7652,0.7387,0.7655,21.983,21.737,-1.12,18.453,18.208,-1.33,5864,2335,0.0,0.0,False
+sacred-lotus,Sacred Lotus,round,aquatic,0.79,17,collapse,354,354,True,1.0,1.0,1.0,0.746,0.746,0.0,0.858,0.858,0.0,354,354,0.0,0.0,False
+sacred-fir,Sacred Fir,conical,conifer,27.91,23,collapse,8140,2999,True,0.7439,0.7195,0.8582,29.25,29.008,-0.83,8.839,8.839,0.0,4708,1735,0.0,0.0,False
+sage-leaved-rockrose,Sage-leaved Rockrose,round,shrub,0.78,17,collapse,5688,2999,True,0.9605,0.9502,0.9847,0.805,0.805,0.0,0.738,0.738,0.0,4450,2347,0.0,0.0,False
+saguaro,Saguaro,columnar,cactus,9.3,17,collapse,890,890,True,1.0,1.0,1.0,9.283,9.283,0.0,2.485,2.485,0.0,890,890,0.0,0.0,False
+sal,Sal,round,broadleaf,26.0,17,collapse,4982,2998,True,0.9598,0.9463,0.9599,28.581,28.581,0.0,9.717,9.706,-0.11,3626,2183,0.0,0.0,False
+salal,Salal,round,shrub,1.04,17,collapse,6310,2999,True,0.9547,0.9441,0.9728,1.221,1.221,0.0,0.917,0.917,0.0,5072,2411,0.0,-0.77,False
+salmon-gum,Salmon Gum,round,broadleaf,17.0,17,collapse,6210,2999,True,0.6816,0.5352,0.5352,16.185,15.919,-1.65,8.93,8.731,-2.22,4770,2304,0.0,-1.69,False
+salmonberry,Salmonberry,round,shrub,1.86,17,collapse,3914,2999,True,0.9865,0.9806,0.9925,2.284,2.284,0.0,1.871,1.871,0.0,2994,2294,0.0,0.0,False
+sandbox-tree,Sandbox Tree,round,broadleaf,24.4,17,collapse,10208,2999,True,0.8164,0.7989,0.8575,26.147,25.811,-1.28,14.332,14.332,0.0,7928,2329,0.0,-0.39,False
+sandpaper-tree,Sandpaper Tree,round,broadleaf,6.26,17,collapse,6824,2999,True,0.8921,0.8778,0.8795,6.288,6.288,0.0,3.573,3.573,-0.01,5198,2285,0.0,-1.26,False
+sapodilla,Sapodilla,round,broadleaf,14.0,17,collapse,8200,2998,True,0.8222,0.802,0.8344,15.03,15.03,0.0,6.921,6.872,-0.71,6316,2310,0.0,-0.16,False
+saskatoon-serviceberry,Saskatoon Serviceberry,round,shrub,2.54,17,collapse,4288,2998,True,0.8668,0.848,0.9218,3.08,3.08,0.0,1.737,1.7,-2.14,3386,2368,0.0,0.0,False
+sassafras,Sassafras,round,broadleaf,11.5,17,collapse,5458,2999,True,0.9316,0.9209,0.9373,12.513,12.513,0.0,6.152,6.152,0.0,4030,2215,0.0,0.0,False
+satranala-palm,Satranala Palm,round,palm,7.71,17,collapse,1028,1028,True,1.0,1.0,1.0,8.068,8.068,0.0,3.567,3.567,0.0,512,512,0.0,0.0,False
+satsuki-azalea,Satsuki Azalea,round,shrub,1.16,17,collapse,5688,2999,True,0.9609,0.9492,0.988,1.227,1.227,0.0,1.072,1.072,0.0,4450,2347,0.0,0.0,False
+sausage-tree,Sausage Tree,round,broadleaf,15.0,17,collapse,6838,2999,True,0.8814,0.8669,0.8669,14.873,14.854,-0.12,12.671,12.579,-0.72,5170,2268,0.0,-0.77,False
+sawtooth-oak,Sawtooth Oak,round,broadleaf,18.0,17,collapse,6834,2999,True,0.8469,0.8262,0.851,19.554,19.554,0.0,8.876,8.876,0.0,5214,2288,0.0,-0.07,False
+scalesia-affinis,Scalesia affinis,round,shrub,1.64,17,collapse,4148,2999,True,0.9304,0.9258,0.9446,1.77,1.77,0.0,0.863,0.863,0.0,3174,2295,0.0,0.0,False
+scalesia-helleri,Scalesia helleri,round,shrub,2.34,17,collapse,4828,2999,True,0.7931,0.771,0.914,2.277,2.213,-2.81,1.923,1.923,0.0,3758,2335,0.0,0.0,False
+scarlet-bromeliad,Scarlet Bromeliad,round,tropical,0.49,17,collapse,210,210,True,1.0,1.0,1.0,0.462,0.462,0.0,0.361,0.361,0.0,210,210,0.0,0.0,False
+scarlet-cattleya,Scarlet Cattleya,round,epiphyte,0.2,17,collapse,1064,1064,True,1.0,1.0,1.0,0.198,0.198,0.0,0.145,0.145,0.0,1064,1064,0.0893,0.0,False
+scarlet-honey-myrtle,Scarlet Honey Myrtle,round,shrub,1.84,17,collapse,4962,2998,True,0.8375,0.8295,0.8447,2.164,2.164,0.0,1.356,1.356,0.0,4084,2469,0.0,-0.22,False
+scarlet-sage,Scarlet Sage,round,flower,0.77,17,collapse,4,4,True,1.0,1.0,1.0,0.803,0.803,0.0,0.34,0.34,0.0,4,4,0.0,0.0,False
+scarlet-oak,Scarlet Oak,round,broadleaf,23.0,17,collapse,7522,2998,True,0.885,0.8635,0.8857,25.016,25.016,0.0,11.839,11.818,-0.18,5770,2301,0.0,0.0,False
+scarlet-spiral-flag,Scarlet Spiral Flag,columnar,tropical,1.54,17,collapse,1660,1660,True,1.0,1.0,1.0,1.54,1.54,0.0,0.71,0.71,0.0,1660,1660,0.0181,0.0,False
+screw-pine,Screw Pine,conical,tropical,3.3,17,collapse,372,372,True,1.0,1.0,1.0,3.186,3.186,0.0,1.923,1.923,0.0,372,372,0.0,0.0,False
+schinopsis-brasiliensis,Schinopsis brasiliensis,round,broadleaf,12.41,17,collapse,6462,2998,True,0.8743,0.8616,0.884,12.843,12.843,0.0,5.968,5.968,0.0,4770,2214,0.0,0.0,False
+sea-grape,Sea Grape,round,broadleaf,6.0,17,collapse,4114,2999,True,0.9663,0.9594,0.9631,5.389,5.389,0.0,5.737,5.737,0.0,2824,2059,0.0,0.0,False
+scribbly-gum,Scribbly Gum,round,broadleaf,11.0,17,collapse,4308,2998,True,0.9034,0.8458,0.8458,10.503,10.503,0.0,6.289,6.289,0.0,3054,2126,0.0,0.0,False
+sea-holly,Sea Holly,round,marsh,0.49,17,collapse,1224,1224,True,1.0,1.0,1.0,0.485,0.485,0.0,0.399,0.399,0.0,1224,1224,0.0,0.0,False
