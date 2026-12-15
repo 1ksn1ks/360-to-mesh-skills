@@ -1,6 +1,6 @@
 # Plane finding: third root-cause rewrite (after k-planes failed CI)
 
-Status: method chosen, not implemented. Research only: no finder code and no threshold change on this branch.
+Status: method chosen, not implemented. Research only: no finder code and no threshold change on this branch. Section 7 (after the section-6 run) adds M4 and M5 for the two failures M1 exposed and corrects the last bullet of 1.5.
 Fix attempts on this method: 2. Rootcause-2 chose the longer-side/yaw convention plus k-planes reassign-and-refit (fd62687, ece5420, b173dae). It fixed the hip, the gable at 0.15 m and the flat yaw. CI run 49539261877 then failed four other structure-card tests on Linux, Windows and Blender. By AGENTS.md, this note redoes the root cause before a third attempt.
 
 Code read at 05fab10 (branch `card-shell-impl`, PR #23). Line numbers are at that commit:
@@ -142,7 +142,7 @@ This is a convention bug. It fails no test today, because `yaw_near` is periodic
 - **Valley test** (`sc:289-294`, `518-519`). It types the labelled boundary correctly.
 - **Minimum part size `min_part_m2`** (6 m²). The number is fine. Its measure is wrong (1.1).
 - **Label-loop cap** (`po:214`). No "plane labels did not settle" line was reported in the four failures, so this is inferred. Section 6 prints it.
-- **Hypothesis membership** (`po:338`). It is distance-only too, but k-planes takes only (n, d, band) from each hypothesis (`po:252`). n and d are refit on the normal-checked core (`po:332-337`), so the strip does not reach the plane equations. Only the final labels need the fix.
+- **Hypothesis membership** (`po:338`). It is distance-only too, but k-planes takes only (n, d, band) from each hypothesis (`po:252`). n and d are refit on the normal-checked core (`po:332-337`), so the strip does not reach the plane equations. Only the final labels need the fix. **Corrected in 7.2:** the search also decides which planes exist, through the points it removes from the pool, so `po:338` is a second site of the same defect (M4).
 
 ## 2. Prior art
 
@@ -594,5 +594,616 @@ python "$OUT/m1_tests.py" "$REPO" "$OUT/m1_patch.py" 2>&1 | tee "$OUT/r1-m1.txt"
 # P4: M1 on every fixture, sigma and 20 seeds
 python tests/plane_finder_sweep.py --finder current --scripts "$OUT/m1-scripts" --seeds 20 --out "$OUT/sweep-m1.json" 2>&1 | tee "$OUT/sweep-m1.txt"
 python tests/plane_finder_sweep.py --table "$OUT/sweep-m1.json" 2>&1 | tee "$OUT/sweep-m1-table.txt"
+ls -l "$OUT"
+```
+
+## 7. After the section-6 run: the two failures M1 exposed
+
+Written after the Ubuntu verification run (`origin/plane-rootcause-3-verify`, 9ce654d, settings-log row 102) and the prior-art run (`origin/plane-rootcause-3-prior-art`, 94c33ab). Research only: no code, test or threshold change on this branch. Code lines are still at 05fab10. The open-items branch `plane-rootcause-3-openitems` was not on origin when this was written, so none of its numbers are used.
+
+### 7.1 What the runs measured
+
+- With M1, the four CI failures pass. The sweep is 20/20 for every fixture at σ ≤ 0.07, and the outshot at 0.10 is 20/20 with no valley. P1, P2 and P3 held at their stated scope; P4 failed ("M1 is incomplete").
+- The M1 suite still prints `FAILED: 2`:
+  - **(e)** `test_noise_sweep`: outshot at σ 0.15 gives `['building.gable']` with `needs_review` empty.
+  - **(f)** `test_shapes_on_five_seeds`: stepped seed 0 at σ 0.02 gives a flat with yaw 87.0, length 8.251 and width 8.483. The fixture is 8 × 8, so the width is 0.083 m over the 0.4 m limit.
+- Open at σ 0.15: outshot sweep seed 14 reads `['building.shed', 'building.shed']`.
+- Still open: the 14 `eave_over` misses at σ 0.05, the same seeds in A2, in k-planes and with M1.
+- Prior art (94c33ab). None of roofer, City3D, PolyFit or CGAL KSR reproduces the label failures, and none does better on these clouds. The two tools whose segmentation checks normals before a face takes points keep the lean-to as a face of its own: City3D at 0.07 and 0.10, and PolyFit with the Open3D front end. KSR fails both outshot clouds. roofer splits the lean-to only because it is given two footprints.
+
+### 7.2 Root cause of (e): the lean-to never gets a hypothesis
+
+**Measured** (`diag3.txt` on the current code; `r1-m1.txt`).
+- Noise-sweep cloud at σ 0.15 (test rng 1034/2034). The south 40° face holds 4336 points. 1474 of them lie below y = −3.5, with median y −5.04, so the face holds the whole lean-to.
+- The face's smaller extent is 8.00 m (the true face is 4.44 m). The gable width is 9.267 and cy −1.445. No 15° plane is in the card.
+- Sweep seeds 2, 3, 7, 11, 15 and 19 at σ 0.15 show the same pattern: 4333–4391 face points and 1463–1551 below y −3.5. Every other seed there has a lean-to plane: its card is needs-review (a valley), or a gable plus a shed.
+- On the current code the noise-sweep card also has "plane labels did not settle" (`diag3.txt`, labels unsettled True). That flag puts the card in `needs_review`, and the 0.15 branch of the test accepts any card with a review flag. With M1 the labels settle, the flag goes, and the same gable-only card fails.
+
+**Why no label rule can fix it.** Neither k-planes nor M1 can give a point to a plane that does not exist. With no lean-to plane, M1's fallback (3.1 step 4) hands every lean-to point inside the face's band to the face, by distance. The refit then tilts the face and widens its MAD band. That takes in more of the lean-to, round after round, until the face holds all of it, as the 1474 points below y −3.5 show.
+
+**Why the lean-to has no plane (derived, `po:330-358`).** The hypothesis search removes members from the pool by distance only:
+
+```python
+# planes_o3d.py:338
+members = remaining[np.abs(pts[remaining] @ n + d) <= b_p]
+# planes_o3d.py:357-358
+drop[members] = True
+remaining = remaining[~drop[remaining]]
+```
+
+1. The south face is drawn before the lean-to, because it has more points. Its members are every pool point within b_p ≈ 3σ of the face plane. At σ 0.15, b_p ≈ 0.45 m.
+2. A lean-to point lies 0.438·|y + 4.70| m from the face plane (1.2). So the face takes |y + 4.70| ≤ 0.45 / 0.438 = 1.03 m: y in [−5.73, −3.67], which is 61 % of the lean-to's 3.4 m.
+3. That strip is 0.27 m from the eave (y −3.4). DBSCAN (`eps` 1.0) keeps it with the face, and it leaves the pool.
+4. What remains of the lean-to is two pieces:
+   - y in [−6.5, −5.73], which is 0.80 m in plan and 0.83 m in-plane;
+   - y in [−3.67, −3.4], about 0.27 m (`top_points` already dropped y −3.4 to −3.1 under the eave).
+5. Both pieces are under `min_edge` 1.0 m. The first lean-to candidate is rejected at `po:352`, and the `break` at `po:353` ends the search.
+
+At σ 0.10 the same steps leave an outer piece of 1.12 m in plan (1.16 m in-plane), which passes. That fits the 20/20 at 0.10 with M1. At 0.15 the outer piece sits on the `min_edge` line, so a seed's noise decides it. That fits 7 of 21 clouds losing the lean-to.
+
+**Does it share the M1 defect? Yes, at a second site.** It is the same defect: points join a plane by distance to an infinite plane, whatever their normal.
+- M1 fixed it in the label step (`po:172`).
+- The hypothesis search has it at `po:338`.
+- Section 1.5 ruled `po:338` out because k-planes only reuses each hypothesis's (n, d, band). **That was wrong.** The search also decides *which* planes exist, through the points it removes from the pool. A face that loses its support to an earlier face's extension never becomes a hypothesis, and no label rule can bring it back.
+
+**A second defect makes it final.** Rootcause-2 section 3.2 chose "a rejected candidate does not end the search". That rule was never implemented: `po:316`, `322`, `335`, `340`, `346`, `349` and `353` are still `break`s at 05fab10. On its own it would not save the lean-to here, because both leftover pieces fail `min_edge` anyway. It matters for the fix: once M4 (7.4) leaves points in the pool, one rejected leftover must not stop the search before a real face is tried.
+
+**The label cap was masking (e) on the current code.** The cap is a runtime bound (3.1). It must not choose a kit. Here it did the opposite: its flag was the only thing that made a wrong card pass. B17 (7.7) closes that gap.
+
+### 7.3 Root cause of (f): the neighbour's walls widen a stepped flat
+
+**Not the finder, and not parallel planes.** The two flats are 3 m apart in height, and no plane's band reaches the other roof, so labels play no part. The verify README already noted that M1 gives the identical card.
+
+**Derived** (`sc:544-562`; fixture `T:468-473`).
+- The high flat covers x in [−8, 0]. The low flat covers x in [0.5, 8.5], so the gap is 0.5 m.
+- `volume_part` takes facade points from the **whole cloud**: every point with z in (0.4, 1.8) inside the roof box widened by 0.5 m on each side (`sc:551-554`).
+- With the 2–98/0.96 box (A1), the high flat's box edge is at x ≈ 0, so the band reaches x < 0.5. The low flat's west wall is at x = 0.5, and about half its points (σ noise) fall inside.
+- That is about 4 m of wall against 32 m of the flat's own walls, which is 11 %. That is more than the 5 % the `extent(W, …, 5, 95)` cut leaves out (`sc:557`). So the 95th percentile lands on the neighbour's wall, and the side across the gap becomes ≈ 8.0 + 0.5.
+- 8.5 is within `roof_wid + reach` (`sc:561-562`), so it is used as the width. Measured: 8.483.
+- The low flat has the same geometry in the other direction (its box reaches x > 0.0 and the high flat's east wall at x = 0). (f) shows only the first flat because the test stops at its first failed assertion.
+
+**Contributing, not the cause: a square's yaw is noise.** An 8 × 8 flat has no unique yaw. `min_area_yaw` then picks 87° from percentile noise, and G2 does not test yaw for squares.
+
+In a frame turned 3°, a wall 8 m long spans 8·sin 3° = 0.42 m across. About a quarter of the wall points sit in that span, so the 5–95 extent grows by about 0.25 m (derived 8.26). That accounts for the length 8.251, and for about half of the width's excess.
+
+Without the neighbour's wall the width would be about 8.26, inside the 0.4 m limit. So this is recorded as a limit (7.6), not fixed.
+
+**Root cause (f).** A facade point is credited to every volume whose box it falls in, not to the volume it belongs to. This is a separate defect from M1, in the card (`sc:551-554`). It also feeds the wall half of (d) (1.2), where the lean-to's side walls fell inside the gable's box.
+
+### 7.4 Method change: M4 and M5 (bounded k-planes, extended)
+
+M1–M3 stay as in section 3. Two additions follow, each the smallest rule that removes one cause.
+
+**M4 (finder, hypothesis search): a hypothesis takes out of the pool only the points that agree with it, and a rejection does not end the search.** In `detect` (`po:330-358`), for a candidate with core-refit (n, d, b_p):
+1. In-band: B = {i in pool : |r_i| ≤ b_p}. This is unchanged.
+2. Compatible: C = {i ∈ B : |m_i · n| ≥ cos `split_deg`}. This is M1's test, with the same angle and the same normals (`normals[...]`, `po:298-303`).
+3. DBSCAN (`eps` unchanged) runs on C, and the best-core cluster S is kept. Before, it ran on B.
+4. Blended points: the points of B \ C that lie within r_n of S also join. r_n is the radius the normal estimate really used: min(`radius`, median distance to the 30th detection neighbour), because `max_nn` is 30 (`po:298`; the latent gap noted in 3.5).
+   - A point within r_n of the face's support has a normal blended with that support (a ridge, an eave or a step), so it belongs to the face as today.
+   - A point further away has its own surface's normal. When that normal disagrees, it belongs to another surface and stays in the pool.
+5. Members = S plus the blended points. `min_edge`, `MIN_PLANE_PTS` and the removal from the pool apply to these members, as today.
+6. Rejection (rootcause-2 3.2, now required):
+   - A rejected candidate is not kept. Its RANSAC inliers leave the pool, and the search goes on.
+   - It ends when the pool or RANSAC's best consensus is under `MIN_PLANE_PTS`, or when `MAX_PLANES` planes are kept.
+   - Each rejection removes at least `MIN_PLANE_PTS` points, so the search always ends.
+7. Room mode is unchanged.
+
+**What M4 does to (e)** (derived). The lean-to strip has normals 25° from the face, so it is not in C. It is 0.27 m or more from the face's support and outside r_n's reach except for a sliver, so it stays in the pool. The lean-to then has its whole 3.4 m of support, it passes `min_edge`, and M1 labels the rest.
+
+At σ 0.15 about 7–11 % of the lean-to's normals fall inside the face's cone (P3). Those few points go with the face, but they do not take the lean-to's support away.
+
+**Prior art.**
+- Schnabel, Wahl and Klein 2007 (CGF 26(2), sections 4.3–4.4) count a point in a shape's score and remove it from the pool only when it is within ε **and** its normal is within α. CGAL Shape Detection's `normal_threshold` is the same test (GPL; licence recorded in rootcause-2's prior-art table). M4 adopts that rule for the pool, as M1 adopted it for the labels.
+- Their stopping rule is `min_points`, not the first rejection (rootcause-2 3.2).
+- In the prior-art run, the tools whose segmentation checks normals (City3D, and PolyFit's Open3D front end) are the ones that keep the lean-to (7.1).
+- Nothing is copied. The blended-point rule (step 4) is the one custom piece: none of these tools uses a fallback, because none feeds a k-planes label step afterwards.
+
+**M5 (card, walls): a facade point counts for one volume, the one whose roof is nearest in plan.**
+1. In `build_card`, after the volume groups are formed and before `volume_part`, every facade-band point (z in (`wall_band`, `min_roof_h` − 0.2)) gets one owner: the volume whose roof points (its group's `idx`) are nearest in plan.
+   - A cKDTree over the volumes' roof XY does this.
+   - An exact tie goes to the lower part index.
+   - Minor patches are not owners.
+2. `volume_part` then uses only its own facade points. The box test `sc:551-554` stays as a second guard.
+3. With one volume, nothing changes.
+
+**Prior art.** Nearest-model assignment is the k-planes and Schnabel rule ("a point belongs to the nearest shape") applied to facade points and volumes. roofer and City3D need building footprints as input; roofer split the outshot only because it was given two (7.1). No tool in the prior-art set attributes walls from the cloud alone, so M5 is custom and small.
+
+**What M5 does to (f)** (derived). The low flat's west wall is 0.5 m from the high roof's edge and directly under the low roof, so it is the low flat's. The high flat's side across the gap returns to about 8.0 (8.26 with the 3° yaw), and the low flat's likewise.
+
+### 7.5 Thresholds
+
+| Number | Value | Source |
+|---|---|---|
+| compatibility angle in M4 | `split_deg` 15° | the same angle as M1 and the hypothesis core (3.5). **No new number** |
+| r_n in M4 | min(`radius`, median 30th-neighbour distance) | the neighbourhood the normal estimate already uses (`po:298`, `max_nn` 30). Measured per cloud, not set |
+| stopping rule in M4 | `MIN_PLANE_PTS`, `MAX_PLANES` | unchanged (rootcause-2 3.2) |
+| M5 | none | nearest roof in plan; the tie goes to the lower index |
+
+Nothing was fitted to a fixture. The predictions in 7.8 were written before any run.
+
+### 7.6 The open items: fix now or needs-review
+
+- **(e): fix now, with M4.** Same defect class as M1, at the second site.
+- **(f) stepped-flat width: fix now, with M5.** The square-yaw part is a **limit, flagged, not fixed**: on a near-square flat, a noise-chosen yaw of δ widens a 5–95 wall extent by about (1/4)·L·sin δ. That is 0.25 m at 3° on 8 m, within the 0.4 m tolerance. A fix would need a separate rule for square footprints.
+- **Outshot seed 14 at σ 0.15: needs-review, with a justified limit.** At σ 0.15, neither normals nor distance decide most of the lean-to:
+  - Normals: P3 measured the face's own p95 normal error at 23–28°, above α = 15°, and 7–11 % of lean-to normals inside the face's cone.
+  - Distance: the band (≈ 0.45 m) covers 61 % of the lean-to across the 25° crossing (7.2).
+  - 3.7 already scopes M1 to σ ≤ 0.10.
+  
+  M4 brings back the lean-to's hypothesis, so seed 14 may change, but no prediction is made. If it still gives a wrong kit after M4 and M5, it stays known-bad B19 for a σ ≥ 0.15 note, with P9's fallback shares as its input. No rule is invented for it here.
+- **`eave_over` misses at σ 0.05: needs-review, measured first.**
+  - Derived: `eave_over` = (roof width − wall width)/2 (`sc:566`, `sc:603`).
+  - The fixture builds the lean-to with four walls. Its back wall stands at y −3.1, 0.1 m outside the house's south wall (y −3.0) and under the gable's own eave. It holds about 20 % of the facade points in the gable's box, so the 5th percentile lands on it. That makes the wall width ≈ 6.1, plus the noise spread of a percentile inside a wall cluster (about 0.67σ per side).
+  - Expected bias: −(0.05 + 0.03) ≈ −0.08 m at σ 0.05. Measured: −0.10 to −0.13.
+  - No plan attribution can separate a wall under a roof's own eave, so M5 does not change this (P8 checks it).
+  - A scan cannot see a lean-to's back wall, because it is the house's wall. Whether the fixture should sample it is a fixture-realism question for the owner. It is not changed here, and no tolerance is widened.
+
+### 7.7 Tests
+
+**Known-good** (must pass after M1–M5):
+- Everything in section 4's known-good list.
+- B14, B15 and B16 (M1–M3).
+- G2 stepped on every seed once M5 lands.
+- Stepped gap family at σ 0.02, seeds 0–4: two 8 × 8 flats with gaps of 0.0, 0.25 and 1.0 m. Each side is within 0.4 m. Derived: these pass today, because the neighbour wall is either outside the box (1.0), on the shared line (0.0), or inside the 0.4 m (0.25). P7 measures them.
+
+**Known-bad** (real failures; each must fail at 05fab10 with M1 and stays in the suite):
+- **B17. A face whose own support is at least `min_edge` wide is found, and the label cap never excuses a card** (failure (e)).
+  - Cloud: the noise-sweep outshot at σ 0.15 (rng 1034/2034).
+  - Finder form: `detect` keeps a plane within 2° (the G2 pitch tolerance) of the 15° lean-to.
+  - Card form: the kits are the expected ones, or the card is needs-review for a reason other than "plane labels did not settle".
+  - It fails today (only the cap flag excuses the card) and with M1 (no flag).
+- **B18. A facade point counts for one volume** (failure (f)).
+  - G2 stepped seed 0 at σ 0.02, plus the gap family at 0.5 m.
+  - Every flat side is within 0.4 m, and no volume's wall extent includes another volume's facade points.
+- **B19 (Ubuntu sweep row, not CI).** Outshot seed 14 at σ 0.15 gives a wrong kit. This is the regime limit of 7.6.
+- **B20 (Ubuntu sweep row, not CI).** `eave_over` misses at σ 0.05 on 14 outshot seeds. Needs-review (7.6).
+
+Each row goes into `tests/known_bad/README.md` when it is coded.
+
+### 7.8 Predictions (fixed before the run)
+
+- **C0 (the diagnostic is today's code).** M4's detect with both switches off gives a card byte-identical to today's on all 21 outshot clouds at σ 0.15. If not, the diagnostic is wrong: stop.
+- **C1.** Today's noise-sweep σ 0.15 card is `['building.gable']` with `needs_review` = ["plane labels did not settle"]. With M1 it has the same kits and an empty `needs_review`.
+- **P5 (root cause of (e), today's search).** On every one of the 21 clouds whose card today is gable-only:
+  - no kept hypothesis is within 2° of 15°;
+  - the search ends on a rejection (`min_edge` or `points`);
+  - the kept south-face hypothesis has members below y −3.5, with median y within 0.3 m of −4.70.
+  
+  Wherever today's search keeps a lean-to hypothesis, the card is not gable-only.
+- **P6 (M4).** With M1 and M4, on all 21 clouds:
+  - a hypothesis within 2° of 15° is kept;
+  - the 40° hypotheses' members below y −3.5 are at most 10 % of today's count;
+  - no card is gable-only without a review flag. The noise-sweep card is the expected kits or needs-review.
+  
+  No prediction is made for seed 14.
+- **P7 (M5).** Today, on G2 stepped seeds 0–4 at σ 0.02, the side across the gap is 8.40–8.55 for each flat. With M5, every length and width is within 8.0 ± 0.4 at σ 0.02 and 0.07, and that side is at most 8.30. Gap family: today, widths are about 8 + gap for gaps up to 0.5 (8.4 or more only at 0.5), and 8.0 at gap 1.0. With M5, all are within 8.0 ± 0.3.
+- **P8 (`eave_over`).** On the 14 miss seeds at σ 0.05, the gable width is 6.10–6.20 today. M1 + M4 + M5 moves `eave_over` by at most 0.02 m. If instead the misses go away, the item closes with M5.
+- **P9 (measurement only).** The M1 fallback share (in-band roof points whose normal agrees with no in-band plane) on the outshot, seeds 0–4, per σ. It rises with σ. This is the input for a σ ≥ 0.15 note; there is no pass or fail.
+- **P10 (suite and sweep).**
+  - Suite with M1 + M4: `FAILED: 1`, the stepped test only.
+  - With M1 + M4 + M5: `FAILED: 0`.
+  - Sweep with M1 + M4 + M5:
+    - every fixture is at least 19/20 at σ ≤ 0.07;
+    - the outshot at 0.10 is at least 19/20, with no valley;
+    - there is no wrong kit at σ ≤ 0.10;
+    - the outshot's expected-kit count at 0.15 is at least today's 3/20.
+  - The sweep's own `pass` stays False while the B20 eave misses remain. That is expected.
+
+**Stop rules.**
+- If C0 fails, fix the diagnostic first.
+- If P5 fails, 7.2 is wrong: stop and send the outputs.
+- If P5 holds and P6 fails, M4 is incomplete: stop.
+- If P7 fails, 7.3 is wrong: stop.
+- If any test that passes in `r1-m1.txt` fails with M1 + M4 + M5, M4 or M5 regresses: stop.
+
+### 7.9 Implementation brief (after P5–P10 hold; not done here)
+
+Do not edit `kit_checkers.py`, `roof_kit.py`, `artifact_gate.py` or `mesh_check.py`.
+1. `planes_o3d.py`:
+   - M1 in `_assign_nearest` and `_reassign_and_refit` (section 5).
+   - M4 in `detect`: compatible members, blended points within r_n, and rejection → drop the inliers and continue.
+   - Room mode is unchanged.
+2. `structure_card.py`:
+   - M2 and M3 (section 5).
+   - M5: one facade owner per point in `build_card`, passed to `volume_part` in place of the whole cloud's facade band.
+3. Tests: B14–B18. G2 and the noise sweep stay as they are. B19 and B20 are listed in `tests/known_bad/README.md` as Ubuntu sweep rows.
+4. A settings-log row and the README index rows.
+
+### 7.10 Run on Ubuntu
+
+It runs on this branch, writes only to `$HOME/pr3-out7`, and changes no repository file. M1 comes from the verify branch's copy of section 6's patch. M4 and M5 are applied as diagnostic patches at run time, or on a copy of the scripts for the sweep. It takes about 60–90 minutes.
+
+Send back `diag4.txt`, `r2-m14.txt`, `r2-m145.txt`, `sweep-m145.txt` and `sweep-m145-table.txt`, and mark which of C0, C1 and P5–P10 held.
+
+```bash
+REPO=${REPO:-$HOME/360-to-mesh-skills}   # your clone of this repository
+OUT=$HOME/pr3-out7
+mkdir -p "$OUT"
+cd "$REPO" && git fetch origin && git checkout plane-rootcause-3 && git pull --ff-only
+if [ -x "$HOME/venv-pr3/bin/python" ]; then . "$HOME/venv-pr3/bin/activate"; else python3.12 -m venv "$HOME/venv-pr3" && . "$HOME/venv-pr3/bin/activate" && pip install -q -r requirements.txt; fi
+git show origin/plane-rootcause-3-verify:docs/research/data/plane-rootcause-3-verify/m1_patch.py > "$OUT/m1_patch.py"
+
+cat > "$OUT/m4_patch.py" <<'PY'
+# M4 as a diagnostic patch: plane-detection-rootcause-3.md section 7.4. Not repository code.
+# exec'd into planes_o3d's namespace after m1_patch.py. M4_COMPAT: a roof hypothesis takes out of the
+# pool only the in-band points whose normal agrees with it, plus the disagreeing in-band points within
+# one normal radius of those (blended normals). M4_CONTINUE: a rejected candidate's RANSAC inliers leave
+# the pool and the search goes on (rootcause-2 section 3.2). Both False is today's detect (check C0).
+M4_COMPAT = True
+M4_CONTINUE = True
+DETECT_TRACE = []
+
+
+def _m4_normal_radius(pts, radius):
+    """The neighbourhood a normal really used: min(radius, median distance to the 30th neighbour)."""
+    k = min(30, len(pts))
+    dist, _i = cKDTree(pts).query(pts, k=k)
+    dist = np.asarray(dist)
+    far = dist[:, -1] if dist.ndim == 2 else dist
+    return float(min(float(radius), float(np.median(far))))
+
+
+def _m4_candidate(o3d, X, pts, normals, nearest, remaining, inl, n, d, up, cos_t, eps, r_n, min_edge,
+                  compat, row):
+    nrm = normals[inl]
+    ok = np.isfinite(nrm).all(1) & (np.abs(nrm @ n) >= cos_t)
+    core = inl[ok]
+    row["core"] = int(len(core))
+    if len(core) < 3:
+        return "core", None
+    n, d = _fit_svd(pts[core], up)
+    row["tilt"] = round(float(np.degrees(np.arccos(min(1.0, abs(float(n[2])))))), 1)
+    b_p = max(3.0 * _robust_sigma(pts[core] @ n + d), BAND_FLOOR)
+    row["b_p"] = round(float(b_p), 3)
+    inband = remaining[np.abs(pts[remaining] @ n + d) <= b_p]
+    if compat:
+        nb = normals[inband]
+        agree = np.isfinite(nb).all(1) & (np.abs(nb @ n) >= cos_t)
+        members, other = inband[agree], inband[~agree]
+    else:
+        members, other = inband, inband[:0]
+    if len(members) < 3:
+        return "members", None
+    if eps:
+        labels = np.asarray(_cloud(o3d, pts[members]).cluster_dbscan(
+            eps=float(eps), min_points=3, print_progress=False))
+        lab = _best_cluster(labels, members, core)
+        if lab is None:
+            return "dbscan", None
+        members = members[labels == lab]
+        if len(members) < 3:
+            return "dbscan", None
+    row["kept_out"] = 0
+    if len(other):
+        dist, _i = cKDTree(pts[members]).query(pts[other], k=1)
+        near = other[np.asarray(dist) <= r_n]
+        row["kept_out"] = int(len(other) - len(near))
+        members = np.union1d(members, near).astype(np.int64)
+    row["members"] = int(len(members))
+    row["xyz"] = pts[members]
+    n_full = int(np.count_nonzero(
+        nearest_isin(nearest, members, len(pts)) & (np.abs(X @ n + d) <= b_p)))
+    ext = _smaller_extent(pts[members], n)
+    row["extent"] = round(float(ext), 2)
+    row["n_full"] = n_full
+    if ext < float(min_edge):
+        return "min_edge", None
+    if n_full < MIN_PLANE_PTS:
+        return "points", None
+    return "", {"n": np.asarray(n, float), "d": float(d), "members": np.asarray(members, np.int64),
+                "b_p": float(b_p)}
+
+
+def detect(X, mode, split_deg=None, seed=0):
+    """Today's detect with M4 (section 7.4) behind M4_COMPAT and M4_CONTINUE. Roof mode only."""
+    if mode not in _MODES:
+        raise ValueError("mode is 'roof' or 'room'")
+    if split_deg is None:
+        split_deg = CORE_DEG
+    o3d = require_open3d()
+    cfg = _MODES[mode]
+    X = np.asarray(X, np.float64)
+    if len(X) < 3:
+        return []
+    det = _detection_cloud(o3d, X, cfg["voxel"])
+    if len(det.points) < 3:
+        return []
+    sigma_hat = noise_sigma(X, k=20)
+    band0 = max(3.0 * sigma_hat, BAND_FLOOR)
+    radius = float(np.clip(10.0 * sigma_hat, 3.0 * float(cfg["voxel"]), float(cfg["r_max"])))
+    det.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=radius, max_nn=30))
+    up = None if cfg["up"] is None else np.asarray(cfg["up"], dtype=np.float64)
+    if up is not None:
+        det.orient_normals_to_align_with_direction(up)
+    pts = np.asarray(det.points, dtype=np.float64)
+    normals = np.asarray(det.normals, dtype=np.float64)
+    if len(pts) < 3 or normals.shape[0] != len(pts):
+        return []
+    tree = cKDTree(pts)
+    _dist, nearest = tree.query(X, k=1)
+    nearest = np.asarray(nearest, dtype=np.int64)
+    remaining = np.arange(len(pts), dtype=np.int64)
+    cos_t = float(np.cos(np.deg2rad(float(split_deg))))
+    k_iter = ransac_iterations()
+    eps = cfg["eps"]
+    compat = bool(M4_COMPAT) and mode == "roof"
+    go_on = bool(M4_CONTINUE) and mode == "roof"
+    r_n = _m4_normal_radius(pts, radius) if compat else 0.0
+    floor = MIN_PLANE_PTS if go_on else 3
+    kept, attempts = [], 0
+    DETECT_TRACE.clear()
+    while len(kept) < MAX_PLANES and len(remaining) >= floor:
+        if not go_on and attempts >= MAX_PLANES:
+            break
+        attempts += 1
+        o3d.utility.random.seed(int(seed))
+        model, inliers = _cloud(o3d, pts[remaining]).segment_plane(
+            float(band0), 3, int(k_iter), probability=1.0)
+        inliers = np.asarray(inliers, dtype=np.int64)
+        if len(inliers) < floor:
+            break
+        raw = np.asarray(model, dtype=np.float64).reshape(4)
+        scale = float(np.linalg.norm(raw[:3])) or 1.0
+        n = raw[:3] / scale
+        d = float(raw[3] / scale)
+        if up is not None and float(n @ up) < 0.0:
+            n = -n
+            d = -d
+        inl = remaining[inliers]
+        row = {"attempt": attempts, "inliers": int(len(inl))}
+        why, hyp = _m4_candidate(o3d, X, pts, normals, nearest, remaining, inl, n, d, up, cos_t, eps,
+                                 r_n, cfg["min_edge"], compat, row)
+        row["verdict"] = why or "kept"
+        DETECT_TRACE.append(row)
+        drop = np.zeros(len(pts), dtype=bool)
+        if hyp is None:
+            if not go_on:
+                break
+            drop[inl] = True
+        else:
+            kept.append(hyp)
+            drop[hyp["members"]] = True
+        remaining = remaining[~drop[remaining]]
+
+    if mode == "roof":
+        hypotheses = _order_hypotheses(X, kept, nearest, len(pts))
+        out, settled = _reassign_and_refit(o3d, X, hypotheses, up, eps)
+        unsettled = not settled
+    else:
+        unsettled = False
+        owner = np.full(len(pts), -1, dtype=np.int64)
+        for i, p in enumerate(kept):
+            owner[p["members"]] = i
+        out = []
+        for i, p in enumerate(kept):
+            take = (owner[nearest] == i) & (np.abs(X @ p["n"] + p["d"]) <= p["b_p"])
+            idx = np.flatnonzero(take).astype(np.int64)
+            if len(idx) < 3:
+                continue
+            sigma = _robust_sigma(X[idx] @ p["n"] + p["d"])
+            out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]), "idx": idx,
+                        "sigma": float(sigma), "band": float(p["b_p"])})
+    out.sort(key=lambda p: (round(float(X[p["idx"]].mean(0)[0]), 4),
+                            round(float(X[p["idx"]].mean(0)[1]), 4),
+                            round(float(X[p["idx"]].mean(0)[2]), 4),
+                            -int(len(p["idx"]))))
+    flagged = _PlaneList(out)
+    flagged.labels_unsettled = bool(unsettled)
+    return flagged
+PY
+
+cat > "$OUT/m5_patch.py" <<'PY'
+# M5 as a diagnostic patch: plane-detection-rootcause-3.md section 7.4. Not repository code.
+# exec'd into structure_card's namespace. A facade-band point counts only for the volume whose roof
+# points are nearest in plan; volume_part is otherwise unchanged. One volume: nothing changes.
+from scipy.spatial import cKDTree as _m5_tree
+
+_m5_volume_part = volume_part
+
+
+def _m5_volumes(R, planes, edges, o):
+    vols = []
+    for group in components(range(len(planes)), edges):
+        idx = np.concatenate([planes[k][2] for k in group])
+        area = len(np.unique(np.floor(R[idx, :2] / o["cell"]).astype(np.int64), axis=0)) * o["cell"] ** 2
+        if area >= o["min_part_m2"]:
+            vols.append((sorted(int(k) for k in group), idx))
+    return vols
+
+
+def volume_part(pid, R, P, planes, group, edges, ground, o):
+    vols = _m5_volumes(R, planes, edges, o)
+    mine = [i for i, (g, _idx) in enumerate(vols) if g == sorted(int(k) for k in group)]
+    if len(vols) > 1 and mine:
+        band = (P[:, 2] > ground + o["wall_band"]) & (P[:, 2] < ground + o["min_roof_h"] - 0.2)
+        rows = np.flatnonzero(band)
+        xy = np.concatenate([R[idx, :2] for _g, idx in vols])
+        who = np.concatenate([np.full(len(idx), i) for i, (_g, idx) in enumerate(vols)])
+        _d, nn = _m5_tree(xy).query(P[rows, :2], k=1)
+        keep = np.ones(len(P), dtype=bool)
+        keep[rows[who[np.asarray(nn)] != mine[0]]] = False
+        P = P[keep]
+    return _m5_volume_part(pid, R, P, planes, group, edges, ground, o)
+PY
+
+cat > "$OUT/m45_tests.py" <<'PY'
+"""Card suite with M1 and M4, and M5 when the third argument is m5 (section 7.10). Writes nothing in the repo."""
+import sys
+from pathlib import Path
+
+REPO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+WITH_M5 = len(sys.argv) > 3 and sys.argv[3] == "m5"
+sys.path.insert(0, str(REPO / "tests"))
+import test_structure_card as T  # noqa: E402  (puts the outline-fit scripts on sys.path)
+import structure_card as sc  # noqa: E402
+import planes_o3d as po  # noqa: E402
+
+for name in ("m1_patch.py", "m4_patch.py"):
+    exec(compile((OUT / name).read_text(encoding="utf-8"), name, "exec"), po.__dict__)
+if WITH_M5:
+    exec(compile((OUT / "m5_patch.py").read_text(encoding="utf-8"), "m5_patch.py", "exec"), sc.__dict__)
+sys.argv = [sys.argv[0]]
+raise SystemExit(T.main())
+PY
+
+cat > "$OUT/diag4.py" <<'PY'
+"""Diagnostic for plane-detection-rootcause-3.md section 7 (C0, C1, P5-P9). Writes nothing in the repo."""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(REPO / "tests"))
+import test_structure_card as T  # noqa: E402  (puts the outline-fit scripts on sys.path)
+import structure_card as sc  # noqa: E402
+import planes_o3d as po  # noqa: E402
+
+
+def load(name, ns):
+    path = OUT / name
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), ns)
+
+
+ORIG = (po.detect, po._reassign_and_refit, sc.volume_part)
+load("m1_patch.py", po.__dict__)
+M1 = po._reassign_and_refit
+load("m4_patch.py", po.__dict__)
+M4 = po.detect
+load("m5_patch.py", sc.__dict__)
+M5 = sc.volume_part
+O = dict(sc.DEFAULTS)
+SIGMAS = (0.02, 0.05, 0.07, 0.10, 0.15)
+
+
+def use(v):
+    """today, m4off (M4 code, both switches off), m1, m14, m145, m5 (today plus M5)."""
+    po.detect = M4 if v in ("m4off", "m14", "m145") else ORIG[0]
+    po._reassign_and_refit = M1 if v in ("m1", "m14", "m145") else ORIG[1]
+    po.M4_COMPAT = po.M4_CONTINUE = v != "m4off"
+    sc.volume_part = M5 if v in ("m5", "m145") else ORIG[2]
+
+
+def card(P, v):
+    use(v)
+    return T.card_of(P)
+
+
+def show_parts(c):
+    for p in c["parts"]:
+        q = p["params"]
+        print("    %s cx %s cy %s yaw %s L %s W %s eave %s roofW %s" % (
+            p["kit"], q.get("cx"), q.get("cy"), q.get("yaw_deg"), q.get("length"), q.get("width"),
+            q.get("eave_over"), p["fit"].get("roof_width")))
+
+
+def lean_to_kept():
+    return any(r["verdict"] == "kept" and r.get("tilt") is not None and abs(r["tilt"] - 15.0) <= 2.0
+               for r in po.DETECT_TRACE)
+
+
+def show_trace(tag):
+    for r in po.DETECT_TRACE:
+        low = ""
+        xyz = r.get("xyz")
+        if xyz is not None:
+            below = xyz[:, 1] < -3.5
+            med = round(float(np.median(xyz[below, 1])), 2) if below.any() else None
+            low = "; members below y -3.5: %d (median y %s)" % (int(below.sum()), med)
+        print("   %s #%d tilt %s inliers %d core %s b_p %s members %s kept_out %s extent %s n_full %s -> %s%s" % (
+            tag, r["attempt"], r.get("tilt"), r["inliers"], r.get("core"), r.get("b_p"), r.get("members"),
+            r.get("kept_out"), r.get("extent"), r.get("n_full"), r["verdict"], low))
+
+
+OUT_FIX = T._fixture_clouds()[3][1]
+OUT_KIT = T._kit_fixtures()[3][1]
+STEP_KIT = T._kit_fixtures()[4][1]
+
+print("== C0, C1, P5, P6: outshot at sigma 0.15 (noise-sweep cloud, sweep seeds 0-19)")
+clouds = [("noise sweep 0.15", T.scene(*OUT_FIX(np.random.default_rng(1034)),
+                                       rng=np.random.default_rng(2034), sigma=0.15))]
+clouds += [("sweep seed %d 0.15" % s, T.scene(*OUT_KIT(np.random.default_rng(10300 + s)),
+                                              rng=np.random.default_rng(50340 + s), sigma=0.15))
+           for s in range(20)]
+for tag, P in clouds:
+    today = card(P, "today")
+    off = card(P, "m4off")
+    print("%s: C0 same card %s" % (tag, T._card_bytes(today) == T._card_bytes(off)))
+    print("  today kits %s needs_review %s lean-to kept %s" % (T.kits(today), today["needs_review"], lean_to_kept()))
+    show_trace("today")
+    m1 = card(P, "m1")
+    print("  M1 kits %s needs_review %s" % (T.kits(m1), m1["needs_review"]))
+    m14 = card(P, "m14")
+    print("  M1+M4 kits %s needs_review %s lean-to kept %s" % (T.kits(m14), m14["needs_review"], lean_to_kept()))
+    show_trace("m14")
+    m145 = card(P, "m145")
+    print("  M1+M4+M5 kits %s needs_review %s" % (T.kits(m145), m145["needs_review"]))
+    show_parts(m145)
+
+print("== P7: stepped flats, G2 seeds 0-4")
+for s in range(5):
+    for k, sigma in enumerate((0.02, 0.07)):
+        P = T.scene(*STEP_KIT(T._rng(2400 + s)), rng=T._rng(3400 + 10 * s + k), sigma=sigma)
+        for v in ("today", "m5", "m145"):
+            c = card(P, v)
+            print("stepped seed %d sigma %.2f %s: kits %s" % (s, sigma, v, T.kits(c)))
+            show_parts(c)
+
+print("== P7: gap family, sigma 0.02, seeds 0-4")
+for gi, gap in enumerate((0.0, 0.25, 0.5, 1.0)):
+    for s in range(5):
+        vols = (T.house(-4, 0, 0, 8, 8, 6.0, 0, kind="flat", rng=T._rng(7000 + 10 * gi + s)),
+                T.house(4 + gap, 0, 0, 8, 8, 3.0, 0, kind="flat", rng=T._rng(7100 + 10 * gi + s)))
+        P = T.scene(*vols, rng=T._rng(7200 + 10 * gi + s), sigma=0.02)
+        for v in ("today", "m5"):
+            c = card(P, v)
+            print("gap %.2f seed %d %s: kits %s" % (gap, s, v, T.kits(c)))
+            show_parts(c)
+
+print("== P8: eave_over, outshot sweep sigma 0.05, seeds 0-19")
+for s in range(20):
+    P = T.scene(*OUT_KIT(np.random.default_rng(10300 + s)), rng=np.random.default_rng(50310 + s), sigma=0.05)
+    for v in ("today", "m145"):
+        c = card(P, v)
+        for p in c["parts"]:
+            if p["kit"] == "building.gable":
+                q = p["params"]
+                print("seed %d %s: eave_over %s width %s roof_width %s" % (
+                    s, v, q.get("eave_over"), q.get("width"), p["fit"].get("roof_width")))
+
+print("== P9: M1 fallback share with M1+M4, outshot sweep seeds 0-4")
+o3d = po.require_open3d()
+up = np.asarray(po.ROOF["up"], float)
+for si, sigma in enumerate(SIGMAS):
+    shares = []
+    for s in range(5):
+        P = T.scene(*OUT_KIT(np.random.default_rng(10300 + s)), rng=np.random.default_rng(50300 + 10 * si + s),
+                    sigma=sigma)
+        use("m14")
+        R = sc.top_points(P, sc.ground_level(P), O)
+        planes = sc.roof_planes(R, O)
+        if not planes:
+            shares.append(None)
+            continue
+        M = po._m1_normals(o3d, R, up)
+        inband = np.column_stack([np.abs(R @ p[0] + p[1]) <= p[3] for p in planes])
+        agree = np.column_stack([np.abs(M @ p[0]) >= po._M1_COS for p in planes])
+        fallback = inband.any(1) & ~(inband & agree).any(1)
+        shares.append(round(100.0 * float(fallback.sum()) / max(1, int(inband.any(1).sum())), 1))
+    print("sigma %.2f: fallback share %% of in-band roof points, seeds 0-4: %s" % (sigma, shares))
+PY
+
+rm -rf "$OUT/m145-scripts" && cp -r "$REPO/.claude/skills/360-outline-fit/scripts" "$OUT/m145-scripts"
+cat "$OUT/m1_patch.py" "$OUT/m4_patch.py" >> "$OUT/m145-scripts/planes_o3d.py"
+cat "$OUT/m5_patch.py" >> "$OUT/m145-scripts/structure_card.py"
+
+# C0, C1, P5-P9: traces, cards and measurements
+python "$OUT/diag4.py" "$REPO" "$OUT" 2>&1 | tee "$OUT/diag4.txt"
+# P10: the card suite with M1+M4, then with M1+M4+M5
+python "$OUT/m45_tests.py" "$REPO" "$OUT" 2>&1 | tee "$OUT/r2-m14.txt"
+python "$OUT/m45_tests.py" "$REPO" "$OUT" m5 2>&1 | tee "$OUT/r2-m145.txt"
+# P10: the 20-seed sweep with M1+M4+M5
+python tests/plane_finder_sweep.py --finder current --scripts "$OUT/m145-scripts" --seeds 20 --out "$OUT/sweep-m145.json" 2>&1 | tee "$OUT/sweep-m145.txt"
+python tests/plane_finder_sweep.py --table "$OUT/sweep-m145.json" 2>&1 | tee "$OUT/sweep-m145-table.txt"
 ls -l "$OUT"
 ```
