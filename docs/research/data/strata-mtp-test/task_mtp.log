@@ -1,0 +1,53 @@
+Warning: running headless with --yolo / approval-mode=yolo and no sandbox. All tool calls (shell, write, edit) auto-execute at this process's privilege level. Configure tools.executionSandbox on Linux or a supported legacy sandbox via --sandbox / QWEN_SANDBOX, or set QWEN_CODE_SUPPRESS_YOLO_WARNING=1 to silence this notice.
+**Command 1: `python3 examples/synthetic_scene/run_example.py`**
+Exit code: 0
+
+Step lines printed (verbatim):
+```
+[2] ground: z = -0.000 at (10, 5), slope 0.00 deg, cells 88/88 used, MAD 0.032 m -> /home/iksniks/smt-ex/examples/synthetic_scene/scene/wiki/b01/scripts/planefit/ground.json
+[3] wall south: best camera f0001 -> grid_south_f0001.jpg
+[3] wall east: best camera f0001 -> grid_east_f0001.jpg
+[3] wall west: best camera f0002 -> grid_west_f0002.jpg
+[4] it 0 R 24 matches 1312 | med|r| 6.26 -> 2.78 | nfev 10 0s
+[4] it 1 R 16 matches 1376 | med|r| 2.83 -> 2.35 | nfev 7 0s
+[4] it 2 R 10 matches 1321 | med|r| 1.90 -> 1.01 | nfev 6 0s
+[4] it 3 R 7 matches 1207 | med|r| 0.49 -> 0.37 | nfev 8 0s
+[4] it 4 R 5 matches 1148 | med|r| 0.35 -> 0.18 | nfev 12 0s
+[4] it 5 R 4 matches 1143 | med|r| 0.18 -> 0.19 | nfev 4 0s
+[4] it 6 R 4 matches 1143 | med|r| 0.18 -> 0.18 | nfev 4 0s
+[4] [fit] frames 3 PASS 3 | edge med-of-med 0.00 max 1.00 | IoU min 0.966 med 0.974
+[4] f0001                    edge 1.0 px  IoU 0.974  PASS
+[4] f0002                    edge 0.0 px  IoU 0.966  PASS
+[4] f0003                    edge 0.0 px  IoU 0.977  PASS
+[4] pf_fit converged to the truth: yaw -0.036, ox 9.997, oy 5.011, hu 3.993, hv 2.505, ze 3.007, zr 4.610, ov 0.293, og 0.293 | worst off: yaw 0.036
+[4] pf_critic sheet + photo_index.json written (b01 photos = 3)
+[8] wiki_lint: result: 0 error(s), 0 warning(s) -> PASS
+artifact_gate: /home/iksniks/smt-ex/examples/synthetic_scene/scene/wiki/b01
+  [x] section
+  [x] grid
+  [x] critic
+  [x] sbs
+  [x] walk
+  [x] closeup
+  [x] fresh_sbs
+  [x] fresh_walk
+  [x] handoff
+  blends=3 (min 3)  qa_images=16 (min 12)  invalid=0  newest=b01_v1.blend
+  warn: HANDOFF.md field 1 names b01_v3.blend but the newest .blend is b01_v1.blend
+result: PASS
+[8] artifact gate PASS
+```
+
+**Command 2: `python3 examples/synthetic_scene/run_example.py --negative`**
+Exit code: 0
+
+Step lines printed (verbatim):
+```
+[neg] zero-byte blend: gate exit 1 -> ok (FAIL as expected)
+[neg] text as jpg: gate exit 1 -> ok (FAIL as expected)
+[neg] no walk sheet: gate exit 1 -> ok (FAIL as expected)
+[neg] stale QA (blend newer): gate exit 1 -> ok (FAIL as expected)
+[neg] HANDOFF missing: gate exit 1 -> ok (FAIL as expected)
+```
+
+No failures in either command. Only non-fatal note: one gate warning in command 1 ("HANDOFF.md field 1 names b01_v3.blend but the newest .blend is b01_v1.blend"); the gate still returned PASS.
