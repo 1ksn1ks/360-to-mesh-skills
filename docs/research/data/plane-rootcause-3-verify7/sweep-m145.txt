@@ -1,0 +1,58 @@
+gable sigma 0.02: 20/20 expected kits
+gable sigma 0.05: 20/20 expected kits
+gable sigma 0.07: 20/20 expected kits
+gable sigma 0.10: 20/20 expected kits
+gable sigma 0.15: 20/20 expected kits
+hip sigma 0.02: 20/20 expected kits
+hip sigma 0.05: 20/20 expected kits
+hip sigma 0.07: 20/20 expected kits
+hip sigma 0.10: 20/20 expected kits
+hip sigma 0.15: 20/20 expected kits
+flat sigma 0.02: 20/20 expected kits
+flat sigma 0.05: 20/20 expected kits
+flat sigma 0.07: 20/20 expected kits
+flat sigma 0.10: 20/20 expected kits
+flat sigma 0.15: 20/20 expected kits
+outshot sigma 0.02: 20/20 expected kits
+FAIL outshot seed 2 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2920 tilt_deg=40.0 smaller_extent_m=4.429
+    plane points=1644 tilt_deg=15.0 smaller_extent_m=3.086
+    plane points=2911 tilt_deg=40.1 smaller_extent_m=4.416
+FAIL outshot seed 3 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1661 tilt_deg=15.2 smaller_extent_m=3.098
+    plane points=2913 tilt_deg=40.0 smaller_extent_m=4.434
+    plane points=2903 tilt_deg=40.0 smaller_extent_m=4.405
+FAIL outshot seed 10 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1642 tilt_deg=15.2 smaller_extent_m=3.131
+    plane points=2898 tilt_deg=40.0 smaller_extent_m=4.426
+    plane points=2897 tilt_deg=40.0 smaller_extent_m=4.428
+FAIL outshot seed 11 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2898 tilt_deg=40.0 smaller_extent_m=4.410
+    plane points=2907 tilt_deg=40.1 smaller_extent_m=4.425
+    plane points=1643 tilt_deg=15.1 smaller_extent_m=3.099
+FAIL outshot seed 15 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2903 tilt_deg=40.0 smaller_extent_m=4.423
+    plane points=2905 tilt_deg=40.1 smaller_extent_m=4.441
+    plane points=1681 tilt_deg=14.9 smaller_extent_m=3.112
+FAIL outshot seed 17 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2910 tilt_deg=40.1 smaller_extent_m=4.417
+    plane points=1641 tilt_deg=15.1 smaller_extent_m=3.084
+    plane points=2893 tilt_deg=40.0 smaller_extent_m=4.424
+FAIL outshot seed 18 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1655 tilt_deg=15.1 smaller_extent_m=3.112
+    plane points=2914 tilt_deg=40.0 smaller_extent_m=4.417
+    plane points=2902 tilt_deg=40.0 smaller_extent_m=4.418
+FAIL outshot seed 19 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1665 tilt_deg=14.9 smaller_extent_m=3.128
+    plane points=2904 tilt_deg=40.1 smaller_extent_m=4.450
+    plane points=2918 tilt_deg=40.1 smaller_extent_m=4.439
+outshot sigma 0.05: 20/20 expected kits
+outshot sigma 0.07: 20/20 expected kits
+outshot sigma 0.10: 20/20 expected kits
+outshot sigma 0.15: 11/20 expected kits
+stepped sigma 0.02: 20/20 expected kits
+stepped sigma 0.05: 20/20 expected kits
+stepped sigma 0.07: 20/20 expected kits
+stepped sigma 0.10: 20/20 expected kits
+stepped sigma 0.15: 20/20 expected kits
+FAIL

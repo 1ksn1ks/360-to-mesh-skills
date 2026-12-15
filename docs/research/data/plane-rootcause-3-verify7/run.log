@@ -1,0 +1,671 @@
+From https://github.com/1ksn1ks/360-to-mesh-skills
+ * [new branch]      support-contact-fix-log -> origin/support-contact-fix-log
+Already on 'plane-rootcause-3'
+Your branch is up to date with 'origin/plane-rootcause-3'.
+Already up to date.
+== C0, C1, P5, P6: outshot at sigma 0.15 (noise-sweep cloud, sweep seeds 0-19)
+noise sweep 0.15: C0 same card True
+  today kits ['building.gable'] needs_review ['plane labels did not settle'] lean-to kept False
+   today #1 tilt 38.1 inliers 3427 core 1638 b_p 0.426 members 3837 kept_out 0 extent 7.89 n_full 4176 -> kept; members below y -3.5: 985 (median y -5.06)
+   today #2 tilt 40.1 inliers 2171 core 1615 b_p 0.418 members 2216 kept_out 0 extent 3.94 n_full 2457 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.3 inliers 444 core 250 b_p 0.374 members 244 kept_out 0 extent 0.91 n_full 279 -> min_edge; members below y -3.5: 244 (median y -3.78)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle'] lean-to kept True
+   m14 #1 tilt 38.1 inliers 3427 core 1638 b_p 0.426 members 3417 kept_out 419 extent 7.6 n_full 3719 -> kept; members below y -3.5: 744 (median y -5.06)
+   m14 #2 tilt 40.2 inliers 2345 core 1693 b_p 0.418 members 2387 kept_out 3 extent 4.24 n_full 2640 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.2 inliers 678 core 441 b_p 0.427 members 681 kept_out 7 extent 3.14 n_full 773 -> kept; members below y -3.5: 681 (median y -4.78)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle']
+    building.gable cx 0.005 cy -0.306 yaw 0.08 L 10.131 W 6.401 eave 0.529 roofW 7.46
+    building.outshot cx -0.032 cy -5.04 yaw -0.17 L 8.181 W 2.429 eave 0.164 roofW 3.08
+sweep seed 0 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.8 inliers 3381 core 1716 b_p 0.41 members 3681 kept_out 0 extent 7.69 n_full 4019 -> kept; members below y -3.5: 948 (median y -4.97)
+   today #2 tilt 40.6 inliers 2264 core 1658 b_p 0.428 members 2304 kept_out 0 extent 4.01 n_full 2505 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 12.5 inliers 493 core 350 b_p 0.364 members 286 kept_out 0 extent 1.16 n_full 321 -> kept; members below y -3.5: 286 (median y -6.14)
+   today #4 tilt 40.9 inliers 212 core 62 b_p 0.285 members 209 kept_out 0 extent 1.1 n_full 241 -> kept; members below y -3.5: 207 (median y -3.75)
+   today #5 tilt None inliers 4 core 1 b_p None members None kept_out None extent None n_full None -> core
+  M1 kits ['needs-review'] needs_review ['plane labels did not settle', "b01_v1: 3 planes with edges ['ridge', 'ridge', 'step']: not a kit shape"]
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.8 inliers 3381 core 1716 b_p 0.41 members 3421 kept_out 260 extent 7.46 n_full 3730 -> kept; members below y -3.5: 775 (median y -4.97)
+   m14 #2 tilt 40.7 inliers 2345 core 1690 b_p 0.432 members 2387 kept_out 2 extent 4.15 n_full 2586 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.3 inliers 652 core 452 b_p 0.42 members 666 kept_out 1 extent 3.16 n_full 760 -> kept; members below y -3.5: 666 (median y -5.58)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx -0.003 cy -0.355 yaw 179.92 L 10.133 W 6.417 eave 0.581 roofW 7.58
+    building.outshot cx -0.0 cy -5.014 yaw -0.67 L 8.164 W 2.537 eave 0.132 roofW 3.07
+sweep seed 1 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.7 inliers 3417 core 1753 b_p 0.423 members 3836 kept_out 0 extent 7.71 n_full 4193 -> kept; members below y -3.5: 1023 (median y -4.93)
+   today #2 tilt 40.3 inliers 2218 core 1686 b_p 0.43 members 2275 kept_out 0 extent 4.0 n_full 2505 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.1 inliers 440 core 275 b_p 0.36 members 283 kept_out 0 extent 1.04 n_full 318 -> kept; members below y -3.5: 283 (median y -6.16)
+   today #4 tilt 35.4 inliers 162 core 62 b_p 0.285 members 162 kept_out 0 extent 1.18 n_full 184 -> kept; members below y -3.5: 161 (median y -3.8)
+  M1 kits ['needs-review'] needs_review ['plane labels did not settle', "b01_v1: 3 planes with edges ['ridge', 'ridge', 'step']: not a kit shape"]
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.7 inliers 3417 core 1753 b_p 0.423 members 3490 kept_out 346 extent 7.5 n_full 3800 -> kept; members below y -3.5: 808 (median y -4.89)
+   m14 #2 tilt 40.4 inliers 2347 core 1770 b_p 0.43 members 2405 kept_out 1 extent 4.24 n_full 2646 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.1 inliers 639 core 383 b_p 0.414 members 647 kept_out 12 extent 3.08 n_full 741 -> kept; members below y -3.5: 647 (median y -5.66)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx 0.006 cy -0.461 yaw 0.02 L 10.166 W 6.418 eave 0.699 roofW 7.81
+    building.outshot cx 0.053 cy -5.038 yaw 0.32 L 8.188 W 2.538 eave 0.112 roofW 2.99
+sweep seed 2 0.15: C0 same card True
+  today kits ['building.gable'] needs_review [] lean-to kept False
+   today #1 tilt 38.9 inliers 3344 core 1639 b_p 0.431 members 3771 kept_out 0 extent 7.75 n_full 4127 -> kept; members below y -3.5: 1014 (median y -4.9)
+   today #2 tilt 40.3 inliers 2240 core 1691 b_p 0.411 members 2285 kept_out 0 extent 3.98 n_full 2493 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.8 inliers 454 core 282 b_p 0.342 members 256 kept_out 0 extent 0.97 n_full 302 -> min_edge; members below y -3.5: 256 (median y -6.17)
+  M1 kits ['building.gable'] needs_review ['plane labels did not settle']
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle'] lean-to kept False
+   m14 #1 tilt 38.9 inliers 3344 core 1639 b_p 0.431 members 3450 kept_out 321 extent 7.41 n_full 3774 -> kept; members below y -3.5: 806 (median y -4.84)
+   m14 #2 tilt 40.5 inliers 2353 core 1738 b_p 0.414 members 2396 kept_out 1 extent 4.2 n_full 2611 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.6 inliers 653 core 435 b_p 0.416 members 657 kept_out 7 extent 3.16 n_full 752 -> kept; members below y -3.5: 657 (median y -5.59)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle']
+    building.gable cx 0.014 cy -0.206 yaw 0.08 L 10.093 W 6.397 eave 0.45 roofW 7.3
+    building.outshot cx -0.057 cy -5.015 yaw 0.14 L 8.157 W 2.383 eave 0.169 roofW 3.06
+sweep seed 3 0.15: C0 same card True
+  today kits ['building.gable'] needs_review [] lean-to kept False
+   today #1 tilt 38.5 inliers 3429 core 1636 b_p 0.43 members 3842 kept_out 0 extent 7.81 n_full 4201 -> kept; members below y -3.5: 994 (median y -4.95)
+   today #2 tilt 40.4 inliers 2193 core 1695 b_p 0.423 members 2224 kept_out 0 extent 3.94 n_full 2427 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.6 inliers 429 core 232 b_p 0.37 members 233 kept_out 0 extent 0.98 n_full 285 -> min_edge; members below y -3.5: 233 (median y -6.17)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.5 inliers 3429 core 1636 b_p 0.43 members 3457 kept_out 385 extent 7.62 n_full 3770 -> kept; members below y -3.5: 759 (median y -5.03)
+   m14 #2 tilt 40.8 inliers 2336 core 1755 b_p 0.427 members 2370 kept_out 2 extent 4.18 n_full 2582 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.0 inliers 660 core 410 b_p 0.393 members 655 kept_out 12 extent 3.1 n_full 764 -> kept; members below y -3.5: 655 (median y -4.79)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx -0.024 cy -0.198 yaw 179.99 L 10.164 W 6.419 eave 0.417 roofW 7.25
+    building.outshot cx -0.042 cy -5.012 yaw -0.19 L 8.188 W 2.556 eave 0.121 roofW 3.04
+sweep seed 4 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.1 inliers 3443 core 1776 b_p 0.434 members 3900 kept_out 0 extent 7.87 n_full 4274 -> kept; members below y -3.5: 1059 (median y -5.02)
+   today #2 tilt 40.3 inliers 2151 core 1578 b_p 0.428 members 2198 kept_out 0 extent 3.92 n_full 2415 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.5 inliers 388 core 239 b_p 0.36 members 184 kept_out 0 extent 1.05 n_full 227 -> kept; members below y -3.5: 184 (median y -6.23)
+   today #4 tilt 34.3 inliers 207 core 101 b_p 0.271 members 206 kept_out 0 extent 1.08 n_full 234 -> kept; members below y -3.5: 204 (median y -3.76)
+  M1 kits ['needs-review'] needs_review ['plane labels did not settle', "b01_v1: 3 planes with edges ['ridge', 'ridge', 'step']: not a kit shape"]
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.1 inliers 3443 core 1776 b_p 0.434 members 3555 kept_out 345 extent 7.55 n_full 3893 -> kept; members below y -3.5: 844 (median y -4.99)
+   m14 #2 tilt 40.6 inliers 2281 core 1645 b_p 0.435 members 2325 kept_out 3 extent 4.19 n_full 2558 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.2 inliers 592 core 391 b_p 0.397 members 597 kept_out 4 extent 3.14 n_full 698 -> kept; members below y -3.5: 597 (median y -5.32)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx -0.008 cy -0.534 yaw 0.11 L 10.107 W 6.416 eave 0.754 roofW 7.92
+    building.outshot cx 0.011 cy -5.025 yaw -0.13 L 8.204 W 2.54 eave 0.129 roofW 3.06
+sweep seed 5 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.8 inliers 3365 core 1715 b_p 0.427 members 3736 kept_out 0 extent 7.69 n_full 4069 -> kept; members below y -3.5: 978 (median y -4.97)
+   today #2 tilt 39.7 inliers 2225 core 1678 b_p 0.403 members 2274 kept_out 0 extent 3.96 n_full 2467 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.1 inliers 459 core 308 b_p 0.416 members 265 kept_out 0 extent 1.07 n_full 315 -> kept; members below y -3.5: 265 (median y -6.17)
+   today #4 tilt 37.6 inliers 196 core 64 b_p 0.35 members 194 kept_out 0 extent 0.92 n_full 215 -> min_edge; members below y -3.5: 194 (median y -3.75)
+  M1 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle']
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle'] lean-to kept False
+   m14 #1 tilt 38.8 inliers 3365 core 1715 b_p 0.427 members 3443 kept_out 293 extent 7.52 n_full 3740 -> kept; members below y -3.5: 807 (median y -4.94)
+   m14 #2 tilt 40.2 inliers 2344 core 1752 b_p 0.404 members 2392 kept_out 1 extent 4.18 n_full 2599 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.0 inliers 625 core 423 b_p 0.424 members 626 kept_out 5 extent 3.1 n_full 716 -> kept; members below y -3.5: 626 (median y -5.45)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review ['plane labels did not settle']
+    building.gable cx -0.002 cy -0.263 yaw 179.88 L 10.11 W 6.383 eave 0.509 roofW 7.4
+    building.outshot cx -0.018 cy -5.024 yaw 0.39 L 8.145 W 2.598 eave 0.111 roofW 3.04
+sweep seed 6 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 39.4 inliers 3370 core 1782 b_p 0.41 members 3676 kept_out 0 extent 7.54 n_full 4016 -> kept; members below y -3.5: 938 (median y -4.81)
+   today #2 tilt 40.1 inliers 2262 core 1645 b_p 0.419 members 2309 kept_out 0 extent 4.01 n_full 2541 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.4 inliers 479 core 282 b_p 0.4 members 347 kept_out 0 extent 1.14 n_full 402 -> kept; members below y -3.5: 347 (median y -6.08)
+   today #4 tilt 10.0 inliers 134 core 42 b_p 0.337 members 131 kept_out 0 extent 0.82 n_full 157 -> min_edge; members below y -3.5: 131 (median y -3.73)
+  M1 kits ['building.gable', 'building.outshot'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 39.4 inliers 3370 core 1782 b_p 0.41 members 3409 kept_out 267 extent 7.19 n_full 3728 -> kept; members below y -3.5: 771 (median y -4.7)
+   m14 #2 tilt 40.1 inliers 2360 core 1691 b_p 0.42 members 2405 kept_out 2 extent 4.22 n_full 2647 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.4 inliers 642 core 408 b_p 0.42 members 638 kept_out 10 extent 3.11 n_full 734 -> kept; members below y -3.5: 638 (median y -5.8)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx 0.001 cy -0.559 yaw 179.96 L 10.136 W 6.37 eave 0.833 roofW 8.03
+    building.outshot cx -0.053 cy -5.04 yaw -0.31 L 8.176 W 2.446 eave 0.155 roofW 3.07
+sweep seed 7 0.15: C0 same card True
+  today kits ['building.gable'] needs_review [] lean-to kept False
+   today #1 tilt 38.3 inliers 3384 core 1677 b_p 0.424 members 3782 kept_out 0 extent 7.84 n_full 4160 -> kept; members below y -3.5: 982 (median y -5.06)
+   today #2 tilt 40.3 inliers 2245 core 1677 b_p 0.405 members 2288 kept_out 0 extent 3.97 n_full 2478 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.1 inliers 431 core 308 b_p 0.324 members 234 kept_out 0 extent 0.97 n_full 269 -> min_edge; members below y -3.5: 234 (median y -6.19)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.3 inliers 3384 core 1677 b_p 0.424 members 3416 kept_out 366 extent 7.59 n_full 3758 -> kept; members below y -3.5: 755 (median y -5.07)
+   m14 #2 tilt 40.8 inliers 2382 core 1736 b_p 0.41 members 2419 kept_out 7 extent 4.24 n_full 2624 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.6 inliers 652 core 508 b_p 0.394 members 658 kept_out 0 extent 3.12 n_full 750 -> kept; members below y -3.5: 658 (median y -5.25)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx -0.022 cy -0.17 yaw 0.01 L 10.144 W 6.373 eave 0.407 roofW 7.19
+    building.outshot cx 0.012 cy -5.026 yaw -0.52 L 8.24 W 2.439 eave 0.145 roofW 3.02
+sweep seed 8 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.7 inliers 3385 core 1723 b_p 0.418 members 3793 kept_out 0 extent 7.71 n_full 4098 -> kept; members below y -3.5: 995 (median y -4.97)
+   today #2 tilt 40.5 inliers 2217 core 1626 b_p 0.429 members 2263 kept_out 0 extent 3.95 n_full 2492 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.4 inliers 472 core 303 b_p 0.412 members 252 kept_out 0 extent 1.01 n_full 294 -> kept; members below y -3.5: 252 (median y -6.18)
+   today #4 tilt 35.1 inliers 224 core 88 b_p 0.25 members 222 kept_out 0 extent 1.1 n_full 251 -> kept; members below y -3.5: 221 (median y -3.77)
+  M1 kits ['needs-review'] needs_review ['plane labels did not settle', "b01_v1: 3 planes with edges ['ridge', 'ridge', 'step']: not a kit shape"]
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.7 inliers 3385 core 1723 b_p 0.418 members 3494 kept_out 299 extent 7.52 n_full 3776 -> kept; members below y -3.5: 836 (median y -5.01)
+   m14 #2 tilt 40.6 inliers 2353 core 1694 b_p 0.432 members 2391 kept_out 8 extent 4.18 n_full 2624 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.2 inliers 615 core 404 b_p 0.468 members 628 kept_out 5 extent 3.17 n_full 716 -> kept; members below y -3.5: 628 (median y -4.92)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.038 cy -1.083 yaw 0.01 L 10.034 W 9.082 eave 0.0 roofW 9.03
+sweep seed 9 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 39.6 inliers 3387 core 1784 b_p 0.427 members 3739 kept_out 0 extent 7.55 n_full 4066 -> kept; members below y -3.5: 966 (median y -4.8)
+   today #2 tilt 40.4 inliers 2224 core 1569 b_p 0.414 members 2274 kept_out 0 extent 4.02 n_full 2483 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.6 inliers 466 core 307 b_p 0.379 members 312 kept_out 0 extent 1.05 n_full 357 -> kept; members below y -3.5: 312 (median y -6.13)
+   today #4 tilt 40.8 inliers 155 core 53 b_p 0.272 members 155 kept_out 0 extent 0.95 n_full 185 -> min_edge; members below y -3.5: 155 (median y -3.77)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept False
+   m14 #1 tilt 39.6 inliers 3387 core 1784 b_p 0.427 members 3416 kept_out 323 extent 7.17 n_full 3712 -> kept; members below y -3.5: 719 (median y -4.69)
+   m14 #2 tilt 40.6 inliers 2302 core 1609 b_p 0.414 members 2348 kept_out 2 extent 4.15 n_full 2562 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.6 inliers 704 core 487 b_p 0.445 members 713 kept_out 1 extent 3.1 n_full 814 -> kept; members below y -3.5: 713 (median y -5.69)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.008 cy -1.091 yaw 0.1 L 10.056 W 9.118 eave 0.0 roofW 9.07
+sweep seed 10 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 39.3 inliers 3364 core 1654 b_p 0.395 members 3652 kept_out 0 extent 7.51 n_full 4006 -> kept; members below y -3.5: 874 (median y -4.76)
+   today #2 tilt 40.3 inliers 2277 core 1631 b_p 0.418 members 2317 kept_out 0 extent 4.04 n_full 2519 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 12.4 inliers 544 core 366 b_p 0.405 members 355 kept_out 0 extent 1.16 n_full 403 -> kept; members below y -3.5: 355 (median y -6.1)
+   today #4 tilt 30.4 inliers 192 core 7 b_p 0.166 members 174 kept_out 0 extent 0.86 n_full 184 -> min_edge; members below y -3.5: 174 (median y -3.74)
+  M1 kits ['building.gable', 'building.outshot'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept True
+   m14 #1 tilt 39.3 inliers 3364 core 1654 b_p 0.395 members 3206 kept_out 444 extent 6.88 n_full 3512 -> kept; members below y -3.5: 551 (median y -4.58)
+   m14 #2 tilt 40.4 inliers 2388 core 1689 b_p 0.421 members 2426 kept_out 6 extent 4.24 n_full 2644 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.6 inliers 854 core 590 b_p 0.432 members 866 kept_out 3 extent 3.12 n_full 967 -> kept; members below y -3.5: 866 (median y -5.54)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx 0.009 cy -0.161 yaw 179.98 L 10.129 W 6.379 eave 0.392 roofW 7.16
+    building.outshot cx -0.003 cy -5.005 yaw 0.25 L 8.25 W 2.572 eave 0.118 roofW 3.04
+sweep seed 11 0.15: C0 same card True
+  today kits ['building.gable'] needs_review [] lean-to kept False
+   today #1 tilt 38.3 inliers 3420 core 1702 b_p 0.431 members 3855 kept_out 0 extent 7.84 n_full 4225 -> kept; members below y -3.5: 986 (median y -5.01)
+   today #2 tilt 40.6 inliers 2116 core 1631 b_p 0.41 members 2143 kept_out 0 extent 3.96 n_full 2369 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.1 inliers 420 core 264 b_p 0.432 members 208 kept_out 0 extent 0.93 n_full 248 -> min_edge; members below y -3.5: 208 (median y -6.2)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.3 inliers 3420 core 1702 b_p 0.431 members 3506 kept_out 349 extent 7.58 n_full 3831 -> kept; members below y -3.5: 778 (median y -5.0)
+   m14 #2 tilt 41.0 inliers 2250 core 1703 b_p 0.415 members 2272 kept_out 8 extent 4.23 n_full 2511 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.5 inliers 628 core 414 b_p 0.469 members 619 kept_out 13 extent 3.13 n_full 719 -> kept; members below y -3.5: 619 (median y -5.11)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx -0.002 cy -0.413 yaw 179.96 L 10.159 W 6.422 eave 0.623 roofW 7.67
+    building.outshot cx 0.033 cy -5.02 yaw -0.49 L 8.158 W 2.66 eave 0.093 roofW 3.03
+sweep seed 12 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 37.9 inliers 3441 core 1773 b_p 0.432 members 3887 kept_out 0 extent 7.9 n_full 4255 -> kept; members below y -3.5: 1067 (median y -5.09)
+   today #2 tilt 40.4 inliers 2131 core 1587 b_p 0.429 members 2172 kept_out 0 extent 3.88 n_full 2383 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.8 inliers 385 core 182 b_p 0.438 members 241 kept_out 0 extent 1.06 n_full 255 -> kept; members below y -3.5: 241 (median y -3.83)
+   today #4 tilt 31.9 inliers 149 core 76 b_p 0.246 members 146 kept_out 0 extent 0.96 n_full 177 -> min_edge; members below y -3.5: 146 (median y -6.21)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept False
+   m14 #1 tilt 37.9 inliers 3441 core 1773 b_p 0.432 members 3616 kept_out 271 extent 7.69 n_full 3951 -> kept; members below y -3.5: 927 (median y -5.06)
+   m14 #2 tilt 40.7 inliers 2258 core 1637 b_p 0.428 members 2302 kept_out 0 extent 4.16 n_full 2531 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.1 inliers 521 core 279 b_p 0.469 members 517 kept_out 11 extent 3.14 n_full 586 -> kept; members below y -3.5: 517 (median y -4.52)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.003 cy -1.153 yaw 179.94 L 10.035 W 9.231 eave 0.0 roofW 9.17
+sweep seed 13 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.5 inliers 3411 core 1599 b_p 0.451 members 3885 kept_out 0 extent 7.87 n_full 4272 -> kept; members below y -3.5: 1059 (median y -5.0)
+   today #2 tilt 40.4 inliers 2224 core 1683 b_p 0.41 members 2257 kept_out 0 extent 3.98 n_full 2454 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.3 inliers 430 core 288 b_p 0.388 members 222 kept_out 0 extent 1.01 n_full 258 -> kept; members below y -3.5: 222 (median y -6.23)
+   today #4 tilt 31.9 inliers 209 core 107 b_p 0.226 members 207 kept_out 0 extent 0.91 n_full 225 -> min_edge; members below y -3.5: 207 (median y -3.74)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.5 inliers 3411 core 1599 b_p 0.451 members 3375 kept_out 491 extent 7.6 n_full 3699 -> kept; members below y -3.5: 638 (median y -4.95)
+   m14 #2 tilt 40.5 inliers 2309 core 1727 b_p 0.407 members 2341 kept_out 4 extent 4.15 n_full 2543 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.3 inliers 839 core 571 b_p 0.43 members 851 kept_out 0 extent 3.15 n_full 966 -> kept; members below y -3.5: 851 (median y -5.13)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.017 cy -1.113 yaw 0.04 L 10.062 W 9.172 eave 0.004 roofW 9.18
+sweep seed 14 0.15: C0 same card True
+  today kits ['building.shed', 'building.shed'] needs_review ['plane labels did not settle', 'b01_v1+b01_v2: opposed sheds -0.1 m apart: unseen ridge (gable) or split roof'] lean-to kept False
+   today #1 tilt 38.1 inliers 3418 core 1704 b_p 0.424 members 3835 kept_out 0 extent 7.81 n_full 4190 -> kept; members below y -3.5: 1026 (median y -5.1)
+   today #2 tilt 40.1 inliers 2201 core 1514 b_p 0.437 members 2245 kept_out 0 extent 3.95 n_full 2454 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.9 inliers 412 core 289 b_p 0.367 members 238 kept_out 0 extent 1.02 n_full 266 -> kept; members below y -3.5: 238 (median y -3.8)
+   today #4 tilt 30.2 inliers 178 core 100 b_p 0.215 members 175 kept_out 0 extent 1.02 n_full 210 -> kept; members below y -3.5: 175 (median y -6.22)
+   today #5 tilt None inliers 3 core 0 b_p None members None kept_out None extent None n_full None -> core
+  M1 kits ['building.shed', 'building.shed'] needs_review ['plane labels did not settle', 'b01_v1+b01_v2: opposed sheds -0.2 m apart: unseen ridge (gable) or split roof']
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.1 inliers 3418 core 1704 b_p 0.424 members 3339 kept_out 490 extent 7.59 n_full 3652 -> kept; members below y -3.5: 687 (median y -5.09)
+   m14 #2 tilt 40.1 inliers 2350 core 1565 b_p 0.439 members 2396 kept_out 4 extent 4.23 n_full 2613 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.6 inliers 745 core 538 b_p 0.401 members 753 kept_out 0 extent 3.15 n_full 861 -> kept; members below y -3.5: 753 (median y -5.0)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.002 cy -1.077 yaw 0.06 L 10.099 W 9.07 eave 0.0 roofW 9.05
+sweep seed 15 0.15: C0 same card True
+  today kits ['building.gable'] needs_review [] lean-to kept False
+   today #1 tilt 37.9 inliers 3363 core 1662 b_p 0.446 members 3917 kept_out 0 extent 7.96 n_full 4295 -> kept; members below y -3.5: 1116 (median y -5.11)
+   today #2 tilt 40.2 inliers 2198 core 1505 b_p 0.441 members 2238 kept_out 0 extent 3.91 n_full 2466 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.6 inliers 377 core 209 b_p 0.355 members 209 kept_out 0 extent 0.93 n_full 230 -> min_edge; members below y -3.5: 209 (median y -3.84)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review ['plane labels did not settle'] lean-to kept False
+   m14 #1 tilt 37.9 inliers 3363 core 1662 b_p 0.446 members 3533 kept_out 384 extent 7.66 n_full 3887 -> kept; members below y -3.5: 920 (median y -5.02)
+   m14 #2 tilt 40.5 inliers 2377 core 1601 b_p 0.442 members 2421 kept_out 3 extent 4.21 n_full 2663 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.1 inliers 563 core 332 b_p 0.447 members 570 kept_out 3 extent 3.12 n_full 631 -> kept; members below y -3.5: 570 (median y -5.25)
+  M1+M4+M5 kits ['building.gable'] needs_review ['plane labels did not settle']
+    building.gable cx -0.017 cy -1.079 yaw 0.02 L 10.066 W 9.055 eave 0.0 roofW 9.02
+sweep seed 16 0.15: C0 same card True
+  today kits ['building.gable', 'building.shed'] needs_review ['plane labels did not settle'] lean-to kept False
+   today #1 tilt 38.7 inliers 3416 core 1686 b_p 0.405 members 3753 kept_out 0 extent 7.68 n_full 4096 -> kept; members below y -3.5: 974 (median y -4.94)
+   today #2 tilt 40.5 inliers 2234 core 1632 b_p 0.426 members 2276 kept_out 0 extent 3.99 n_full 2504 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 12.0 inliers 452 core 314 b_p 0.361 members 279 kept_out 0 extent 1.12 n_full 318 -> kept; members below y -3.5: 279 (median y -6.17)
+   today #4 tilt 49.1 inliers 186 core 33 b_p 0.336 members 184 kept_out 0 extent 1.7 n_full 216 -> kept; members below y -3.5: 174 (median y -3.79)
+  M1 kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)']
+  M1+M4 kits ['building.gable', 'building.outshot'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.7 inliers 3416 core 1686 b_p 0.405 members 3436 kept_out 317 extent 7.39 n_full 3745 -> kept; members below y -3.5: 834 (median y -4.94)
+   m14 #2 tilt 40.5 inliers 2404 core 1707 b_p 0.426 members 2448 kept_out 2 extent 4.31 n_full 2692 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.2 inliers 583 core 421 b_p 0.365 members 586 kept_out 7 extent 3.18 n_full 669 -> kept; members below y -3.5: 586 (median y -5.76)
+  M1+M4+M5 kits ['building.gable', 'building.outshot'] needs_review []
+    building.gable cx 0.008 cy -0.304 yaw 179.94 L 10.096 W 6.381 eave 0.565 roofW 7.51
+    building.outshot cx -0.012 cy -5.034 yaw -0.22 L 8.194 W 2.566 eave 0.122 roofW 3.06
+sweep seed 17 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 39.6 inliers 3383 core 1728 b_p 0.438 members 3765 kept_out 0 extent 7.57 n_full 4129 -> kept; members below y -3.5: 980 (median y -4.82)
+   today #2 tilt 40.0 inliers 2226 core 1579 b_p 0.421 members 2266 kept_out 0 extent 3.95 n_full 2473 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.4 inliers 426 core 299 b_p 0.372 members 311 kept_out 0 extent 1.12 n_full 356 -> kept; members below y -3.5: 311 (median y -6.13)
+   today #4 tilt 38.3 inliers 115 core 55 b_p 0.24 members 115 kept_out 0 extent 0.83 n_full 129 -> min_edge; members below y -3.5: 115 (median y -3.75)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept True
+   m14 #1 tilt 39.6 inliers 3383 core 1728 b_p 0.438 members 3389 kept_out 376 extent 7.27 n_full 3708 -> kept; members below y -3.5: 718 (median y -4.74)
+   m14 #2 tilt 40.3 inliers 2333 core 1621 b_p 0.421 members 2372 kept_out 4 extent 4.17 n_full 2595 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.3 inliers 678 core 500 b_p 0.427 members 684 kept_out 4 extent 3.14 n_full 771 -> kept; members below y -3.5: 684 (median y -5.7)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.006 cy -1.081 yaw 179.95 L 10.077 W 8.977 eave 0.0 roofW 8.93
+sweep seed 18 0.15: C0 same card True
+  today kits ['needs-review'] needs_review ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'] lean-to kept False
+   today #1 tilt 38.1 inliers 3435 core 1776 b_p 0.435 members 3872 kept_out 0 extent 7.85 n_full 4242 -> kept; members below y -3.5: 1020 (median y -5.04)
+   today #2 tilt 40.1 inliers 2167 core 1552 b_p 0.439 members 2205 kept_out 0 extent 3.93 n_full 2419 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 10.9 inliers 386 core 210 b_p 0.439 members 198 kept_out 0 extent 1.05 n_full 239 -> kept; members below y -3.5: 198 (median y -6.23)
+   today #4 tilt 34.1 inliers 191 core 86 b_p 0.25 members 189 kept_out 0 extent 1.04 n_full 218 -> kept; members below y -3.5: 189 (median y -3.77)
+  M1 kits ['building.gable'] needs_review ['plane labels did not settle']
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept False
+   m14 #1 tilt 38.1 inliers 3435 core 1776 b_p 0.435 members 3552 kept_out 320 extent 7.68 n_full 3881 -> kept; members below y -3.5: 854 (median y -5.04)
+   m14 #2 tilt 40.4 inliers 2312 core 1631 b_p 0.439 members 2351 kept_out 5 extent 4.19 n_full 2575 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 12.6 inliers 546 core 333 b_p 0.469 members 547 kept_out 7 extent 3.16 n_full 651 -> kept; members below y -3.5: 547 (median y -5.13)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx -0.017 cy -1.091 yaw 0.03 L 10.074 W 9.132 eave 0.0 roofW 9.09
+sweep seed 19 0.15: C0 same card True
+  today kits ['building.gable'] needs_review ['plane labels did not settle'] lean-to kept False
+   today #1 tilt 38.5 inliers 3454 core 1762 b_p 0.427 members 3906 kept_out 0 extent 7.79 n_full 4214 -> kept; members below y -3.5: 1077 (median y -4.93)
+   today #2 tilt 40.0 inliers 2177 core 1597 b_p 0.403 members 2234 kept_out 0 extent 3.94 n_full 2439 -> kept; members below y -3.5: 0 (median y None)
+   today #3 tilt 11.3 inliers 412 core 234 b_p 0.355 members 194 kept_out 0 extent 0.88 n_full 228 -> min_edge; members below y -3.5: 194 (median y -6.17)
+  M1 kits ['building.gable'] needs_review []
+  M1+M4 kits ['building.gable'] needs_review [] lean-to kept True
+   m14 #1 tilt 38.5 inliers 3454 core 1762 b_p 0.427 members 3559 kept_out 345 extent 7.5 n_full 3836 -> kept; members below y -3.5: 863 (median y -4.83)
+   m14 #2 tilt 40.4 inliers 2306 core 1657 b_p 0.401 members 2367 kept_out 0 extent 4.2 n_full 2583 -> kept; members below y -3.5: 0 (median y None)
+   m14 #3 tilt 13.0 inliers 614 core 401 b_p 0.429 members 622 kept_out 5 extent 3.15 n_full 698 -> kept; members below y -3.5: 622 (median y -5.23)
+  M1+M4+M5 kits ['building.gable'] needs_review []
+    building.gable cx 0.008 cy -1.022 yaw 0.04 L 10.114 W 8.897 eave 0.028 roofW 8.95
+== P7: stepped flats, G2 seeds 0-4
+stepped seed 0 sigma 0.02 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.998 cy -0.019 yaw 87.0 L 8.251 W 8.483 eave None roofW 7.97
+    building.flat cx 4.506 cy 0.006 yaw 3.0 L 8.534 W 8.248 eave None roofW 8.01
+stepped seed 0 sigma 0.02 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.998 cy -0.019 yaw 87.0 L 8.252 W 8.227 eave None roofW 7.97
+    building.flat cx 4.506 cy 0.006 yaw 3.0 L 8.26 W 8.241 eave None roofW 8.01
+stepped seed 0 sigma 0.02 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.998 cy -0.019 yaw 87.0 L 8.252 W 8.227 eave None roofW 7.97
+    building.flat cx 4.506 cy 0.006 yaw 3.0 L 8.26 W 8.241 eave None roofW 8.01
+stepped seed 0 sigma 0.07 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.984 cy -0.006 yaw 88.0 L 8.177 W 8.571 eave None roofW 8.09
+    building.flat cx 4.52 cy 0.012 yaw 88.0 L 8.181 W 8.542 eave None roofW 8.06
+stepped seed 0 sigma 0.07 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.984 cy -0.006 yaw 88.0 L 8.192 W 8.178 eave None roofW 8.09
+    building.flat cx 4.52 cy 0.012 yaw 88.0 L 8.193 W 8.196 eave None roofW 8.06
+stepped seed 0 sigma 0.07 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.984 cy -0.006 yaw 88.0 L 8.192 W 8.178 eave None roofW 8.09
+    building.flat cx 4.52 cy 0.012 yaw 88.0 L 8.193 W 8.196 eave None roofW 8.06
+stepped seed 1 sigma 0.02 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.02 yaw 2.0 L 8.543 W 8.153 eave None roofW 8.04
+    building.flat cx 4.508 cy 0.001 yaw 0.0 L 8.507 W 8.03 eave None roofW 8.05
+stepped seed 1 sigma 0.02 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.02 yaw 2.0 L 8.166 W 8.158 eave None roofW 8.04
+    building.flat cx 4.508 cy 0.001 yaw 0.0 L 8.036 W 8.033 eave None roofW 8.05
+stepped seed 1 sigma 0.02 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.02 yaw 2.0 L 8.166 W 8.158 eave None roofW 8.04
+    building.flat cx 4.508 cy 0.001 yaw 0.0 L 8.036 W 8.033 eave None roofW 8.05
+stepped seed 1 sigma 0.07 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.99 cy -0.015 yaw 2.0 L 8.584 W 8.18 eave None roofW 8.16
+    building.flat cx 4.541 cy -0.007 yaw 2.0 L 8.536 W 8.185 eave None roofW 8.14
+stepped seed 1 sigma 0.07 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.99 cy -0.015 yaw 2.0 L 8.192 W 8.192 eave None roofW 8.16
+    building.flat cx 4.541 cy -0.007 yaw 2.0 L 8.191 W 8.192 eave None roofW 8.14
+stepped seed 1 sigma 0.07 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.99 cy -0.015 yaw 2.0 L 8.192 W 8.192 eave None roofW 8.16
+    building.flat cx 4.541 cy -0.007 yaw 2.0 L 8.191 W 8.192 eave None roofW 8.14
+stepped seed 2 sigma 0.02 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.002 cy 0.006 yaw 87.0 L 8.26 W 8.545 eave None roofW 8.07
+    building.flat cx 4.507 cy 0.011 yaw 3.0 L 8.539 W 8.235 eave None roofW 8.02
+stepped seed 2 sigma 0.02 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.002 cy 0.006 yaw 87.0 L 8.255 W 8.264 eave None roofW 8.07
+    building.flat cx 4.507 cy 0.011 yaw 3.0 L 8.246 W 8.245 eave None roofW 8.02
+stepped seed 2 sigma 0.02 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -4.002 cy 0.006 yaw 87.0 L 8.255 W 8.264 eave None roofW 8.07
+    building.flat cx 4.507 cy 0.011 yaw 3.0 L 8.246 W 8.245 eave None roofW 8.02
+stepped seed 2 sigma 0.07 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.981 cy -0.009 yaw 0.0 L 8.575 W 8.099 eave None roofW 8.13
+    building.flat cx 4.529 cy -0.007 yaw 89.0 L 8.123 W 8.505 eave None roofW 8.05
+stepped seed 2 sigma 0.07 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.981 cy -0.009 yaw 0.0 L 8.117 W 8.111 eave None roofW 8.13
+    building.flat cx 4.529 cy -0.007 yaw 89.0 L 8.135 W 8.134 eave None roofW 8.05
+stepped seed 2 sigma 0.07 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.979 cy -0.006 yaw 0.0 L 8.117 W 8.111 eave None roofW 8.13
+    building.flat cx 4.529 cy -0.007 yaw 89.0 L 8.135 W 8.134 eave None roofW 8.05
+stepped seed 3 sigma 0.02 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.972 cy -0.008 yaw 3.0 L 8.52 W 8.262 eave None roofW 8.07
+    building.flat cx 4.505 cy -0.036 yaw 3.0 L 8.516 W 8.246 eave None roofW 8.02
+stepped seed 3 sigma 0.02 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.972 cy -0.008 yaw 3.0 L 8.215 W 8.261 eave None roofW 8.07
+    building.flat cx 4.505 cy -0.036 yaw 3.0 L 8.26 W 8.239 eave None roofW 8.02
+stepped seed 3 sigma 0.02 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.972 cy -0.008 yaw 3.0 L 8.215 W 8.261 eave None roofW 8.07
+    building.flat cx 4.505 cy -0.036 yaw 3.0 L 8.26 W 8.239 eave None roofW 8.02
+stepped seed 3 sigma 0.07 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.969 cy -0.0 yaw 2.0 L 8.578 W 8.201 eave None roofW 8.15
+    building.flat cx 4.538 cy -0.012 yaw 3.0 L 8.52 W 8.264 eave None roofW 8.14
+stepped seed 3 sigma 0.07 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.969 cy -0.0 yaw 2.0 L 8.178 W 8.21 eave None roofW 8.15
+    building.flat cx 4.538 cy -0.012 yaw 3.0 L 8.268 W 8.265 eave None roofW 8.14
+stepped seed 3 sigma 0.07 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.969 cy -0.0 yaw 2.0 L 8.178 W 8.21 eave None roofW 8.15
+    building.flat cx 4.538 cy -0.012 yaw 3.0 L 8.268 W 8.265 eave None roofW 8.14
+stepped seed 4 sigma 0.02 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.006 yaw 2.0 L 8.529 W 8.157 eave None roofW 8.04
+    building.flat cx 4.528 cy 0.01 yaw 87.0 L 8.242 W 8.476 eave None roofW 7.99
+stepped seed 4 sigma 0.02 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.006 yaw 2.0 L 8.17 W 8.168 eave None roofW 8.04
+    building.flat cx 4.528 cy 0.01 yaw 87.0 L 8.253 W 8.241 eave None roofW 7.99
+stepped seed 4 sigma 0.02 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -4.005 cy -0.006 yaw 2.0 L 8.17 W 8.168 eave None roofW 8.04
+    building.flat cx 4.528 cy 0.01 yaw 87.0 L 8.253 W 8.241 eave None roofW 7.99
+stepped seed 4 sigma 0.07 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.997 cy -0.012 yaw 88.0 L 8.145 W 8.57 eave None roofW 8.12
+    building.flat cx 4.551 cy -0.005 yaw 3.0 L 8.5 W 8.235 eave None roofW 8.11
+stepped seed 4 sigma 0.07 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.997 cy -0.012 yaw 88.0 L 8.166 W 8.188 eave None roofW 8.12
+    building.flat cx 4.551 cy -0.005 yaw 3.0 L 8.258 W 8.238 eave None roofW 8.11
+stepped seed 4 sigma 0.07 m145: kits ['building.flat', 'building.flat']
+    building.flat cx -3.997 cy -0.012 yaw 88.0 L 8.166 W 8.188 eave None roofW 8.12
+    building.flat cx 4.551 cy -0.005 yaw 3.0 L 8.258 W 8.238 eave None roofW 8.11
+== P7: gap family, sigma 0.02, seeds 0-4
+gap 0.00 seed 0 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.993 cy 0.003 yaw 87.0 L 8.271 W 8.25 eave None roofW 8.0
+    building.flat cx 4.253 cy -0.012 yaw 2.0 L 8.057 W 8.172 eave None roofW 8.06
+gap 0.00 seed 0 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.993 cy 0.003 yaw 87.0 L 8.252 W 8.245 eave None roofW 8.0
+    building.flat cx 4.253 cy -0.012 yaw 92.0 L 8.176 W 7.515 eave None roofW 7.5
+gap 0.00 seed 1 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.98 cy 0.012 yaw 3.0 L 8.277 W 8.249 eave None roofW 7.95
+    building.flat cx 4.268 cy 0.01 yaw 87.0 L 8.285 W 8.061 eave None roofW 7.5
+gap 0.00 seed 1 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.98 cy 0.012 yaw 3.0 L 8.269 W 8.237 eave None roofW 7.95
+    building.flat cx 4.268 cy 0.01 yaw 87.0 L 8.284 W 7.107 eave None roofW 7.5
+gap 0.00 seed 2 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.014 cy -0.018 yaw 3.0 L 8.265 W 8.253 eave None roofW 7.98
+    building.flat cx 4.244 cy 0.011 yaw 87.0 L 8.281 W 8.097 eave None roofW 7.52
+gap 0.00 seed 2 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.014 cy -0.018 yaw 3.0 L 8.258 W 8.239 eave None roofW 7.98
+    building.flat cx 4.244 cy 0.011 yaw 87.0 L 8.286 W 7.112 eave None roofW 7.52
+gap 0.00 seed 3 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.994 cy -0.032 yaw 3.0 L 8.272 W 8.242 eave None roofW 8.01
+    building.flat cx 4.265 cy -0.016 yaw 86.0 L 8.4 W 8.067 eave None roofW 7.48
+gap 0.00 seed 3 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.994 cy -0.032 yaw 3.0 L 8.263 W 8.232 eave None roofW 8.01
+    building.flat cx 4.265 cy -0.016 yaw 86.0 L 8.379 W 7.232 eave None roofW 7.48
+gap 0.00 seed 4 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.002 cy 0.019 yaw 87.0 L 8.264 W 8.265 eave None roofW 8.01
+    building.flat cx 4.248 cy -0.011 yaw 2.0 L 8.067 W 8.166 eave None roofW 8.03
+gap 0.00 seed 4 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.002 cy 0.019 yaw 87.0 L 8.248 W 8.26 eave None roofW 8.01
+    building.flat cx 4.248 cy -0.011 yaw 92.0 L 8.179 W 7.249 eave None roofW 7.51
+gap 0.25 seed 0 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.009 cy -0.003 yaw 87.0 L 8.24 W 8.442 eave None roofW 8.05
+    building.flat cx 4.379 cy -0.016 yaw 2.0 L 8.263 W 8.169 eave None roofW 8.01
+gap 0.25 seed 0 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.009 cy -0.003 yaw 87.0 L 8.237 W 8.395 eave None roofW 8.05
+    building.flat cx 4.379 cy -0.016 yaw 2.0 L 8.067 W 8.177 eave None roofW 8.01
+gap 0.25 seed 1 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.989 cy 0.021 yaw 87.0 L 8.222 W 8.448 eave None roofW 8.06
+    building.flat cx 4.384 cy -0.015 yaw 89.0 L 8.088 W 8.237 eave None roofW 7.73
+gap 0.25 seed 1 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.989 cy 0.021 yaw 87.0 L 8.215 W 8.415 eave None roofW 8.06
+    building.flat cx 4.384 cy -0.015 yaw 89.0 L 8.101 W 8.052 eave None roofW 7.73
+gap 0.25 seed 2 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.007 cy 0.007 yaw 3.0 L 8.456 W 8.249 eave None roofW 8.05
+    building.flat cx 4.405 cy -0.019 yaw 88.0 L 8.167 W 8.223 eave None roofW 7.72
+gap 0.25 seed 2 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.007 cy 0.007 yaw 3.0 L 8.386 W 8.231 eave None roofW 8.05
+    building.flat cx 4.405 cy -0.019 yaw 88.0 L 8.181 W 8.024 eave None roofW 7.72
+gap 0.25 seed 3 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.001 cy 0.013 yaw 87.0 L 8.224 W 8.47 eave None roofW 8.0
+    building.flat cx 4.353 cy -0.01 yaw 3.0 L 8.324 W 8.238 eave None roofW 8.03
+gap 0.25 seed 3 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.001 cy 0.013 yaw 87.0 L 8.234 W 8.328 eave None roofW 8.0
+    building.flat cx 4.353 cy -0.01 yaw 3.0 L 8.207 W 8.25 eave None roofW 8.03
+gap 0.25 seed 4 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.993 cy -0.01 yaw 2.0 L 8.395 W 8.14 eave None roofW 7.99
+    building.flat cx 4.388 cy -0.038 yaw 89.0 L 8.082 W 8.26 eave None roofW 7.79
+gap 0.25 seed 4 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.993 cy -0.01 yaw 2.0 L 8.346 W 8.135 eave None roofW 7.99
+    building.flat cx 4.388 cy -0.038 yaw 89.0 L 8.097 W 8.043 eave None roofW 7.79
+gap 0.50 seed 0 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.98 cy 0.024 yaw 88.0 L 8.149 W 8.539 eave None roofW 8.02
+    building.flat cx 4.5 cy 0.001 yaw 2.0 L 8.517 W 8.149 eave None roofW 8.07
+gap 0.50 seed 0 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.98 cy 0.024 yaw 88.0 L 8.159 W 8.169 eave None roofW 8.02
+    building.flat cx 4.5 cy 0.001 yaw 2.0 L 8.189 W 8.16 eave None roofW 8.07
+gap 0.50 seed 1 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.001 cy -0.001 yaw 89.0 L 8.076 W 8.541 eave None roofW 8.06
+    building.flat cx 4.502 cy -0.01 yaw 87.0 L 8.244 W 8.504 eave None roofW 8.0
+gap 0.50 seed 1 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.001 cy -0.001 yaw 89.0 L 8.083 W 8.097 eave None roofW 8.06
+    building.flat cx 4.502 cy -0.01 yaw 87.0 L 8.246 W 8.229 eave None roofW 8.0
+gap 0.50 seed 2 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.009 cy 0.011 yaw 3.0 L 8.504 W 8.216 eave None roofW 8.0
+    building.flat cx 4.523 cy 0.017 yaw 87.0 L 8.259 W 8.464 eave None roofW 7.92
+gap 0.50 seed 2 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.009 cy 0.011 yaw 3.0 L 8.215 W 8.236 eave None roofW 8.0
+    building.flat cx 4.523 cy 0.017 yaw 87.0 L 8.264 W 8.244 eave None roofW 7.92
+gap 0.50 seed 3 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.007 cy 0.005 yaw 3.0 L 8.546 W 8.265 eave None roofW 8.02
+    building.flat cx 4.489 cy 0.002 yaw 87.0 L 8.251 W 8.541 eave None roofW 7.99
+gap 0.50 seed 3 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.007 cy 0.005 yaw 3.0 L 8.277 W 8.265 eave None roofW 8.02
+    building.flat cx 4.489 cy 0.002 yaw 87.0 L 8.252 W 8.27 eave None roofW 7.99
+gap 0.50 seed 4 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.011 cy -0.005 yaw 87.0 L 8.265 W 8.509 eave None roofW 8.01
+    building.flat cx 4.51 cy 0.004 yaw 2.0 L 8.53 W 8.171 eave None roofW 8.02
+gap 0.50 seed 4 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.011 cy -0.005 yaw 87.0 L 8.263 W 8.234 eave None roofW 8.01
+    building.flat cx 4.51 cy 0.004 yaw 2.0 L 8.171 W 8.181 eave None roofW 8.02
+gap 1.00 seed 0 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.991 cy 0.013 yaw 0.0 L 8.035 W 8.036 eave None roofW 8.0
+    building.flat cx 4.996 cy -0.01 yaw 2.0 L 8.171 W 8.165 eave None roofW 8.02
+gap 1.00 seed 0 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.991 cy 0.013 yaw 0.0 L 8.035 W 8.036 eave None roofW 8.0
+    building.flat cx 4.996 cy -0.01 yaw 2.0 L 8.171 W 8.165 eave None roofW 8.02
+gap 1.00 seed 1 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.994 cy -0.013 yaw 88.0 L 8.16 W 8.158 eave None roofW 8.03
+    building.flat cx 4.987 cy -0.004 yaw 87.0 L 8.232 W 8.243 eave None roofW 7.98
+gap 1.00 seed 1 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.994 cy -0.013 yaw 88.0 L 8.16 W 8.158 eave None roofW 8.03
+    building.flat cx 4.987 cy -0.004 yaw 87.0 L 8.232 W 8.243 eave None roofW 7.98
+gap 1.00 seed 2 today: kits ['building.flat', 'building.flat']
+    building.flat cx -4.01 cy -0.011 yaw 4.0 L 8.326 W 8.337 eave None roofW 8.05
+    building.flat cx 5.017 cy -0.043 yaw 3.0 L 8.25 W 8.233 eave None roofW 7.99
+gap 1.00 seed 2 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -4.01 cy -0.011 yaw 4.0 L 8.326 W 8.337 eave None roofW 8.05
+    building.flat cx 5.017 cy -0.043 yaw 3.0 L 8.25 W 8.233 eave None roofW 7.99
+gap 1.00 seed 3 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.988 cy 0.008 yaw 3.0 L 8.255 W 8.231 eave None roofW 7.97
+    building.flat cx 4.993 cy -0.015 yaw 2.0 L 8.185 W 8.16 eave None roofW 8.02
+gap 1.00 seed 3 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.988 cy 0.008 yaw 3.0 L 8.255 W 8.231 eave None roofW 7.97
+    building.flat cx 4.993 cy -0.015 yaw 2.0 L 8.185 W 8.16 eave None roofW 8.02
+gap 1.00 seed 4 today: kits ['building.flat', 'building.flat']
+    building.flat cx -3.996 cy 0.002 yaw 89.0 L 8.09 W 8.08 eave None roofW 8.02
+    building.flat cx 4.989 cy -0.019 yaw 1.0 L 8.085 W 8.08 eave None roofW 7.96
+gap 1.00 seed 4 m5: kits ['building.flat', 'building.flat']
+    building.flat cx -3.996 cy 0.002 yaw 89.0 L 8.09 W 8.08 eave None roofW 8.02
+    building.flat cx 4.989 cy -0.019 yaw 1.0 L 8.085 W 8.08 eave None roofW 7.96
+== P8: eave_over, outshot sweep sigma 0.05, seeds 0-19
+seed 0 today: eave_over 0.295 width 6.209 roof_width 6.8
+seed 0 m145: eave_over 0.306 width 6.184 roof_width 6.8
+seed 1 today: eave_over 0.305 width 6.204 roof_width 6.81
+seed 1 m145: eave_over 0.313 width 6.184 roof_width 6.81
+seed 2 today: eave_over 0.285 width 6.218 roof_width 6.79
+seed 2 m145: eave_over 0.295 width 6.197 roof_width 6.79
+seed 3 today: eave_over 0.278 width 6.218 roof_width 6.77
+seed 3 m145: eave_over 0.289 width 6.193 roof_width 6.77
+seed 4 today: eave_over 0.299 width 6.205 roof_width 6.8
+seed 4 m145: eave_over 0.307 width 6.186 roof_width 6.8
+seed 5 today: eave_over 0.293 width 6.199 roof_width 6.78
+seed 5 m145: eave_over 0.301 width 6.176 roof_width 6.78
+seed 6 today: eave_over 0.304 width 6.205 roof_width 6.81
+seed 6 m145: eave_over 0.31 width 6.189 roof_width 6.81
+seed 7 today: eave_over 0.313 width 6.209 roof_width 6.83
+seed 7 m145: eave_over 0.321 width 6.188 roof_width 6.83
+seed 8 today: eave_over 0.298 width 6.204 roof_width 6.8
+seed 8 m145: eave_over 0.303 width 6.191 roof_width 6.8
+seed 9 today: eave_over 0.298 width 6.223 roof_width 6.82
+seed 9 m145: eave_over 0.311 width 6.194 roof_width 6.82
+seed 10 today: eave_over 0.291 width 6.208 roof_width 6.79
+seed 10 m145: eave_over 0.3 width 6.189 roof_width 6.79
+seed 11 today: eave_over 0.281 width 6.214 roof_width 6.78
+seed 11 m145: eave_over 0.288 width 6.198 roof_width 6.77
+seed 12 today: eave_over 0.303 width 6.21 roof_width 6.82
+seed 12 m145: eave_over 0.31 width 6.196 roof_width 6.82
+seed 13 today: eave_over 0.31 width 6.189 roof_width 6.81
+seed 13 m145: eave_over 0.315 width 6.178 roof_width 6.81
+seed 14 today: eave_over 0.309 width 6.203 roof_width 6.82
+seed 14 m145: eave_over 0.32 width 6.179 roof_width 6.82
+seed 15 today: eave_over 0.292 width 6.215 roof_width 6.8
+seed 15 m145: eave_over 0.3 width 6.195 roof_width 6.8
+seed 16 today: eave_over 0.299 width 6.208 roof_width 6.81
+seed 16 m145: eave_over 0.31 width 6.183 roof_width 6.8
+seed 17 today: eave_over 0.275 width 6.21 roof_width 6.76
+seed 17 m145: eave_over 0.288 width 6.183 roof_width 6.76
+seed 18 today: eave_over 0.283 width 6.206 roof_width 6.77
+seed 18 m145: eave_over 0.29 width 6.191 roof_width 6.77
+seed 19 today: eave_over 0.272 width 6.219 roof_width 6.76
+seed 19 m145: eave_over 0.284 width 6.195 roof_width 6.76
+== P9: M1 fallback share with M1+M4, outshot sweep seeds 0-4
+sigma 0.02: fallback share % of in-band roof points, seeds 0-4: [4.5, 4.3, 4.6, 3.9, 4.7]
+sigma 0.05: fallback share % of in-band roof points, seeds 0-4: [4.5, 4.2, 5.0, 4.0, 4.2]
+sigma 0.07: fallback share % of in-band roof points, seeds 0-4: [4.8, 5.4, 5.3, 4.9, 5.6]
+sigma 0.10: fallback share % of in-band roof points, seeds 0-4: [10.6, 8.7, 11.7, 11.6, 11.4]
+sigma 0.15: fallback share % of in-band roof points, seeds 0-4: [30.5, 29.3, 31.5, 30.8, 29.5]
+    (skipped: no --blender)
+  ok    test_card_check_on_built_models
+  ok    test_crop_reads_only_the_box
+  ok    test_deterministic
+  ok    test_fixture_card_does_not_depend_on_order
+  ok    test_gable_numbers
+  ok    test_gable_with_outshot_and_stepped_flats
+  ok    test_hip_and_flat
+  ok    test_kit_registry
+  ok    test_known_bad_chimney_is_not_a_part
+  ok    test_known_bad_fixture_without_generator
+  ok    test_known_bad_fold_is_not_one_plane
+  ok    test_known_bad_no_ridge_strip
+  ok    test_known_bad_noise_above_fixed_limit_finds_planes
+  ok    test_l_plan_is_needs_review
+  ok    test_missing_open3d_exits_2
+  ok    test_noise_sweep
+  ok    test_opposed_sheds_are_flagged
+  ok    test_overhang_sweep
+  ok    test_review_pause_holds_unapproved_cards
+  ok    test_schema_and_review_flag
+  FAIL  test_shapes_on_five_seeds AssertionError stepped seed 0 sigma 0.02: {'cx': -3.998, 'cy': -0.019, 'yaw_deg': 87.0, 'length': 8.251, 'width': 8.483, 'ground_z': 0.004, 'wall_h': 5.888}
+  ok    test_small_patches_are_not_parts
+FAILED: 1
+    (skipped: no --blender)
+  ok    test_card_check_on_built_models
+  ok    test_crop_reads_only_the_box
+  ok    test_deterministic
+  ok    test_fixture_card_does_not_depend_on_order
+  ok    test_gable_numbers
+  ok    test_gable_with_outshot_and_stepped_flats
+  ok    test_hip_and_flat
+  ok    test_kit_registry
+  ok    test_known_bad_chimney_is_not_a_part
+  ok    test_known_bad_fixture_without_generator
+  ok    test_known_bad_fold_is_not_one_plane
+  ok    test_known_bad_no_ridge_strip
+  ok    test_known_bad_noise_above_fixed_limit_finds_planes
+  ok    test_l_plan_is_needs_review
+  ok    test_missing_open3d_exits_2
+  ok    test_noise_sweep
+  ok    test_opposed_sheds_are_flagged
+  ok    test_overhang_sweep
+  ok    test_review_pause_holds_unapproved_cards
+  ok    test_schema_and_review_flag
+  FAIL  test_shapes_on_five_seeds AssertionError outshot seed 0 sigma 0.02: {'cx': -0.011, 'cy': -4.992, 'yaw_deg': 0.05, 'length': 8.028, 'width': 2.388, 'ground_z': 0.002, 'pitch_deg': 15.06, 'eave_over': np.float64(0.147), 'wall_h': np.float64(1.993)}
+  ok    test_small_patches_are_not_parts
+FAILED: 1
+gable sigma 0.02: 20/20 expected kits
+gable sigma 0.05: 20/20 expected kits
+gable sigma 0.07: 20/20 expected kits
+gable sigma 0.10: 20/20 expected kits
+gable sigma 0.15: 20/20 expected kits
+hip sigma 0.02: 20/20 expected kits
+hip sigma 0.05: 20/20 expected kits
+hip sigma 0.07: 20/20 expected kits
+hip sigma 0.10: 20/20 expected kits
+hip sigma 0.15: 20/20 expected kits
+flat sigma 0.02: 20/20 expected kits
+flat sigma 0.05: 20/20 expected kits
+flat sigma 0.07: 20/20 expected kits
+flat sigma 0.10: 20/20 expected kits
+flat sigma 0.15: 20/20 expected kits
+outshot sigma 0.02: 20/20 expected kits
+FAIL outshot seed 2 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2920 tilt_deg=40.0 smaller_extent_m=4.429
+    plane points=1644 tilt_deg=15.0 smaller_extent_m=3.086
+    plane points=2911 tilt_deg=40.1 smaller_extent_m=4.416
+FAIL outshot seed 3 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1661 tilt_deg=15.2 smaller_extent_m=3.098
+    plane points=2913 tilt_deg=40.0 smaller_extent_m=4.434
+    plane points=2903 tilt_deg=40.0 smaller_extent_m=4.405
+FAIL outshot seed 10 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1642 tilt_deg=15.2 smaller_extent_m=3.131
+    plane points=2898 tilt_deg=40.0 smaller_extent_m=4.426
+    plane points=2897 tilt_deg=40.0 smaller_extent_m=4.428
+FAIL outshot seed 11 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2898 tilt_deg=40.0 smaller_extent_m=4.410
+    plane points=2907 tilt_deg=40.1 smaller_extent_m=4.425
+    plane points=1643 tilt_deg=15.1 smaller_extent_m=3.099
+FAIL outshot seed 15 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2903 tilt_deg=40.0 smaller_extent_m=4.423
+    plane points=2905 tilt_deg=40.1 smaller_extent_m=4.441
+    plane points=1681 tilt_deg=14.9 smaller_extent_m=3.112
+FAIL outshot seed 17 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2910 tilt_deg=40.1 smaller_extent_m=4.417
+    plane points=1641 tilt_deg=15.1 smaller_extent_m=3.084
+    plane points=2893 tilt_deg=40.0 smaller_extent_m=4.424
+FAIL outshot seed 18 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1655 tilt_deg=15.1 smaller_extent_m=3.112
+    plane points=2914 tilt_deg=40.0 smaller_extent_m=4.417
+    plane points=2902 tilt_deg=40.0 smaller_extent_m=4.418
+FAIL outshot seed 19 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1665 tilt_deg=14.9 smaller_extent_m=3.128
+    plane points=2904 tilt_deg=40.1 smaller_extent_m=4.450
+    plane points=2918 tilt_deg=40.1 smaller_extent_m=4.439
+outshot sigma 0.05: 20/20 expected kits
+outshot sigma 0.07: 20/20 expected kits
+outshot sigma 0.10: 20/20 expected kits
+outshot sigma 0.15: 11/20 expected kits
+stepped sigma 0.02: 20/20 expected kits
+stepped sigma 0.05: 20/20 expected kits
+stepped sigma 0.07: 20/20 expected kits
+stepped sigma 0.10: 20/20 expected kits
+stepped sigma 0.15: 20/20 expected kits
+FAIL
+finder                       status           pass
+current                      ran              False
+  gable 0.02:20 0.05:20 0.07:20
+  hip 0.02:20 0.05:20 0.07:20
+  flat 0.02:20 0.05:20 0.07:20
+  outshot 0.02:20 0.05:20 0.07:20
+  stepped 0.02:20 0.05:20 0.07:20
+total 168
+-rw-rw-r-- 1 iksniks iksniks  6076 Dec 15 20:06 diag4.py
+-rw-rw-r-- 1 iksniks iksniks 51779 Dec 15 20:07 diag4.txt
+drwxrwxr-x 3 iksniks iksniks  4096 Dec 15 20:09 m145-scripts
+-rw-rw-r-- 1 iksniks iksniks  2550 Dec 15 20:06 m1_patch.py
+-rw-rw-r-- 1 iksniks iksniks   763 Dec 15 20:06 m45_tests.py
+-rw-rw-r-- 1 iksniks iksniks  7084 Dec 15 20:06 m4_patch.py
+-rw-rw-r-- 1 iksniks iksniks  1513 Dec 15 20:06 m5_patch.py
+-rw-rw-r-- 1 iksniks iksniks  1040 Dec 15 20:08 r2-m14.txt
+-rw-rw-r-- 1 iksniks iksniks  1104 Dec 15 20:09 r2-m145.txt
+-rw-rw-r-- 1 iksniks iksniks   264 Dec 15 20:11 sweep-m145-table.txt
+-rw-rw-r-- 1 iksniks iksniks 66360 Dec 15 20:11 sweep-m145.json
+-rw-rw-r-- 1 iksniks iksniks  2982 Dec 15 20:11 sweep-m145.txt
