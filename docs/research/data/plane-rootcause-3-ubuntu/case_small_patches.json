@@ -1,0 +1,155 @@
+{
+ "schema": "structure-card/1",
+ "domain": "building",
+ "id": "b01",
+ "up": [
+  0,
+  0,
+  1
+ ],
+ "ground_z": 0.003,
+ "scale": {
+  "source": "reference",
+  "residual": null,
+  "confidence": null
+ },
+ "review": {
+  "status": "pending",
+  "by": null,
+  "at": null
+ },
+ "parts": [
+  {
+   "id": "b01_v1",
+   "kit": "building.gable",
+   "params": {
+    "cx": 0.03,
+    "cy": -0.014,
+    "yaw_deg": 0.0,
+    "length": 10.025,
+    "width": 6.041,
+    "ground_z": 0.003,
+    "pitch_deg": 35.0,
+    "eave_over": 0.378,
+    "wall_h": 2.854,
+    "gable_over": 0.385
+   },
+   "parent": null,
+   "joint": "rigid",
+   "symmetry": [],
+   "fit": {
+    "inlier_rms": 0.02,
+    "planes": 2,
+    "plane_tilts_deg": [
+     35.0,
+     35.0
+    ],
+    "edges": [
+     "ridge"
+    ],
+    "points": 5240,
+    "pitch_pair_deg": [
+     35.0,
+     35.0
+    ],
+    "ridge_z": 5.046,
+    "eave_z": 2.776,
+    "roof_length": 10.8,
+    "roof_width": 6.8,
+    "walls_seen": true,
+    "extent": "uniform-quantile 2-98",
+    "uncovered": 0.007
+   }
+  },
+  {
+   "id": "b01_v2",
+   "kit": "building.flat",
+   "params": {
+    "cx": -1.222,
+    "cy": 0.882,
+    "yaw_deg": 102.0,
+    "length": 2.267,
+    "width": 1.0,
+    "ground_z": 0.003,
+    "wall_h": 4.515
+   },
+   "parent": null,
+   "joint": "rigid",
+   "symmetry": [],
+   "fit": {
+    "inlier_rms": 0.02,
+    "planes": 1,
+    "plane_tilts_deg": [
+     0.5
+    ],
+    "edges": [],
+    "points": 119,
+    "ridge_z": 4.668,
+    "eave_z": 4.558,
+    "roof_length": 1.43,
+    "roof_width": 7.24,
+    "walls_seen": true,
+    "extent": "uniform-quantile 2-98",
+    "uncovered": 0.393
+   }
+  }
+ ],
+ "graph": {
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 35.0,
+    "points": 2564,
+    "normal": [
+     0.0001,
+     0.5738,
+     0.819
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 35.0,
+    "points": 2676,
+    "normal": [
+     0.0001,
+     -0.5734,
+     0.8193
+    ]
+   },
+   {
+    "id": 2,
+    "tilt_deg": 0.5,
+    "points": 119,
+    "normal": [
+     0.0088,
+     -0.0,
+     1.0
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "a": 0,
+    "b": 2,
+    "type": "step",
+    "length_m": 5.0
+   },
+   {
+    "a": 0,
+    "b": 1,
+    "type": "ridge",
+    "length_m": 11.0
+   }
+  ]
+ },
+ "needs_review": [],
+ "points": {
+  "cropped": 20184,
+  "roof": 5595
+ },
+ "minor_patches": [],
+ "fit": {
+  "roof_points_in_planes": 0.958
+ },
+ "timing_s": 0.494
+}

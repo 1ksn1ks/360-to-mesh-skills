@@ -1,0 +1,1991 @@
+{
+ "sigmas": [
+  0.03,
+  0.05,
+  0.07,
+  0.1
+ ],
+ "seeds": 20,
+ "hits": {
+  "0.03": 20,
+  "0.05": 20,
+  "0.07": 18,
+  "0.1": 1
+ },
+ "shape_hits": {
+  "0.03": 18,
+  "0.05": 6,
+  "0.07": 5,
+  "0.1": 0
+ },
+ "eave_miss": [
+  {
+   "sigma": 0.03,
+   "seed": 11,
+   "eave_over": 0.3
+  },
+  {
+   "sigma": 0.03,
+   "seed": 17,
+   "eave_over": 0.296
+  },
+  {
+   "sigma": 0.05,
+   "seed": 0,
+   "eave_over": 0.295
+  },
+  {
+   "sigma": 0.05,
+   "seed": 2,
+   "eave_over": 0.285
+  },
+  {
+   "sigma": 0.05,
+   "seed": 3,
+   "eave_over": 0.278
+  },
+  {
+   "sigma": 0.05,
+   "seed": 4,
+   "eave_over": 0.299
+  },
+  {
+   "sigma": 0.05,
+   "seed": 5,
+   "eave_over": 0.293
+  },
+  {
+   "sigma": 0.05,
+   "seed": 8,
+   "eave_over": 0.298
+  },
+  {
+   "sigma": 0.05,
+   "seed": 9,
+   "eave_over": 0.298
+  },
+  {
+   "sigma": 0.05,
+   "seed": 10,
+   "eave_over": 0.291
+  },
+  {
+   "sigma": 0.05,
+   "seed": 11,
+   "eave_over": 0.281
+  },
+  {
+   "sigma": 0.05,
+   "seed": 15,
+   "eave_over": 0.292
+  },
+  {
+   "sigma": 0.05,
+   "seed": 16,
+   "eave_over": 0.299
+  },
+  {
+   "sigma": 0.05,
+   "seed": 17,
+   "eave_over": 0.275
+  },
+  {
+   "sigma": 0.05,
+   "seed": 18,
+   "eave_over": 0.283
+  },
+  {
+   "sigma": 0.05,
+   "seed": 19,
+   "eave_over": 0.272
+  }
+ ],
+ "rows": [
+  {
+   "sigma": 0.03,
+   "seed": 0,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.024,
+    "width": 6.161,
+    "pitch": 39.99,
+    "eave_over": 0.319
+   },
+   "shed": {
+    "length": 8.037,
+    "width": 3.119,
+    "pitch": 14.97,
+    "cx": -0.008,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.025,
+    "width": 6.169,
+    "pitch": 40.02,
+    "eave_over": 0.314
+   },
+   "shed": {
+    "length": 8.023,
+    "width": 3.069,
+    "pitch": 14.95,
+    "cx": 0.053,
+    "cy": -5.018
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 2,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.026,
+    "width": 6.169,
+    "pitch": 40.03,
+    "eave_over": 0.307
+   },
+   "shed": {
+    "length": 8.045,
+    "width": 3.106,
+    "pitch": 15.09,
+    "cx": -0.066,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 3,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.034,
+    "width": 6.168,
+    "pitch": 39.97,
+    "eave_over": 0.314
+   },
+   "shed": {
+    "length": 8.018,
+    "width": 3.106,
+    "pitch": 15.0,
+    "cx": -0.001,
+    "cy": -5.009
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 4,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.02,
+    "width": 6.165,
+    "pitch": 40.0,
+    "eave_over": 0.318
+   },
+   "shed": {
+    "length": 8.028,
+    "width": 3.118,
+    "pitch": 15.06,
+    "cx": 0.026,
+    "cy": -4.998
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 5,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.029,
+    "width": 6.165,
+    "pitch": 40.01,
+    "eave_over": 0.314
+   },
+   "shed": {
+    "length": 8.033,
+    "width": 3.132,
+    "pitch": 14.94,
+    "cx": 0.023,
+    "cy": -4.988
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 6,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.026,
+    "width": 6.166,
+    "pitch": 40.0,
+    "eave_over": 0.331
+   },
+   "shed": {
+    "length": 8.022,
+    "width": 3.124,
+    "pitch": 14.99,
+    "cx": -0.012,
+    "cy": -4.993
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 7,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.025,
+    "width": 6.174,
+    "pitch": 40.02,
+    "eave_over": 0.317
+   },
+   "shed": {
+    "length": 8.038,
+    "width": 3.125,
+    "pitch": 14.91,
+    "cx": -0.028,
+    "cy": -5.006
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 8,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.022,
+    "width": 6.168,
+    "pitch": 40.02,
+    "eave_over": 0.317
+   },
+   "shed": {
+    "length": 8.024,
+    "width": 3.112,
+    "pitch": 14.96,
+    "cx": -0.054,
+    "cy": -4.999
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 9,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.016,
+    "width": 6.174,
+    "pitch": 39.99,
+    "eave_over": 0.321
+   },
+   "shed": {
+    "length": 8.025,
+    "width": 3.122,
+    "pitch": 14.98,
+    "cx": 0.004,
+    "cy": -4.999
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 10,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.019,
+    "width": 6.172,
+    "pitch": 40.04,
+    "eave_over": 0.307
+   },
+   "shed": {
+    "length": 8.028,
+    "width": 3.117,
+    "pitch": 15.08,
+    "cx": 0.034,
+    "cy": -5.004
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 11,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.007, 'cy': -0.009, 'yaw_deg': 179.99, 'length': 10.026, 'width': 6.168, 'ground_z': -0.019, 'pitch_deg': 40.01, 'eave_over': np.float64(0.3), 'wall_h': np.float64(3.795), 'gable_over': np.float64(0.403)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.026,
+    "width": 6.168,
+    "pitch": 40.01,
+    "eave_over": 0.3
+   },
+   "shed": {
+    "length": 8.034,
+    "width": 3.126,
+    "pitch": 14.99,
+    "cx": 0.019,
+    "cy": -4.989
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 12,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.027,
+    "width": 6.171,
+    "pitch": 40.0,
+    "eave_over": 0.317
+   },
+   "shed": {
+    "length": 8.026,
+    "width": 3.112,
+    "pitch": 15.02,
+    "cx": -0.014,
+    "cy": -4.997
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 13,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.021,
+    "width": 6.157,
+    "pitch": 40.0,
+    "eave_over": 0.323
+   },
+   "shed": {
+    "length": 8.053,
+    "width": 3.126,
+    "pitch": 15.03,
+    "cx": -0.005,
+    "cy": -5.006
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 14,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.017,
+    "width": 6.173,
+    "pitch": 40.01,
+    "eave_over": 0.326
+   },
+   "shed": {
+    "length": 8.031,
+    "width": 3.115,
+    "pitch": 15.0,
+    "cx": 0.012,
+    "cy": -5.003
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.023,
+    "width": 6.181,
+    "pitch": 40.01,
+    "eave_over": 0.315
+   },
+   "shed": {
+    "length": 8.028,
+    "width": 3.097,
+    "pitch": 15.03,
+    "cx": 0.013,
+    "cy": -5.017
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 16,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.022,
+    "width": 6.164,
+    "pitch": 40.01,
+    "eave_over": 0.32
+   },
+   "shed": {
+    "length": 8.036,
+    "width": 3.11,
+    "pitch": 15.0,
+    "cx": 0.009,
+    "cy": -5.009
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 17,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.02, 'cy': -0.007, 'yaw_deg': 180.0, 'length': 10.023, 'width': 6.172, 'ground_z': -0.021, 'pitch_deg': 40.02, 'eave_over': np.float64(0.296), 'wall_h': np.float64(3.803), 'gable_over': np.float64(0.364)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.023,
+    "width": 6.172,
+    "pitch": 40.02,
+    "eave_over": 0.296
+   },
+   "shed": {
+    "length": 8.046,
+    "width": 3.119,
+    "pitch": 14.98,
+    "cx": -0.034,
+    "cy": -5.004
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 18,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.036,
+    "width": 6.162,
+    "pitch": 39.99,
+    "eave_over": 0.319
+   },
+   "shed": {
+    "length": 8.022,
+    "width": 3.115,
+    "pitch": 14.98,
+    "cx": -0.005,
+    "cy": -5.01
+   }
+  },
+  {
+   "sigma": 0.03,
+   "seed": 19,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.02,
+    "width": 6.166,
+    "pitch": 40.03,
+    "eave_over": 0.306
+   },
+   "shed": {
+    "length": 8.037,
+    "width": 3.116,
+    "pitch": 15.07,
+    "cx": -0.003,
+    "cy": -5.002
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 0,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.023, 'cy': 0.006, 'yaw_deg': 179.98, 'length': 10.042, 'width': 6.209, 'ground_z': 0.034, 'pitch_deg': 40.02, 'eave_over': np.float64(0.295), 'wall_h': np.float64(3.74), 'gable_over': np.float64(0.375)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.042,
+    "width": 6.209,
+    "pitch": 40.02,
+    "eave_over": 0.295
+   },
+   "shed": {
+    "length": 8.053,
+    "width": 3.136,
+    "pitch": 14.91,
+    "cx": -0.005,
+    "cy": -5.003
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [
+    "plane labels did not settle"
+   ],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.036,
+    "width": 6.204,
+    "pitch": 40.04,
+    "eave_over": 0.305
+   },
+   "shed": {
+    "length": 8.041,
+    "width": 3.096,
+    "pitch": 14.96,
+    "cx": 0.034,
+    "cy": -5.014
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 2,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.007, 'cy': 0.007, 'yaw_deg': 180.0, 'length': 10.04, 'width': 6.218, 'ground_z': 0.03, 'pitch_deg': 40.03, 'eave_over': np.float64(0.285), 'wall_h': np.float64(3.738), 'gable_over': np.float64(0.408)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.04,
+    "width": 6.218,
+    "pitch": 40.03,
+    "eave_over": 0.285
+   },
+   "shed": {
+    "length": 8.06,
+    "width": 3.118,
+    "pitch": 14.9,
+    "cx": -0.06,
+    "cy": -5.012
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 3,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.025, 'cy': 0.004, 'yaw_deg': 179.98, 'length': 10.031, 'width': 6.218, 'ground_z': 0.034, 'pitch_deg': 40.01, 'eave_over': np.float64(0.278), 'wall_h': np.float64(3.734), 'gable_over': np.float64(0.384)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.031,
+    "width": 6.218,
+    "pitch": 40.01,
+    "eave_over": 0.278
+   },
+   "shed": {
+    "length": 8.047,
+    "width": 3.139,
+    "pitch": 15.12,
+    "cx": -0.045,
+    "cy": -5.0
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 4,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.004, 'cy': -0.005, 'yaw_deg': 179.99, 'length': 10.037, 'width': 6.205, 'ground_z': 0.029, 'pitch_deg': 40.01, 'eave_over': np.float64(0.299), 'wall_h': np.float64(3.74), 'gable_over': np.float64(0.373)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.037,
+    "width": 6.205,
+    "pitch": 40.01,
+    "eave_over": 0.299
+   },
+   "shed": {
+    "length": 8.063,
+    "width": 3.148,
+    "pitch": 15.1,
+    "cx": 0.029,
+    "cy": -4.994
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 5,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.011, 'cy': 0.007, 'yaw_deg': 0.0, 'length': 10.033, 'width': 6.199, 'ground_z': 0.032, 'pitch_deg': 40.09, 'eave_over': np.float64(0.293), 'wall_h': np.float64(3.74), 'gable_over': np.float64(0.378)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.033,
+    "width": 6.199,
+    "pitch": 40.09,
+    "eave_over": 0.293
+   },
+   "shed": {
+    "length": 8.043,
+    "width": 3.136,
+    "pitch": 15.02,
+    "cx": 0.045,
+    "cy": -4.999
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 6,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.032,
+    "width": 6.205,
+    "pitch": 40.01,
+    "eave_over": 0.304
+   },
+   "shed": {
+    "length": 8.036,
+    "width": 3.111,
+    "pitch": 15.12,
+    "cx": -0.017,
+    "cy": -5.003
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 7,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.032,
+    "width": 6.209,
+    "pitch": 40.06,
+    "eave_over": 0.313
+   },
+   "shed": {
+    "length": 8.048,
+    "width": 3.12,
+    "pitch": 15.12,
+    "cx": -0.038,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 8,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.018, 'cy': -0.012, 'yaw_deg': 0.01, 'length': 10.037, 'width': 6.204, 'ground_z': 0.032, 'pitch_deg': 39.99, 'eave_over': np.float64(0.298), 'wall_h': np.float64(3.738), 'gable_over': np.float64(0.384)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.037,
+    "width": 6.204,
+    "pitch": 39.99,
+    "eave_over": 0.298
+   },
+   "shed": {
+    "length": 8.053,
+    "width": 3.141,
+    "pitch": 15.01,
+    "cx": -0.041,
+    "cy": -4.999
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 9,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.008, 'cy': 0.003, 'yaw_deg': 0.02, 'length': 10.035, 'width': 6.223, 'ground_z': 0.032, 'pitch_deg': 40.07, 'eave_over': np.float64(0.298), 'wall_h': np.float64(3.738), 'gable_over': np.float64(0.39)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.035,
+    "width": 6.223,
+    "pitch": 40.07,
+    "eave_over": 0.298
+   },
+   "shed": {
+    "length": 8.079,
+    "width": 3.149,
+    "pitch": 15.09,
+    "cx": 0.02,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 10,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.006, 'cy': 0.0, 'yaw_deg': 179.99, 'length': 10.042, 'width': 6.208, 'ground_z': 0.036, 'pitch_deg': 39.98, 'eave_over': np.float64(0.291), 'wall_h': np.float64(3.73), 'gable_over': np.float64(0.368)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.042,
+    "width": 6.208,
+    "pitch": 39.98,
+    "eave_over": 0.291
+   },
+   "shed": {
+    "length": 8.056,
+    "width": 3.157,
+    "pitch": 15.12,
+    "cx": 0.015,
+    "cy": -4.989
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 11,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.012, 'cy': -0.015, 'yaw_deg': 0.04, 'length': 10.048, 'width': 6.214, 'ground_z': 0.032, 'pitch_deg': 40.04, 'eave_over': np.float64(0.281), 'wall_h': np.float64(3.73), 'gable_over': np.float64(0.388)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.048,
+    "width": 6.214,
+    "pitch": 40.04,
+    "eave_over": 0.281
+   },
+   "shed": {
+    "length": 8.066,
+    "width": 3.133,
+    "pitch": 14.98,
+    "cx": -0.001,
+    "cy": -4.986
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 12,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.029,
+    "width": 6.21,
+    "pitch": 40.0,
+    "eave_over": 0.303
+   },
+   "shed": {
+    "length": 8.032,
+    "width": 3.133,
+    "pitch": 15.02,
+    "cx": -0.019,
+    "cy": -4.994
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 13,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.043,
+    "width": 6.189,
+    "pitch": 40.04,
+    "eave_over": 0.31
+   },
+   "shed": {
+    "length": 8.053,
+    "width": 3.147,
+    "pitch": 14.95,
+    "cx": 0.016,
+    "cy": -5.001
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 14,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": true,
+   "gable": {
+    "length": 10.031,
+    "width": 6.203,
+    "pitch": 40.0,
+    "eave_over": 0.309
+   },
+   "shed": {
+    "length": 8.042,
+    "width": 3.136,
+    "pitch": 14.99,
+    "cx": 0.007,
+    "cy": -4.996
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.016, 'cy': -0.006, 'yaw_deg': 179.99, 'length': 10.044, 'width': 6.215, 'ground_z': 0.032, 'pitch_deg': 40.0, 'eave_over': np.float64(0.292), 'wall_h': np.float64(3.729), 'gable_over': np.float64(0.381)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.044,
+    "width": 6.215,
+    "pitch": 40.0,
+    "eave_over": 0.292
+   },
+   "shed": {
+    "length": 8.047,
+    "width": 3.12,
+    "pitch": 14.91,
+    "cx": 0.021,
+    "cy": -5.018
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 16,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.006, 'cy': -0.003, 'yaw_deg': 0.03, 'length': 10.044, 'width': 6.208, 'ground_z': 0.032, 'pitch_deg': 40.02, 'eave_over': np.float64(0.299), 'wall_h': np.float64(3.744), 'gable_over': np.float64(0.366)}",
+   "needs_review": [
+    "plane labels did not settle"
+   ],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.044,
+    "width": 6.208,
+    "pitch": 40.02,
+    "eave_over": 0.299
+   },
+   "shed": {
+    "length": 8.073,
+    "width": 3.131,
+    "pitch": 15.03,
+    "cx": 0.022,
+    "cy": -4.995
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 17,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.018, 'cy': -0.015, 'yaw_deg': 0.04, 'length': 10.037, 'width': 6.21, 'ground_z': 0.03, 'pitch_deg': 40.03, 'eave_over': np.float64(0.275), 'wall_h': np.float64(3.729), 'gable_over': np.float64(0.35)}",
+   "needs_review": [
+    "plane labels did not settle"
+   ],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.037,
+    "width": 6.21,
+    "pitch": 40.03,
+    "eave_over": 0.275
+   },
+   "shed": {
+    "length": 8.049,
+    "width": 3.12,
+    "pitch": 15.0,
+    "cx": -0.03,
+    "cy": -5.002
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 18,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.043, 'cy': 0.016, 'yaw_deg': 0.03, 'length': 10.053, 'width': 6.206, 'ground_z': 0.033, 'pitch_deg': 40.0, 'eave_over': np.float64(0.283), 'wall_h': np.float64(3.735), 'gable_over': np.float64(0.381)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.053,
+    "width": 6.206,
+    "pitch": 40.0,
+    "eave_over": 0.283
+   },
+   "shed": {
+    "length": 8.048,
+    "width": 3.13,
+    "pitch": 15.06,
+    "cx": 0.014,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.05,
+   "seed": 19,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.01, 'cy': 0.012, 'yaw_deg': 179.99, 'length': 10.042, 'width': 6.219, 'ground_z': 0.035, 'pitch_deg': 40.08, 'eave_over': np.float64(0.272), 'wall_h': np.float64(3.715), 'gable_over': np.float64(0.349)}",
+   "needs_review": [],
+   "eave_ok": false,
+   "gable": {
+    "length": 10.042,
+    "width": 6.219,
+    "pitch": 40.08,
+    "eave_over": 0.272
+   },
+   "shed": {
+    "length": 8.076,
+    "width": 3.139,
+    "pitch": 14.87,
+    "cx": -0.02,
+    "cy": -4.997
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 0,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.02, 'cy': -0.644, 'yaw_deg': 0.02, 'length': 10.054, 'width': 7.312, 'ground_z': -0.01, 'pitch_deg': 40.0, 'eave_over': np.float64(0.417), 'wall_h': np.float64(2.881), 'gable_over': np.float64(0.356)}",
+   "needs_review": [
+    "plane labels did not settle"
+   ],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.054,
+    "width": 7.312,
+    "pitch": 40.0,
+    "eave_over": 0.417
+   },
+   "shed": {
+    "length": 8.086,
+    "width": 3.16,
+    "pitch": 15.17,
+    "cx": -0.031,
+    "cy": -5.009
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 1,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.014, 'cy': -0.678, 'yaw_deg': 0.01, 'length': 10.038, 'width': 7.19, 'ground_z': -0.015, 'pitch_deg': 40.0, 'eave_over': np.float64(0.497), 'wall_h': np.float64(2.934), 'gable_over': np.float64(0.366)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.038,
+    "width": 7.19,
+    "pitch": 40.0,
+    "eave_over": 0.497
+   },
+   "shed": {
+    "length": 8.053,
+    "width": 3.142,
+    "pitch": 14.95,
+    "cx": 0.041,
+    "cy": -5.009
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 2,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.008, 'cy': -0.593, 'yaw_deg': 0.09, 'length': 10.057, 'width': 6.996, 'ground_z': -0.018, 'pitch_deg': 40.1, 'eave_over': np.float64(0.519), 'wall_h': np.float64(3.012), 'gable_over': np.float64(0.375)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.057,
+    "width": 6.996,
+    "pitch": 40.1,
+    "eave_over": 0.519
+   },
+   "shed": {
+    "length": 8.096,
+    "width": 3.151,
+    "pitch": 15.16,
+    "cx": -0.078,
+    "cy": -5.003
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 3,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.07,
+   "seed": 4,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.036,
+    "width": 6.243,
+    "pitch": 40.07,
+    "eave_over": 0.283
+   },
+   "shed": {
+    "length": 8.062,
+    "width": 3.143,
+    "pitch": 14.99,
+    "cx": 0.027,
+    "cy": -5.003
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 5,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.004, 'cy': -0.621, 'yaw_deg': 0.07, 'length': 10.049, 'width': 7.261, 'ground_z': -0.015, 'pitch_deg': 40.11, 'eave_over': np.float64(0.403), 'wall_h': np.float64(2.889), 'gable_over': np.float64(0.37)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.049,
+    "width": 7.261,
+    "pitch": 40.11,
+    "eave_over": 0.403
+   },
+   "shed": {
+    "length": 8.05,
+    "width": 3.15,
+    "pitch": 15.12,
+    "cx": 0.008,
+    "cy": -4.999
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 6,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.015, 'cy': -0.644, 'yaw_deg': 179.95, 'length': 10.035, 'width': 7.11, 'ground_z': -0.015, 'pitch_deg': 40.04, 'eave_over': np.float64(0.537), 'wall_h': np.float64(2.953), 'gable_over': np.float64(0.37)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.035,
+    "width": 7.11,
+    "pitch": 40.04,
+    "eave_over": 0.537
+   },
+   "shed": {
+    "length": 8.093,
+    "width": 3.14,
+    "pitch": 15.17,
+    "cx": -0.01,
+    "cy": -4.996
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 7,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.007, 'cy': -0.603, 'yaw_deg': 0.04, 'length': 10.048, 'width': 6.811, 'ground_z': -0.018, 'pitch_deg': 40.08, 'eave_over': np.float64(0.621), 'wall_h': np.float64(3.083), 'gable_over': np.float64(0.395)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.048,
+    "width": 6.811,
+    "pitch": 40.08,
+    "eave_over": 0.621
+   },
+   "shed": {
+    "length": 8.027,
+    "width": 3.148,
+    "pitch": 15.13,
+    "cx": -0.02,
+    "cy": -5.01
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 8,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.07,
+   "seed": 9,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.057,
+    "width": 6.265,
+    "pitch": 40.08,
+    "eave_over": 0.272
+   },
+   "shed": {
+    "length": 8.112,
+    "width": 3.147,
+    "pitch": 15.14,
+    "cx": -0.005,
+    "cy": -5.009
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 10,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.046,
+    "width": 6.262,
+    "pitch": 40.07,
+    "eave_over": 0.265
+   },
+   "shed": {
+    "length": 8.068,
+    "width": 3.16,
+    "pitch": 14.95,
+    "cx": 0.034,
+    "cy": -4.996
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 11,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.006, 'cy': -0.627, 'yaw_deg': 0.02, 'length': 10.035, 'width': 7.054, 'ground_z': -0.011, 'pitch_deg': 40.08, 'eave_over': np.float64(0.502), 'wall_h': np.float64(2.966), 'gable_over': np.float64(0.387)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.035,
+    "width": 7.054,
+    "pitch": 40.08,
+    "eave_over": 0.502
+   },
+   "shed": {
+    "length": 8.065,
+    "width": 3.15,
+    "pitch": 15.1,
+    "cx": 0.013,
+    "cy": -4.989
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 12,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.009, 'cy': -0.602, 'yaw_deg': 0.02, 'length': 10.038, 'width': 7.359, 'ground_z': -0.011, 'pitch_deg': 40.16, 'eave_over': np.float64(0.339), 'wall_h': np.float64(2.821), 'gable_over': np.float64(0.38)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.038,
+    "width": 7.359,
+    "pitch": 40.16,
+    "eave_over": 0.339
+   },
+   "shed": {
+    "length": 8.057,
+    "width": 3.146,
+    "pitch": 15.02,
+    "cx": -0.026,
+    "cy": -4.996
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 13,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.016, 'cy': -0.643, 'yaw_deg': 0.06, 'length': 10.049, 'width': 7.177, 'ground_z': -0.016, 'pitch_deg': 40.06, 'eave_over': np.float64(0.5), 'wall_h': np.float64(2.928), 'gable_over': np.float64(0.369)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.049,
+    "width": 7.177,
+    "pitch": 40.06,
+    "eave_over": 0.5
+   },
+   "shed": {
+    "length": 8.075,
+    "width": 3.16,
+    "pitch": 14.95,
+    "cx": -0.007,
+    "cy": -5.008
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 14,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.007, 'cy': -0.61, 'yaw_deg': 0.02, 'length': 10.066, 'width': 7.152, 'ground_z': -0.016, 'pitch_deg': 40.16, 'eave_over': np.float64(0.474), 'wall_h': np.float64(2.929), 'gable_over': np.float64(0.352)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.066,
+    "width": 7.152,
+    "pitch": 40.16,
+    "eave_over": 0.474
+   },
+   "shed": {
+    "length": 8.089,
+    "width": 3.154,
+    "pitch": 15.21,
+    "cx": -0.005,
+    "cy": -5.01
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 15,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': 0.012, 'cy': -0.563, 'yaw_deg': 0.03, 'length': 10.048, 'width': 6.908, 'ground_z': -0.012, 'pitch_deg': 40.15, 'eave_over': np.float64(0.522), 'wall_h': np.float64(3.031), 'gable_over': np.float64(0.366)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.048,
+    "width": 6.908,
+    "pitch": 40.15,
+    "eave_over": 0.522
+   },
+   "shed": {
+    "length": 8.069,
+    "width": 3.148,
+    "pitch": 14.75,
+    "cx": 0.019,
+    "cy": -5.019
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 16,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.051,
+    "width": 6.252,
+    "pitch": 40.05,
+    "eave_over": 0.273
+   },
+   "shed": {
+    "length": 8.082,
+    "width": 3.153,
+    "pitch": 15.01,
+    "cx": 0.023,
+    "cy": -5.002
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 17,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": true,
+   "shape_msg": "",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.055,
+    "width": 6.266,
+    "pitch": 40.06,
+    "eave_over": 0.251
+   },
+   "shed": {
+    "length": 8.094,
+    "width": 3.151,
+    "pitch": 15.12,
+    "cx": -0.015,
+    "cy": -5.005
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 18,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.037, 'cy': -0.647, 'yaw_deg': 0.06, 'length': 10.052, 'width': 7.257, 'ground_z': -0.015, 'pitch_deg': 40.09, 'eave_over': np.float64(0.46), 'wall_h': np.float64(2.895), 'gable_over': np.float64(0.363)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.052,
+    "width": 7.257,
+    "pitch": 40.09,
+    "eave_over": 0.46
+   },
+   "shed": {
+    "length": 8.083,
+    "width": 3.167,
+    "pitch": 15.07,
+    "cx": -0.003,
+    "cy": -5.013
+   }
+  },
+  {
+   "sigma": 0.07,
+   "seed": 19,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.001, 'cy': -0.633, 'yaw_deg': 179.97, 'length': 10.048, 'width': 6.957, 'ground_z': -0.016, 'pitch_deg': 40.07, 'eave_over': np.float64(0.569), 'wall_h': np.float64(3.007), 'gable_over': np.float64(0.344)}",
+   "needs_review": [],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.048,
+    "width": 6.957,
+    "pitch": 40.07,
+    "eave_over": 0.569
+   },
+   "shed": {
+    "length": 8.087,
+    "width": 3.165,
+    "pitch": 15.1,
+    "cx": -0.012,
+    "cy": -5.001
+   }
+  },
+  {
+   "sigma": 0.1,
+   "seed": 0,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 1,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 2,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 3,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 4,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 5,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 6,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 7,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 8,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 9,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 10,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 11,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 12,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 13,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 14,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 15,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['plane labels did not settle', 'b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "plane labels did not settle",
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 16,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 17,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  },
+  {
+   "sigma": 0.1,
+   "seed": 18,
+   "kits": [
+    "building.gable",
+    "building.outshot"
+   ],
+   "pass": true,
+   "shape_pass": false,
+   "shape_msg": "{'cx': -0.04, 'cy': -0.688, 'yaw_deg': 180.0, 'length': 10.072, 'width': 7.302, 'ground_z': 0.021, 'pitch_deg': 40.18, 'eave_over': np.float64(0.476), 'wall_h': np.float64(2.829), 'gable_over': np.float64(0.363)}",
+   "needs_review": [
+    "plane labels did not settle"
+   ],
+   "eave_ok": null,
+   "gable": {
+    "length": 10.072,
+    "width": 7.302,
+    "pitch": 40.18,
+    "eave_over": 0.476
+   },
+   "shed": {
+    "length": 8.137,
+    "width": 3.174,
+    "pitch": 14.17,
+    "cx": 0.007,
+    "cy": -5.029
+   }
+  },
+  {
+   "sigma": 0.1,
+   "seed": 19,
+   "kits": [
+    "needs-review"
+   ],
+   "pass": false,
+   "shape_pass": false,
+   "shape_msg": "(['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])",
+   "needs_review": [
+    "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+   ],
+   "eave_ok": null,
+   "gable": null,
+   "shed": null
+  }
+ ]
+}

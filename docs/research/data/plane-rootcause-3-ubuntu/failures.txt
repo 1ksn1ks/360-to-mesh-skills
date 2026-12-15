@@ -1,0 +1,42 @@
+== test_known_bad_chimney_is_not_a_part
+Traceback (most recent call last):
+  File "/home/iksniks/pr3/docs/research/data/plane-rootcause-3-ubuntu/run_failures.py", line 33, in main
+    fn()
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 606, in test_known_bad_chimney_is_not_a_part
+    assert kits(c) == ["building.gable"], (s, kits(c), c.get("minor_patches"))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (0, ['building.flat', 'building.gable'], [])
+== test_small_patches_are_not_parts
+Traceback (most recent call last):
+  File "/home/iksniks/pr3/docs/research/data/plane-rootcause-3-ubuntu/run_failures.py", line 33, in main
+    fn()
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 259, in test_small_patches_are_not_parts
+    assert kits(c) == ["building.gable"], (kits(c), c["graph"]["planes"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (['building.flat', 'building.gable'], [{'id': 0, 'tilt_deg': 35.0, 'points': 2564, 'normal': [0.0001, 0.5738, 0.819]}, {'id': 1, 'tilt_deg': 35.0, 'points': 2676, 'normal': [0.0001, -0.5734, 0.8193]}, {'id': 2, 'tilt_deg': 0.5, 'points': 119, 'normal': [0.0088, -0.0, 1.0]}])
+== test_noise_sweep
+Traceback (most recent call last):
+  File "/home/iksniks/pr3/docs/research/data/plane-rootcause-3-ubuntu/run_failures.py", line 33, in main
+    fn()
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 436, in test_noise_sweep
+    assert kits(card) == expected, (name, sigma, kits(card), card["needs_review"])
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('outshot', 0.1, ['needs-review'], ['b01_v1: valley: L/T plan or crossing roofs (not a kit shape)'])
+== test_shapes_on_five_seeds
+Traceback (most recent call last):
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 504, in test_shapes_on_five_seeds
+    _check_shape(card, expected, parts, eave_tol)
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 489, in _check_shape
+    assert near(p["length"], w["length"], 0.4) and near(p["width"], w["width"], 0.4), p
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'cx': -0.006, 'cy': -0.529, 'yaw_deg': 180.0, 'length': 10.053, 'width': 7.062, 'ground_z': -0.016, 'pitch_deg': 40.07, 'eave_over': np.float64(0.436), 'wall_h': np.float64(2.974), 'gable_over': np.float64(0.334)}
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/iksniks/pr3/docs/research/data/plane-rootcause-3-ubuntu/run_failures.py", line 33, in main
+    fn()
+  File "/home/iksniks/pr3/tests/test_structure_card.py", line 506, in test_shapes_on_five_seeds
+    raise AssertionError(f"{name} seed {s} sigma {sigma}: {exc}") from exc
+AssertionError: outshot seed 2 sigma 0.07: {'cx': -0.006, 'cy': -0.529, 'yaw_deg': 180.0, 'length': 10.053, 'width': 7.062, 'ground_z': -0.016, 'pitch_deg': 40.07, 'eave_over': np.float64(0.436), 'wall_h': np.float64(2.974), 'gable_over': np.float64(0.334)}
+RESULT: 4 of 4 failed

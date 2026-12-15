@@ -1,0 +1,106 @@
+{
+ "schema": "structure-card/1",
+ "domain": "building",
+ "id": "b01",
+ "up": [
+  0,
+  0,
+  1
+ ],
+ "ground_z": 0.009,
+ "scale": {
+  "source": "reference",
+  "residual": null,
+  "confidence": null
+ },
+ "review": {
+  "status": "pending",
+  "by": null,
+  "at": null
+ },
+ "parts": [
+  {
+   "id": "b01_v1",
+   "kit": null,
+   "params": {},
+   "parent": null,
+   "joint": "rigid",
+   "symmetry": [],
+   "fit": {
+    "inlier_rms": 0.095,
+    "planes": 3,
+    "plane_tilts_deg": [
+     39.9,
+     14.6,
+     40.1
+    ],
+    "edges": [
+     "ridge",
+     "valley"
+    ],
+    "points": 7369,
+    "needs_review": "valley: L/T plan or crossing roofs (not a kit shape)"
+   }
+  }
+ ],
+ "graph": {
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 39.9,
+    "points": 2832,
+    "normal": [
+     0.0002,
+     0.6421,
+     0.7666
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 14.6,
+    "points": 1397,
+    "normal": [
+     0.0001,
+     -0.2519,
+     0.9678
+    ]
+   },
+   {
+    "id": 2,
+    "tilt_deg": 40.1,
+    "points": 3140,
+    "normal": [
+     0.0008,
+     -0.6438,
+     0.7652
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "a": 1,
+    "b": 2,
+    "type": "valley",
+    "length_m": 26.5
+   },
+   {
+    "a": 0,
+    "b": 2,
+    "type": "ridge",
+    "length_m": 11.0
+   }
+  ]
+ },
+ "needs_review": [
+  "b01_v1: valley: L/T plan or crossing roofs (not a kit shape)"
+ ],
+ "points": {
+  "cropped": 23938,
+  "roof": 7542
+ },
+ "minor_patches": [],
+ "fit": {
+  "roof_points_in_planes": 0.977
+ },
+ "timing_s": 0.576
+}

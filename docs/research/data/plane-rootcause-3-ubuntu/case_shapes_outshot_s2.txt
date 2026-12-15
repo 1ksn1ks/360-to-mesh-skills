@@ -1,0 +1,83 @@
+== case shapes_outshot_s2: test_shapes_on_five_seeds outshot seed 2 sigma 0.07
+cloud: 23938 points; ground_z=-0.016; roof points=7615
+
+[round 0] planes in: 3
+[round 0]   plane 0: n=[ 0.0003,  0.6457,  0.7636] d=-4.9827 tilt=40.22 band= 0.2120 pts=2858
+[round 0]   plane 1: n=[-0.0001, -0.6396,  0.7687] d=-5.0022 tilt=39.76 band= 0.1927 pts=3017
+[round 0]   plane 2: n=[ 0.0008, -0.2579,  0.9662] d=-3.6976 tilt=14.95 band= 0.2096 pts=1615
+[round 0] labels: per-plane [2858, 3017, 1615], unassigned 125, changed vs previous round: n/a (first round)
+[round 0]   refit plane 0: in 2858 -> out 2858 pts, n=[ 0.0001,  0.6444,  0.7647] d=-4.9849 tilt=40.12 sigma=0.0674 band=0.2023
+[round 0]   refit plane 1: in 3017 -> out 3017 pts, n=[-0.0001, -0.6420,  0.7667] d=-4.9951 tilt=39.94 sigma=0.0646 band=0.1937
+[round 0]   refit plane 2: in 1615 -> out 1524 pts, n=[ 0.0008, -0.2599,  0.9656] d=-3.7076 tilt=15.07 sigma=0.0673 band=0.2018
+[round 1] planes in: 3
+[round 1]   plane 0: n=[ 0.0001,  0.6444,  0.7647] d=-4.9849 tilt=40.12 band= 0.2023 pts=2851
+[round 1]   plane 1: n=[-0.0001, -0.6420,  0.7667] d=-4.9951 tilt=39.94 band= 0.1937 pts=3025
+[round 1]   plane 2: n=[ 0.0008, -0.2599,  0.9656] d=-3.7076 tilt=15.07 band= 0.2018 pts=1610
+[round 1] labels: per-plane [2851, 3025, 1610], unassigned 129, changed vs previous round: 75
+[round 1]   refit plane 0: in 2851 -> out 2851 pts, n=[ 0.0000,  0.6441,  0.7650] d=-4.9860 tilt=40.1 sigma=0.0670 band=0.2010
+[round 1]   refit plane 1: in 3025 -> out 3025 pts, n=[-0.0002, -0.6429,  0.7660] d=-4.9928 tilt=40.0 sigma=0.0646 band=0.1938
+[round 1]   refit plane 2: in 1610 -> out 1520 pts, n=[ 0.0007, -0.2601,  0.9656] d=-3.7085 tilt=15.08 sigma=0.0669 band=0.2008
+[round 2] planes in: 3
+[round 2]   plane 0: n=[ 0.0000,  0.6441,  0.7650] d=-4.9860 tilt=40.1 band= 0.2010 pts=2847
+[round 2]   plane 1: n=[-0.0002, -0.6429,  0.7660] d=-4.9928 tilt=40.0 band= 0.1938 pts=3021
+[round 2]   plane 2: n=[ 0.0007, -0.2601,  0.9656] d=-3.7085 tilt=15.08 band= 0.2008 pts=1616
+[round 2] labels: per-plane [2847, 3021, 1616], unassigned 131, changed vs previous round: 21
+[round 2]   refit plane 0: in 2847 -> out 2847 pts, n=[-0.0001,  0.6441,  0.7650] d=-4.9860 tilt=40.1 sigma=0.0670 band=0.2011
+[round 2]   refit plane 1: in 3021 -> out 3021 pts, n=[-0.0001, -0.6431,  0.7658] d=-4.9920 tilt=40.02 sigma=0.0644 band=0.1931
+[round 2]   refit plane 2: in 1616 -> out 1524 pts, n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 sigma=0.0670 band=0.2009
+[round 3] planes in: 3
+[round 3]   plane 0: n=[-0.0001,  0.6441,  0.7650] d=-4.9860 tilt=40.1 band= 0.2011 pts=2846
+[round 3]   plane 1: n=[-0.0001, -0.6431,  0.7658] d=-4.9920 tilt=40.02 band= 0.1931 pts=3018
+[round 3]   plane 2: n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 band= 0.2009 pts=1620
+[round 3] labels: per-plane [2846, 3018, 1620], unassigned 131, changed vs previous round: 10
+[round 3]   refit plane 0: in 2846 -> out 2846 pts, n=[-0.0001,  0.6441,  0.7649] d=-4.9859 tilt=40.1 sigma=0.0672 band=0.2015
+[round 3]   refit plane 1: in 3018 -> out 3018 pts, n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 sigma=0.0642 band=0.1926
+[round 3]   refit plane 2: in 1620 -> out 1527 pts, n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 sigma=0.0669 band=0.2008
+[round 4] planes in: 3
+[round 4]   plane 0: n=[-0.0001,  0.6441,  0.7649] d=-4.9859 tilt=40.1 band= 0.2015 pts=2847
+[round 4]   plane 1: n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 band= 0.1926 pts=3018
+[round 4]   plane 2: n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 band= 0.2008 pts=1619
+[round 4] labels: per-plane [2847, 3018, 1619], unassigned 131, changed vs previous round: 1
+[round 4]   refit plane 0: in 2847 -> out 2847 pts, n=[-0.0001,  0.6441,  0.7649] d=-4.9859 tilt=40.1 sigma=0.0670 band=0.2010
+[round 4]   refit plane 1: in 3018 -> out 3018 pts, n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 sigma=0.0642 band=0.1926
+[round 4]   refit plane 2: in 1619 -> out 1527 pts, n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 sigma=0.0669 band=0.2008
+[round 5] planes in: 3
+[round 5]   plane 0: n=[-0.0001,  0.6441,  0.7649] d=-4.9859 tilt=40.1 band= 0.2010 pts=2846
+[round 5]   plane 1: n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 band= 0.1926 pts=3018
+[round 5]   plane 2: n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 band= 0.2008 pts=1620
+[round 5] labels: per-plane [2846, 3018, 1620], unassigned 131, changed vs previous round: 1
+[round 5]   refit plane 0: in 2846 -> out 2846 pts, n=[-0.0000,  0.6441,  0.7649] d=-4.9860 tilt=40.1 sigma=0.0670 band=0.2010
+[round 5]   refit plane 1: in 3018 -> out 3018 pts, n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 sigma=0.0642 band=0.1926
+[round 5]   refit plane 2: in 1620 -> out 1527 pts, n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 sigma=0.0669 band=0.2008
+[round 6] planes in: 3
+[round 6]   plane 0: n=[-0.0000,  0.6441,  0.7649] d=-4.9860 tilt=40.1 band= 0.2010 pts=2846
+[round 6]   plane 1: n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 band= 0.1926 pts=3018
+[round 6]   plane 2: n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 band= 0.2008 pts=1620
+[round 6] labels: per-plane [2846, 3018, 1620], unassigned 131, changed vs previous round: 0
+[detect] mode=roof: 3 planes after the label loop, labels_unsettled=False
+[detect]   plane 0: n=[-0.0000,  0.6441,  0.7649] d=-4.9860 tilt=40.1 pts=2846 band= 0.2010
+[detect]   plane 1: n=[ 0.0008, -0.2602,  0.9656] d=-3.7091 tilt=15.08 pts=1527 band= 0.2008
+[detect]   plane 2: n=[-0.0001, -0.6432,  0.7657] d=-4.9918 tilt=40.03 pts=3018 band= 0.1926
+[roof_planes] tilt filter (max_slope_deg=70.0): 3 -> 3 planes
+[drop_under] 3 -> 3 planes; dropped idx [] (tilts [], points [])
+[absorb_on_larger] 3 -> 3 planes; before (tilt, points) [(40.1, 2846), (15.08, 1527), (40.03, 3018)]; after [(40.1, 2846), (15.08, 1527), (40.03, 3018)]
+[edge_type] step test: median|za-zb|=0.680 vs step_m=0.35 -> step; tilts 15.08/40.03 vs flat_deg=5.0; intersection level=0.07 deg vs level_deg=10.0; convexity na.d=-1.557 vs nb.d=0.173; result=step
+[edge_type] step test: median|za-zb|=0.001 vs step_m=0.35 -> continue; tilts 40.1/40.03 vs flat_deg=5.0; intersection level=0.01 deg vs level_deg=10.0; convexity na.d=2.403 vs nb.d=-2.230; result=ridge
+[merge_coplanar] 3 -> 3 planes; before (tilt, points) [(40.1, 2846), (15.08, 1527), (40.03, 3018)]; after [(40.1, 2846), (15.08, 1527), (40.03, 3018)]
+[edge_type] step test: median|za-zb|=0.680 vs step_m=0.35 -> step; tilts 15.08/40.03 vs flat_deg=5.0; intersection level=0.07 deg vs level_deg=10.0; convexity na.d=-1.557 vs nb.d=0.173; result=step
+[edge_type] step test: median|za-zb|=0.001 vs step_m=0.35 -> continue; tilts 40.1/40.03 vs flat_deg=5.0; intersection level=0.01 deg vs level_deg=10.0; convexity na.d=2.403 vs nb.d=-2.230; result=ridge
+[ridge_ok] (1,2): tilts 15.08/40.03 vs flat_deg=5.0; ha.hb=1.000 vs -0.94; intersection level=0.07 deg vs level_deg=10.0; top-edge gaps [0.59, 2.621] vs tol=0.4; result=False
+[ridge_ok] (0,1): tilts 40.1/15.08 vs flat_deg=5.0; ha.hb=-1.000 vs -0.94; intersection level=0.04 deg vs level_deg=10.0; top-edge gaps [2.573, 6.746] vs tol=0.4; result=False
+[ridge_ok] (1,2): tilts 15.08/40.03 vs flat_deg=5.0; ha.hb=1.000 vs -0.94; intersection level=0.07 deg vs level_deg=10.0; top-edge gaps [0.59, 2.621] vs tol=0.4; result=False
+[volume_part] b01_v1: group [0, 2], tilts [40.1, 40.03], sloped 2/2, inner edge types ['ridge'] (ridge x1, hip x0, valley x0, step x0), area_m2=88.00 vs min_part_m2=6.0
+[volume_part] b01_v1: decision -> kit='building.gable' why='' params={"cx": -0.006, "cy": -0.529, "yaw_deg": 180.0, "length": 10.053, "width": 7.062, "ground_z": -0.016, "pitch_deg": 40.07, "eave_over": 0.436, "wall_h": 2.974, "gable_over": 0.334}
+[volume_part] b01_v2: group [1], tilts [15.08], sloped 1/1, inner edge types [] (ridge x0, hip x0, valley x0, step x0), area_m2=30.50 vs min_part_m2=6.0
+[volume_part] b01_v2: decision -> kit='building.shed' why='' params={"cx": 0.015, "cy": -5.016, "yaw_deg": 0.18, "length": 8.087, "width": 3.16, "ground_z": -0.016, "pitch_deg": 15.08, "eave_over": 0.0, "wall_h": 1.91}
+
+final card: kits=['building.gable', 'building.outshot']
+needs_review=[]
+minor_patches=[]
+graph planes=[{"id": 0, "tilt_deg": 40.1, "points": 2846, "normal": [-0.0, 0.6441, 0.7649]}, {"id": 1, "tilt_deg": 15.1, "points": 1527, "normal": [0.0008, -0.2602, 0.9656]}, {"id": 2, "tilt_deg": 40.0, "points": 3018, "normal": [-0.0001, -0.6432, 0.7657]}]
+graph edges=[{"a": 1, "b": 2, "type": "step", "length_m": 11.5}, {"a": 0, "b": 2, "type": "ridge", "length_m": 11.0}]
+parts=[{"id": "b01_v1", "kit": "building.gable", "params": {"cx": -0.006, "cy": -0.529, "yaw_deg": 180.0, "length": 10.053, "width": 7.062, "ground_z": -0.016, "pitch_deg": 40.07, "eave_over": 0.436, "wall_h": 2.974, "gable_over": 0.334}, "parent": null, "joint": "rigid", "symmetry": [], "fit": {"inlier_rms": 0.067, "planes": 2, "plane_tilts_deg": [40.1, 40.0], "edges": ["ridge"], "points": 5864, "pitch_pair_deg": [40.1, 40.0], "ridge_z": 6.456, "eave_z": 2.787, "roof_length": 10.72, "roof_width": 7.93, "walls_seen": true, "extent": "uniform-quantile 2-98", "uncovered": 0.01}}, {"id": "b01_v2", "kit": "building.outshot", "params": {"cx": 0.015, "cy": -5.016, "yaw_deg": 0.18, "length": 8.087, "width": 3.16, "ground_z": -0.016, "pitch_deg": 15.08, "eave_over": 0.0, "wall_h": 1.91}, "parent": "b01_v1", "joint": "contact", "symmetry": [], "fit": {"inlier_rms": 0.067, "planes": 1, "plane_tilts_deg": [15.1], "edges": [], "points": 1527, "ridge_z": 2.923, "eave_z": 2.05, "roof_length": 8.82, "roof_width": 3.03, "walls_seen": true, "extent": "uniform-quantile 2-98", "uncovered": 0.0}}]
+fit={"roof_points_in_planes": 0.971}
