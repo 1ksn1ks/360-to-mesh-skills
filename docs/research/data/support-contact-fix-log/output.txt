@@ -1,0 +1,67 @@
+commit 7098299f00af160265fd023e6b4f478f981510f7
+Python 3.12.16
+cmd: python tests/test_support.py
+-----
+  PASS  eave underside at the overhang is 2.808 m (2.8080)
+  PASS  ridge underside is 4.6 m
+  PASS  zero overhang meets the plate
+  PASS  ground_z alone is the flat-site datum ([])
+  PASS  a typed eave is rejected
+  PASS  ground_z is rejected once a terrain exists
+  PASS  an absolute z is rejected
+  PASS  example profile has no gap ([])
+  PASS  a roof 0.2 m up fails even where a sample still meets (['support: gap 0.20 m between B01_roof and B01_gables at (6.00, 2.50) (max 0.05 m)', 'support: gap 0.20 m between B01_roof and B01_walls at (6.00, 2.50) (max 0.05 m)'])
+  PASS  1 cm of clearance passes ([])
+  PASS  a support top inside the slab is an overlap (['support: overlap 0.20 m between B01_roof and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  a roof entirely below the wall is a gap (['support: gap 0.30 m between B01_roof and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  the slope is sampled under the footprint
+  PASS  the lowest wall corner sits on the terrain
+  PASS  seated walls and roof meet on a slope ([])
+  PASS  a post from the terrain to the plate meets the roof ([])
+  PASS  a base above the terrain fails (['support: gap 0.26 m between B01_roof and B01_walls at (8.00, 10.00) (max 0.05 m)', 'support: gap 0.40 m between terrain and B01_walls at (12.00, 10.00) (max 0.05 m)'])
+  PASS  a buried base fails (['support: overlap 0.40 m between terrain and B01_walls at (8.00, 9.00) (max 0.05 m)'])
+  PASS  no height under a part fails (['support: no terrain under B01_walls at (80.00, 80.00)'])
+  PASS  a post with no terrain raises
+  PASS  a post top under the terrain raises
+  PASS  a base gap fails when one corner still touches (['support: gap 0.20 m between B01_roof and B01_post at (-0.05, -0.05) (max 0.05 m)', 'support: gap 0.40 m between terrain and B01_post at (-0.05, -0.05) (max 0.05 m)', 'support: gap 0.20 m between B01_roof and B01_walls at (-2.00, -1.00) (max 0.05 m)', 'support: gap 0.40 m between terrain and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  the eave gap fails on its own (['support: gap 0.20 m between B01_roof and B01_post at (-0.05, -0.05) (max 0.05 m)', 'support: gap 0.40 m between terrain and B01_post at (-0.05, -0.05) (max 0.05 m)', 'support: gap 0.20 m between B01_roof and B01_walls at (-2.00, -1.00) (max 0.05 m)', 'support: gap 0.40 m between terrain and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  the ground mesh is not a base
+  PASS  a gable is not a terrain base
+  PASS  a gable bears on the roof
+  PASS  walls do both
+  PASS  posts do both
+  PASS  site ground is neither
+  PASS  a fence is ground only
+  PASS  a pole is ground only
+  PASS  the underside has a sample at each base corner (6)
+  PASS  underside at (8.00, 9.00) is the base (1.600 vs 1.600)
+  PASS  underside at (12.00, 9.00) is the base (2.400 vs 2.400)
+  PASS  underside at (12.00, 11.00) is the base (2.400 vs 2.400)
+  PASS  underside at (8.00, 11.00) is the base (1.600 vs 1.600)
+  PASS  underside at (8.00, 10.00) is the base (1.600 vs 1.600)
+  PASS  underside at (12.00, 10.00) is the base (2.400 vs 2.400)
+  PASS  a seated gable has no terrain gap from its ridge ([])
+  PASS  a seated gable does not report a 4.38 m gap ([])
+  PASS  the same gable lifted 0.20 m fails that lift (['support: gap 0.20 m between terrain and B01_walls at (12.00, 9.00) (max 0.05 m)'])
+  PASS  the lift is not reported as a 4.38 m ridge gap (['support: gap 0.20 m between terrain and B01_walls at (12.00, 9.00) (max 0.05 m)'])
+  PASS  a base 0.20 m above its support fails (['support: gap 0.20 m between terrain and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  the gap is the underside, not the top of the part (['support: gap 0.20 m between terrain and B01_walls at (-2.00, -1.00) (max 0.05 m)'])
+  PASS  an annex under the main roof, with no annex roof, is not a support gap ([])
+  PASS  a fence and a pole do not have to meet a roof that misses them ([])
+  PASS  a support exemption skips the part ([], [{'name': 'B01_walls', 'reason': 'the photos show it'}])
+  PASS  a point on a quad face is near the triangle, not only a vertex
+  PASS  points on the ground mesh are not unexplained structure ([], ['support: no terrain file; base contact not checked'])
+  PASS  a wing in the photos that the model misses fails (['support: photo structure not covered (100%, 160 px)'])
+  PASS  a 0.16 m fringe is within 0.5 m ([])
+  PASS  ground-height points are not unexplained ([])
+Traceback (most recent call last):
+  File "/home/iksniks/scfl/tests/test_support.py", line 402, in <module>
+    test_evidence()
+  File "/home/iksniks/scfl/tests/test_support.py", line 316, in test_evidence
+    frame = upright("shot_a")
+            ^^^^^^^^^^^^^^^^^
+  File "/home/iksniks/scfl/tests/test_support.py", line 86, in upright
+    c2w[:, 0] = (1.0, 0.0, 0.0)
+    ~~~^^^^^^
+ValueError: could not broadcast input array from shape (3,) into shape (4,)
+----- exit code 1
