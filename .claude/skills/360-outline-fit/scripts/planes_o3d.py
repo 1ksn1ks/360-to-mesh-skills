@@ -37,6 +37,13 @@ CORE_DEG = 15.0
 LABEL_ROUNDS = 10
 
 
+class _PlaneList(list):
+    """A list of planes that can carry labels_unsettled.
+
+    A built-in list has no instance dictionary, so the flag cannot sit on it.
+    """
+
+
 def require_open3d():
     """Import Open3D, or exit 2 with the install line. One thread so two runs on one cloud agree."""
     os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -372,8 +379,9 @@ def detect(X, mode, split_deg=None, seed=0):
                             round(float(X[p["idx"]].mean(0)[1]), 4),
                             round(float(X[p["idx"]].mean(0)[2]), 4),
                             -int(len(p["idx"]))))
-    out.labels_unsettled = unsettled
-    return out
+    flagged = _PlaneList(out)
+    flagged.labels_unsettled = bool(unsettled)
+    return flagged
 
 
 def nearest_isin(nearest, members, n_det):

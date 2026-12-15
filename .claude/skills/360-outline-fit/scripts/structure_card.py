@@ -178,8 +178,9 @@ def roof_planes(R, o):
             continue
         planes.append([n, float(p["d"]), np.asarray(p["idx"], np.int64), float(p["band"])])
     planes = absorb_on_larger(R, drop_under(R, planes, o), o)
-    planes.labels_unsettled = unsettled
-    return planes
+    flagged = planes_o3d._PlaneList(planes)
+    flagged.labels_unsettled = unsettled
+    return flagged
 
 
 def absorb_on_larger(R, planes, o):
