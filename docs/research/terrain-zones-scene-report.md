@@ -1,8 +1,12 @@
-# Terrain-zones scene report — reference village (brezovica), 2026-12-15
+# Terrain-zones scene report — the test scene, 2026-12-15
 
-Report-only run of the `terrain-zones` chain (steps 2-7 + measure-from-grid) on the real scene
-`~/church_test/brezovica`. No code was changed, no thresholds tuned, no rules set, nothing merged.
+Report-only run of the `terrain-zones` chain (steps 2-7 + measure-from-grid) on the test scene.
+No code was changed, no thresholds tuned, no rules set, nothing merged.
 No Blender and no bridge were used: the whole chain is numpy/scipy/Pillow.
+
+Sections 1-10 describe the first run, when only 194 of the 1502 posed frames were on disk (191
+pass the <=20 deg-up filter). Section 11 is the rerun after the full frame set was copied in
+(1502 on disk, 1492 pass the filter): same commands, same defaults, outputs regenerated in place.
 
 Scripts: `.claude/skills/360-terrain-materials/scripts/` (`terrain_obs.py`, `terrain_sun.py`,
 `terrain_zones.py`, `terrain_paths.py`, `terrain_materials_measure.py`).
@@ -13,7 +17,7 @@ calibrated, texture bug open).
 ## Environment
 
 - Python 3.14.4, numpy 2.3.5, scipy 1.16.3, Pillow 12.1.1 (system python).
-- Scene: `~/church_test/brezovica`; DTM `terrain/dem.npz` (503x466, G 1.0174 m, 170,966 covered
+- Scene: the test scene folder; DTM `terrain/dem.npz` (503x466, G 1.0174 m, 170,966 covered
   cells), bases `terrain/bases.json` (84 boxes, xxyy order), frames `data/transforms.json`
   (1502 frames; **194 have images on disk in `data/images/`, 191 pass the <=20 deg-up filter**).
 - Occluder cloud: `data/splat_full.ply` + `data/world_align.json` (1,863,954 splats at the default
@@ -26,10 +30,10 @@ calibrated, texture bug open).
   older classification runs, not the occluder DSM. The `points.ply` attempt was overwritten by the
   splat run; nothing else was kept from it.
 
-## Commands (all defaults unless shown; run from `~/church_test/brezovica`)
+## Commands (all defaults unless shown; run from the test scene folder)
 
 ```bash
-S=/home/iksniks/360-to-mesh-skills-zones/.claude/skills/360-terrain-materials/scripts
+S=/path/to/repo/.claude/skills/360-terrain-materials/scripts
 python3 $S/terrain_obs.py --frames data/transforms.json --dem terrain/dem.npz \
     --cloud data/splat_full.ply --align data/world_align.json --bases terrain/bases.json \
     --out terrain_zones/obs.npz --preview terrain_zones/obs_preview.png
@@ -218,6 +222,54 @@ Reproduction: run steps 1 and 3 above, then load `terrain_zones/obs.npz` and cou
 - Two MAD warnings (grass 13.1, paving 13.0) above the 12.0 limit.
 - `islands_under_min` 1 (must be 0 per the script's own check list).
 
+## 11. Before/after — full frame set copied in (2026-12-15)
+
+Verification first: all 194 frames already on disk are byte-identical (sha256) to the full frame
+set, so nothing on disk was touched. The 1308 missing frames were copied in (existing files never
+overwritten), EXIF stripped from every new frame (none carried EXIF), and afterwards all 1502 posed
+names have a file. The chain was rerun with the exact same commands and defaults; all
+`terrain_zones/*` outputs were regenerated in place.
+
+| quantity | before (194 on disk / 191 filtered in) | after (1502 on disk / 1492 filtered in) |
+|---|---|---|
+| observed share of mesh | 0.180 | **0.382** (ref 0.38) |
+| observed share of ground | 0.254 | **0.541** (ref 0.54) |
+| median obs per seen cell | 1 | 9 |
+| split-half dE76 median / p90 | 6.01 / 16.75 (71,011 cells) | **3.74 / 10.99** (944,026 cells; ref 3.77 / 11.12) |
+| sun az / el / corr | 196.0 / 21.0 / 0.538 | 196.0 / 21.0 / 0.481 |
+| gray-edge illuminant R/G/B | 1.232 / 0.945 / 0.767 | 1.216 / 0.947 / 0.791 |
+| white-balance gains R/G/B | 0.7930 / 1.0339 / 1.2739 | 0.8052 / 1.0339 / 1.2374 |
+| shadow ratio R/G/B (paired cells) | 5.544 / 3.358 / 1.992 | 3.139 / 2.456 / 1.877 |
+| classes | 4: concrete, grass, gravel, paving | 6 + dirt_path: asphalt, concrete, grass, gravel, paving, soil |
+| tex-floor (-6.91) clusters | 1 (share 0.24, named grass) | 2 (grass share 0.07, asphalt share 0.08) — reproduces the reference's two |
+| inferred_far | 0.532 | 0.341 |
+| holdout accuracy vs nearest-neighbour | 0.616 vs 0.665 | 0.619 vs 0.683 |
+| jaggedness | 1.357 | 1.284 |
+| islands under min area | 1 | 5 |
+| path strips, total length | 211, 5,927.3 m | 341, 11,901.4 m (asphalt 40, concrete 42, gravel 119, paving 52, dirt_path 88) |
+| dangling strip ends | 252 | 207 |
+| bridges | 1 | 9 (16.2 m bridged, share 0.001) |
+| MAD concrete / grass / gravel / paving | 1.0 / 13.1 / 9.2 / 13.0 | 5.0 / 1.1 / 7.3 / 4.5 |
+| MAD asphalt / soil / dirt_path | — | 4.2 / 10.3 / 4.9 |
+| MAD warnings above 12.0 | 2 (grass 13.1, paving 13.0) | 0 (paving instead warns "only 2 usable frames") |
+| tex == 0 share of observed cells | 24.1 % (118,697 / 491,539) | **15.6 % (162,816 / 1,045,752)** |
+| zero-tex share per class (observed, non-far) | grass 32.5, concrete 20.5, gravel 14.8, paving 8.9 (%) | asphalt 83.5, concrete 16.8, grass 12.5, gravel 15.1, paving 11.7, soil 4.5 (%) |
+| zones vs paths label difference | 13 cells | 64,796 cells (the dirt_path strips) |
+
+Notes:
+
+- Coverage now matches the reference run (0.382 vs 0.38 of mesh, 0.541 vs 0.54 of ground cells,
+  dE76 3.74/10.99 vs 3.77/11.12): the 191-frame gap behind sections 1-10 was a data limit, not a
+  method difference. 10 of the 1502 frames are excluded by the <=20 deg-up filter (1492 used).
+- Holdout accuracy is still below the nearest-neighbour baseline (0.619 < 0.683), the same pattern
+  as the sparse run; `islands_under_min` rose 1 -> 5.
+- The texture bug is unchanged and was not fixed here: tex is still exactly 0 on dark
+  quantisation-flat pixel boxes (median linear luminance 0.046 for zero-tex cells vs 0.125 for
+  healthy ones). The new asphalt cluster is 83.5 % zero-tex, so its naming rests on a/b alone.
+- Corrected sRGB of the observed, non-far cells: concrete [151,152,152] (was [151,154,153]),
+  grass [98,105,55] (was [96,102,56]), gravel [89,85,71] (was [99,92,75]), paving [255,234,204]
+  (was [199,169,98]); new classes asphalt [37,43,37], soil [174,145,107].
+
 ## Proposed settings-log entry (NOT applied — `docs/SETTINGS_AND_EXPERIMENTS_LOG.md` untouched)
 
-| 73 | 2026-12-15 | Full terrain-zones chain (obs -> sun -> zones -> paths -> measure-from-grid) run on the reference village from this machine, report only (`docs/research/terrain-zones-scene-report.md`); occluder cloud settled as `splat_full.ply` + `world_align.json` (ground share 0.707 = the reference's implied 0.70; `points.ply` inflates the DSM +1.59 m and blocks 60 % of cells) | 191/1502 frames on disk: observed 0.18 of mesh (ref 0.38), dE76 6.01/16.75 (ref 3.77/11.1); sun az 196 el 21 corr 0.538 and illuminant 1.232/0.945/0.767 reproduce the reference; 8 clusters -> 4 classes, no unclassified; 211 strips / 5,927 m, 1 bridge, 252 dangling; 4 classes measured from photos, MAD 1.0/13.1/9.2/13.0; texture bug reproduced: tex exactly 0 on 24.1 % of observed cells (dark quantisation-flat pixel boxes; keep_tex is 0, never NaN), cluster share 0.24 at the -6.91 floor; holdout 0.616 < NN 0.665 | kept (run), no code or threshold change | the frame-count gap is a data limit of this machine, not a method difference; the tex zero is quantisation, so a fix belongs in `terrain_obs.py` texture (e.g. sRGB-space spread or a floor above the clip), owner decision | — |
+| 73 | 2026-12-15 | Full terrain-zones chain (obs -> sun -> zones -> paths -> measure-from-grid) run on the test scene from this machine, report only (`docs/research/terrain-zones-scene-report.md`); occluder cloud settled as `splat_full.ply` + `world_align.json` (ground share 0.707 = the reference's implied 0.70; `points.ply` inflates the DSM +1.59 m and blocks 60 % of cells) | 191/1502 frames on disk: observed 0.18 of mesh (ref 0.38), dE76 6.01/16.75 (ref 3.77/11.1); sun az 196 el 21 corr 0.538 and illuminant 1.232/0.945/0.767 reproduce the reference; 8 clusters -> 4 classes, no unclassified; 211 strips / 5,927 m, 1 bridge, 252 dangling; 4 classes measured from photos, MAD 1.0/13.1/9.2/13.0; texture bug reproduced: tex exactly 0 on 24.1 % of observed cells (dark quantisation-flat pixel boxes; keep_tex is 0, never NaN), cluster share 0.24 at the -6.91 floor; holdout 0.616 < NN 0.665 | kept (run), no code or threshold change | the frame-count gap is a data limit of this machine, not a method difference; the tex zero is quantisation, so a fix belongs in `terrain_obs.py` texture (e.g. sRGB-space spread or a floor above the clip), owner decision | — |
