@@ -1,13 +1,13 @@
 # Support contact: the base is the underside, and the float test builds a list
 
-Status: method chosen
+Status: implemented on branch support-contact-fix
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Extends [contact-by-construction.md](contact-by-construction.md). That note chose the check. This note is why the check's base sample and one test are wrong.
 
 ## 1. Root cause
 
-Two separate failures in the support-contact CI run [49390614569](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49390614569) (head `4e7c46b`). The job "compile, lint, gate (no Blender)" exits 1 on the step "Support contact (seated parts, gap, silhouette, evidence)". The job log body is not readable without auth. What follows separates the crash, which is in the source, from the gap, which is computed from the fixture that test builds.
+Two separate failures in the support-contact CI run [49390614569](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49390614569) (head `4e7c46b`). The job "compile, lint, gate (no Blender)" exits 1 on the step "Support contact (seated parts, gap, silhouette, evidence)". The job log body is not readable without auth. What follows separates the crash, which is in the source, from the gap, which is computed from the fixture that test builds. Line numbers are the file at `4e7c46b`, before this fix.
 
 ### (a) A seated gable's ridge is reported as a base gap
 

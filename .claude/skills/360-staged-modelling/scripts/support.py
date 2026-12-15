@@ -432,6 +432,30 @@ def envelope(verts, mode, cell=CELL_M):
     return list(best.values())
 
 
+def bottom_samples(verts, polys):
+    """Underside at each vertex xy: the lowest triangle a vertical line meets there.
+
+    A ridge vertex sits in its own plan cell, metres above the base. The line through
+    it also meets the base, and that lower hit is the sample. Vertices within 1 mm in
+    plan are one sample. 1 mm names the same point; it is not a contact tolerance.
+    Samples stay at their own xy. Folding them into a plan cell would hide a raised
+    corner that shares a cell with a corner on the ground.
+    """
+    tris = iter_tris(verts, polys, False)
+    best = {}
+    for v in _as_verts(verts):
+        x, y = float(v[0]), float(v[1])
+        hits = hit_zs(tris, x, y)
+        if not hits:
+            continue
+        z = min(hits)
+        key = (int(round(x * 1000.0)), int(round(y * 1000.0)))
+        cur = best.get(key)
+        if cur is None or z < cur[2]:
+            best[key] = (x, y, z)
+    return list(best.values())
+
+
 def _keep(record, kind, a, b, amount, x, y):
     key = (kind, a, b)
     prev = record.get(key)
@@ -440,7 +464,11 @@ def _keep(record, kind, a, b, amount, x, y):
 
 
 def contact_failures(parts, terrain, building_id, tol):
-    """Gap and overlap between a part and what holds it up. One worst value per pair."""
+    """Gap and overlap between a part and what holds it up. One worst value per pair.
+
+    The base is the underside (bottom_samples). The roof meeting stays the upper
+    envelope: a face centre under a ridge sits in empty air.
+    """
     roofs, bases = {}, []
     for part in parts:
         name, props = part["name"], part.get("props") or {}
@@ -456,7 +484,7 @@ def contact_failures(parts, terrain, building_id, tol):
             if terrain is None:
                 pass
             else:
-                for x, y, z in envelope(part["verts"], "min"):
+                for x, y, z in bottom_samples(part["verts"], part["polys"]):
                     ground = terrain.height(x, y, building_id)
                     if ground is None:
                         _keep(record, "missing", "terrain", name, 1.0, x, y)

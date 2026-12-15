@@ -205,7 +205,7 @@ def test_float_pattern():
     wall_f = [(0, 1, 2), (0, 2, 3), (4, 5, 6, 7), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
     high = box(-2, 2, -1, 0.5, 3.6, 3.8)
     touch = ([-2, 1, 3.4], [-2.2, 1, 3.4], [-2, 1.2, 3.4])
-    roof_v = list(high[0]) + touch
+    roof_v = list(high[0]) + list(touch)
     roof_f = list(high[1]) + [(8, 9, 10)]
     post = part("B01_post", *support.box_mesh(-0.05, 0.05, -0.05, 0.05, 0.4, 3.4))
     parts = [part("B01_walls", wall_v, wall_f), part("B01_roof", roof_v, roof_f), post,
@@ -221,6 +221,52 @@ def test_float_pattern():
     check(not support.is_base("Site_ground") and not support.bears_on_roof("Site_ground"), "site ground is neither")
     check(support.sits_on_terrain("Yard_fence") and not support.bears_on_roof("Yard_fence"), "a fence is ground only")
     check(support.sits_on_terrain("Yard_pole") and not support.bears_on_roof("Yard_pole"), "a pole is ground only")
+
+
+def test_seated_gable_ridge_is_not_a_base_gap():
+    """A seated gable passes. Its ridge is not a terrain gap.
+
+    Research: docs/research/support-contact-fix.md
+    The 0.20 m lift is the raise that already fails a roof, four times TOL_M.
+    """
+    terrain = sloped_dem()
+    cx, cy, length, width, wall_h, pitch = 10.0, 10.0, 4.0, 2.0, 3.0, 30.0
+    hl, hw = length / 2.0, width / 2.0
+    bases = support.seat_bases(support.footprint_xy(cx, cy, length, width, 0), terrain, "b01")
+    z0 = min(bases)
+    local = [b - z0 for b in bases]
+    plate = support.plate_z(bases, wall_h) - z0
+    ridge = support.ridge_z(plate, hw, pitch)
+    wv, wf = support.seated_gable(hl, hw, local, plate, ridge)
+    walls = part("B01_walls", place(wv, cx, cy, z0), wf)
+    samples = support.bottom_samples(walls["verts"], walls["polys"])
+    check(len(samples) >= 4, "the underside has a sample at each base corner ({})".format(len(samples)))
+    for x, y, z in samples:
+        ground = terrain.height(x, y, "b01")
+        check(ground is not None and abs(z - ground) <= support.TOL_M,
+              "underside at ({:.2f}, {:.2f}) is the base ({:.3f} vs {:.3f})".format(
+                  x, y, z, -1.0 if ground is None else ground))
+    fails = support.contact_failures([walls], terrain, "b01", support.TOL_M)
+    check(not fails, "a seated gable has no terrain gap from its ridge ({})".format(fails))
+    check(not has(fails, "4.38"), "a seated gable does not report a 4.38 m gap ({})".format(fails))
+    lifted = part("B01_walls", [(x, y, z + 0.20) for x, y, z in walls["verts"]], wf)
+    fails = support.contact_failures([lifted], terrain, "b01", support.TOL_M)
+    check(has(fails, "gap", "terrain", "0.20"),
+          "the same gable lifted 0.20 m fails that lift ({})".format(fails))
+    check(not has(fails, "4.38"), "the lift is not reported as a 4.38 m ridge gap ({})".format(fails))
+
+
+def test_base_clear_of_its_support():
+    """A whole base 0.20 m above the terrain fails. 0.20 m is four times TOL_M.
+
+    Research: docs/research/support-contact-fix.md
+    """
+    terrain = flat_dem(0.0)
+    raised = part("B01_walls", *box(-2, 2, -1, 1, 0.20, 3.0))
+    fails = support.contact_failures([raised], terrain, "b01", support.TOL_M)
+    check(has(fails, "gap", "terrain", "B01_walls", "0.20"),
+          "a base 0.20 m above its support fails ({})".format(fails))
+    check(not has(fails, "3.00"), "the gap is the underside, not the top of the part ({})".format(fails))
 
 
 def test_families_and_fence():
@@ -349,6 +395,8 @@ if __name__ == "__main__":
     test_slab_relations()
     test_terrain_seat()
     test_float_pattern()
+    test_seated_gable_ridge_is_not_a_base_gap()
+    test_base_clear_of_its_support()
     test_families_and_fence()
     test_cover_and_near()
     test_evidence()
