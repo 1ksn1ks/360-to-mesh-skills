@@ -100,7 +100,7 @@ Known-good (must pass):
 
 Known-bad (must fail):
 
-- A part whose whole base sits 0.20 m above its support fails the gap. One corner on the ground does not clear the other corners (the existing 0.40 m case). The float test's extra roof triangle is a list, so that case runs: the slab is 0.20 m up and one triangle still meets, and the roof gap still fails.
+- A part whose whole base sits 0.20 m above its support fails the gap. The flat DEM has to contain the part: the 8 by 8 m helper grid starts at -20 m and ends near -12 m, so a part around the origin is "no terrain under", not a measured gap. The fixture uses the 30 by 30 m grid, the same one as the one-corner float. One corner on the ground does not clear the other corners (the existing 0.40 m case). The float test's extra roof triangle is a list, so that case runs: the slab is 0.20 m up and one triangle still meets, and the roof gap still fails.
 - A base buried 0.40 m still fails an overlap. A sample outside the terrain still fails "no terrain under".
 
 GitHub CI runs `tests/test_support.py`. No Blender run is required for this fix.

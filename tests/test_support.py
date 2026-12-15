@@ -261,7 +261,7 @@ def test_base_clear_of_its_support():
 
     Research: docs/research/support-contact-fix.md
     """
-    terrain = flat_dem(0.0)
+    terrain = flat_dem(0.0, 30)
     raised = part("B01_walls", *box(-2, 2, -1, 1, 0.20, 3.0))
     fails = support.contact_failures([raised], terrain, "b01", support.TOL_M)
     check(has(fails, "gap", "terrain", "B01_walls", "0.20"),
