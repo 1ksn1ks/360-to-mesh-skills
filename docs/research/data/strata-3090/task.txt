@@ -1,0 +1,11 @@
+You are in a clean checkout of this repository (commit b070e57). Do exactly two commands, in order, from the current directory. Do not edit, create, or delete any file. Do not fix anything. Do not run any other command.
+
+Command 1 - example-scene run:
+    python3 examples/synthetic_scene/run_example.py
+It drives the whole toolkit on the synthetic example scene (ground, sections, pick_sides, grid, pf_fit, pf_critic, photo_index, wiki pages, wiki_lint, artifact gate --strict). It prints one line per step and exits 1 if any step fails.
+
+Command 2 - gate-negatives:
+    python3 examples/synthetic_scene/run_example.py --negative
+It runs only the self-test that the artifact gate must FAIL on broken copies of b01. Exit code 0 means every broken copy was correctly rejected by the gate.
+
+Then report, in plain text: the exit code of each command, every step line each command printed (with its PASS/FAIL/FAILED status), and the exact error text of anything that failed. Nothing else.

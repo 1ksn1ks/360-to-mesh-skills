@@ -1,0 +1,96 @@
+{
+  "base_url": "http://127.0.0.1:8080/v1",
+  "model_arg": "ora_8080",
+  "model_reported": "qwen4",
+  "params": {
+    "temperature": 0,
+    "min_p": 0.01,
+    "presence_penalty": 1.5,
+    "max_tokens": 512,
+    "runs": 3,
+    "target_prompt_tokens": 8000
+  },
+  "prompt_tokens_actual": 8024,
+  "runs": [
+    {
+      "run": 1,
+      "prompt_tokens": 8024,
+      "completion_tokens": 395,
+      "prefill_tok_s": 3219.01,
+      "generation_tok_s": 139.47,
+      "timing_source": "server",
+      "timings": {
+        "cache_n": 14,
+        "prompt_n": 8010,
+        "prompt_ms": 2488.343,
+        "prompt_per_token_ms": 0.310654556803995,
+        "prompt_per_second": 3219.009597953337,
+        "predicted_n": 395,
+        "predicted_ms": 2832.172,
+        "predicted_per_token_ms": 7.188253807106599,
+        "predicted_per_second": 139.11584465915206,
+        "draft_n": 380,
+        "draft_n_accepted": 226
+      },
+      "wall_s": 5.38,
+      "vram_used_miB_before": 22662,
+      "vram_used_miB_after": 22662,
+      "finish_reason": "stop"
+    },
+    {
+      "run": 2,
+      "prompt_tokens": 8024,
+      "completion_tokens": 395,
+      "prefill_tok_s": 98.69,
+      "generation_tok_s": 141.71,
+      "timing_source": "server",
+      "timings": {
+        "cache_n": 8020,
+        "prompt_n": 4,
+        "prompt_ms": 40.529,
+        "prompt_per_token_ms": 10.13225,
+        "prompt_per_second": 98.69476177551876,
+        "predicted_n": 395,
+        "predicted_ms": 2787.333,
+        "predicted_per_token_ms": 7.074449238578681,
+        "predicted_per_second": 141.35376002795505,
+        "draft_n": 334,
+        "draft_n_accepted": 227
+      },
+      "wall_s": 2.89,
+      "vram_used_miB_before": 22662,
+      "vram_used_miB_after": 22662,
+      "finish_reason": "stop"
+    },
+    {
+      "run": 3,
+      "prompt_tokens": 8024,
+      "completion_tokens": 395,
+      "prefill_tok_s": 96.23,
+      "generation_tok_s": 141.71,
+      "timing_source": "server",
+      "timings": {
+        "cache_n": 8020,
+        "prompt_n": 4,
+        "prompt_ms": 41.568,
+        "prompt_per_token_ms": 10.392,
+        "prompt_per_second": 96.2278675904542,
+        "predicted_n": 395,
+        "predicted_ms": 2787.382,
+        "predicted_per_token_ms": 7.074573604060914,
+        "predicted_per_second": 141.35127513918079,
+        "draft_n": 334,
+        "draft_n_accepted": 227
+      },
+      "wall_s": 2.85,
+      "vram_used_miB_before": 22662,
+      "vram_used_miB_after": 22662,
+      "finish_reason": "stop"
+    }
+  ],
+  "prefill_tok_s_mean": 1137.98,
+  "generation_tok_s_mean": 140.96,
+  "vram_max_miB": 22662,
+  "prefill_tok_s_cold": 3219.01,
+  "note": "Later runs reused the server prompt cache (cache_n close to prompt_tokens), so their prefill_tok_s covers only the uncached tail; prefill_tok_s_cold is the cold-prefill run's rate."
+}
