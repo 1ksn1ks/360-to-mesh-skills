@@ -1,6 +1,6 @@
 # Session guard vs Blender 5.x: immutable operator types
 
-Status: draft — diagnosis only, no fix implemented (task said "diagnosis only, no code fix")
+Status: superseded by [session-guard-fix.md](session-guard-fix.md). This file is the measurement; the fix is in that note.
 Fix attempts: 0
 
 ## 1. Root cause

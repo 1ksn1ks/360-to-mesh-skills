@@ -10,22 +10,28 @@ mesh_check.named_after: an id is the leading token, and the next character is no
 (b02_wall, B02.roof, S04-porch; b10_wall is not b1; wall_b02 names nobody). A foreign id refuses
 the save, including when the file is still unsaved (filepath "").
 
-install() is run inside Blender after the factory resets the session. It records the claim, wraps
-the save operators, and a save_pre handler raises if a save is attempted anyway. The bridge also
-deletes a blend the request just created when the scene does not belong here.
+install() is run inside Blender after the factory resets the session. It records the claim and
+replaces bpy.ops with a proxy that raises before wm.save_as_mainfile and wm.save_mainfile write.
+save_pre raises as well; Blender does not cancel a save from a handler. save_post deletes a new
+blend in the claim directory when the scene still does not belong here, reusing
+undo_foreign_writes. install() raises if the proxy did not take.
 Stdlib only. install() needs bpy.
 """
 from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 
 CLAIM_KEY = "factory_building_claim"
 # leading id, then end or a non-alphanumeric: the same boundary as mesh_check.named_after
 # (b02_wall -> b02, B02.roof -> B02, b10_wall -> b10, b02x_wall and wall_b02 and Cube -> none)
 _LEADING_ID = re.compile(r"^([A-Za-z][A-Za-z0-9]*?\d+)(?![A-Za-z0-9])")
-_WRAP = {"done": False}
+_SAVE_OPS = frozenset({"wm.save_as_mainfile", "wm.save_mainfile"})
+_BLEND_GLOBS = ("*.blend", "blends/*.blend")
+# before-paths and start time for the save_post backstop. started 0 means "no snapshot".
+_ATTEMPT = {"before": set(), "started": 0.0}
 
 
 def leading_id(name):
@@ -149,51 +155,164 @@ def refusal_now():
     return check_save(prefix, directory, fp, names, prefix, directory, extra)
 
 
-def _on_save_pre(_dummy):
+class _OpsProxy:
+    """Stand-in for bpy.ops. The real module builds a new submodule on every access, and from
+    Blender 5.1 the operator object is an immutable C type, so neither place can hold a patch.
+    The bpy.ops attribute itself is stable. See docs/research/session-guard-fix.md.
+    """
+
+    __slots__ = ("_real", "_prefix")
+
+    def __init__(self, real, prefix):
+        object.__setattr__(self, "_real", real)
+        object.__setattr__(self, "_prefix", prefix)
+
+    def __getattr__(self, name):
+        real = object.__getattribute__(self, "_real")
+        prefix = object.__getattribute__(self, "_prefix")
+        if name.startswith("__"):
+            return getattr(real, name)
+        attr = getattr(real, name)
+        path = name if not prefix else prefix + "." + name
+        if path in _SAVE_OPS:
+            return _GuardedOp(attr)
+        if not prefix:
+            return _OpsProxy(attr, path)
+        return attr
+
+    def __dir__(self):
+        real = object.__getattribute__(self, "_real")
+        try:
+            return sorted(set(dir(real)))
+        except Exception:
+            return []
+
+
+class _GuardedOp:
+    """Calls refusal_now() before the real save operator. Other attributes (poll, idname) pass through."""
+
+    __slots__ = ("_real",)
+
+    def __init__(self, real):
+        object.__setattr__(self, "_real", real)
+
+    def __call__(self, *args, **kwargs):
+        why = refusal_now()
+        if why:
+            raise RuntimeError(f"refusing to save: {why}")
+        real = object.__getattribute__(self, "_real")
+        return real(*args, **kwargs)
+
+    def __getattr__(self, name):
+        real = object.__getattribute__(self, "_real")
+        return getattr(real, name)
+
+    def __repr__(self):
+        real = object.__getattribute__(self, "_real")
+        return repr(real)
+
+
+def _blend_paths(directory):
+    """Resolved blend paths directly in `directory` and in its blends/ folder."""
+    found = set()
+    root = Path(directory) if directory else None
+    if root is None or not root.is_dir():
+        return found
+    for pattern in _BLEND_GLOBS:
+        for path in root.glob(pattern):
+            try:
+                found.add(str(path.resolve()))
+            except OSError:
+                pass
+    return found
+
+
+def _on_save_pre(_filepath):
+    """Record blends already on disk, then raise. The raise does not cancel the save."""
+    c = claimed()
+    _ATTEMPT["before"] = _blend_paths(c.get("dir"))
+    _ATTEMPT["started"] = time.time()
     why = refusal_now()
     if why:
         raise RuntimeError(f"refusing to save: {why}")
 
 
-def _wrap_save_ops():
-    """Raise from wm.save_as_mainfile / save_mainfile before they write. Best-effort: bpy.ops
-    builds a new operator object on every access, so the class __call__ is what has to change.
-    """
-    if _WRAP["done"]:
-        return True
-    try:
-        import bpy
-        cls = type(bpy.ops.wm.save_as_mainfile)
-        orig = cls.__call__
+def _on_save_post(_filepath):
+    """Delete a blend this refused save just created in the claim directory. One shot per save_pre."""
+    started = _ATTEMPT["started"]
+    before = set(_ATTEMPT["before"])
+    _ATTEMPT["started"] = 0.0
+    _ATTEMPT["before"] = set()
+    if not started:
+        return
+    if not refusal_now():
+        return
+    directory = claimed().get("dir")
+    if not directory:
+        return
+    undo_foreign_writes(directory, before, started)
 
-        def wrapped(self, *args, **kwargs):
-            try:
-                name = self.idname_py()
-            except Exception:
-                name = ""
-            if name in ("wm.save_as_mainfile", "wm.save_mainfile"):
-                why = refusal_now()
-                if why:
-                    raise RuntimeError(f"refusing to save: {why}")
-            return orig(self, *args, **kwargs)
 
-        cls.__call__ = wrapped
-        _WRAP["done"] = True
-    except (AttributeError, TypeError):
+def _arm_handler(handlers, name, fn):
+    """Append `fn` once, and mark it persistent when this Blender has that decorator."""
+    bucket = getattr(handlers, name)
+    mark = getattr(handlers, "persistent", None)
+    armed = fn
+    if callable(mark):
+        try:
+            marked = mark(fn)
+        except Exception:
+            marked = None
+        if marked is not None:
+            armed = marked
+    if armed not in bucket:
+        bucket.append(armed)
+
+
+def _save_ops_guarded(bpy):
+    ops = getattr(bpy, "ops", None)
+    if not isinstance(ops, _OpsProxy):
         return False
+    for path in _SAVE_OPS:
+        obj = ops
+        for part in path.split("."):
+            try:
+                obj = getattr(obj, part)
+            except Exception:
+                return False
+        if not isinstance(obj, _GuardedOp):
+            return False
     return True
 
 
+def _arm_ops_proxy(bpy):
+    """Put the proxy on bpy.ops. False when the attribute cannot be set or does not read back."""
+    try:
+        if isinstance(getattr(bpy, "ops", None), _OpsProxy):
+            return _save_ops_guarded(bpy)
+        proxy = _OpsProxy(bpy.ops, "")
+        bpy.ops = proxy
+    except (AttributeError, TypeError):
+        return False
+    return _save_ops_guarded(bpy)
+
+
 def install(prefix, directory):
-    """Inside Blender: this process may save only `prefix` into `directory` until the next claim."""
+    """Inside Blender: this process may save only `prefix` into `directory` until the next claim.
+
+    Raises RuntimeError when the save operators are not intercepted. The claim is recorded
+    either way, so check_save and the bridge cleanup still see it.
+    """
     import bpy
     prefix, directory = str(prefix), str(Path(directory).resolve())
     os.environ["FACTORY_BUILDING_ID"] = prefix
     os.environ["FACTORY_BUILDING_DIR"] = directory
     bpy.app.driver_namespace[CLAIM_KEY] = {"id": prefix, "dir": directory}
-    _wrap_save_ops()
-    if _on_save_pre not in bpy.app.handlers.save_pre:
-        bpy.app.handlers.save_pre.append(_on_save_pre)
+    if not _arm_ops_proxy(bpy):
+        raise RuntimeError("session guard could not install: save operators are not intercepted")
+    _arm_handler(bpy.app.handlers, "save_pre", _on_save_pre)
+    if hasattr(bpy.app.handlers, "save_post"):
+        _arm_handler(bpy.app.handlers, "save_post", _on_save_post)
     print(f"session claim {prefix} {directory}")
     return True
 
@@ -208,7 +327,7 @@ def undo_foreign_writes(directory, before_paths, started):
     root = Path(directory)
     if not root.is_dir():
         return removed
-    for pattern in ("*.blend", "blends/*.blend"):
+    for pattern in _BLEND_GLOBS:
         for path in root.glob(pattern):
             try:
                 resolved = path.resolve()

@@ -1,13 +1,13 @@
 # Save guard silent on Blender 5.1+
 
-Status: method chosen
+Status: implemented
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Measurements below that this session did not repeat are marked "measured in [session-guard-blender53.md](session-guard-blender53.md)". This session read the Blender sources those measurements name.
 
 ## 1. Root cause
 
-`tests/test_gate_owned.py::test_live_save_refused` fails on Blender 5.3.1 and passes on the CI pin 4.2.0 (`.github/workflows/ci.yml`, `BLENDER_VERSION: "4.2.0"`). On 5.3.1 the run prints `OPS WROTE` and leaves `stolen_ops.blend` on disk. The assertion (`tests/test_gate_owned.py:362`) accepts `OPS_REFUSED NOFILE` or `OPS NOFILE`. On 4.2.0 the same script prints `OPS_REFUSED NOFILE`. Measured in the diagnosis note.
+`tests/test_gate_owned.py::test_live_save_refused` fails on Blender 5.3.1 and passes on the CI pin 4.2.0 (`.github/workflows/ci.yml`, `BLENDER_VERSION: "4.2.0"`). On 5.3.1 the run prints `OPS WROTE` and leaves `stolen_ops.blend` on disk. The assertion (`tests/test_gate_owned.py`, `test_live_save_refused`) accepts `OPS_REFUSED NOFILE` or `OPS NOFILE`. On 4.2.0 the same script prints `OPS_REFUSED NOFILE`. Measured in the diagnosis note.
 
 The only mechanism that ever blocked the operator is this wrap:
 
@@ -97,7 +97,7 @@ Known-good (must pass on 4.2 and on 5.3):
 - `save_post` leaves a new blend in place when the scene matches the claim.
 - `save_post` with no `save_pre` snapshot deletes nothing, including when the scene is refused. Otherwise a stray callback would remove every blend in the claim directory.
 
-Known-bad (real failures, must fail against the code this note describes; each one is in `tests/known_bad/`):
+Known-bad (real failures, must fail against the code this note describes; indexed from `tests/known_bad/README.md`, checks in `tests/test_gate_owned.py`):
 
 - `install()` returns success when the `bpy.ops` attribute cannot be replaced. That is the swallowed `TypeError` on 5.3.1. The new rule: `install()` raises, and the attribute is unchanged.
 - An operator save of a scene that holds another id's objects writes the file (`OPS WROTE` on 5.3.1). `test_live_save_refused` stays the Blender check. A stand-in without Blender asserts the real callable was not entered.

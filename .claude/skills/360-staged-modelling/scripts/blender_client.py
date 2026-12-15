@@ -62,7 +62,7 @@ print("RESET_OK objects=0 file=''")
 def claim_building(port, building_id, directory, timeout=60, token=None):
     """Tell the Blender on `port` that saves belong to this building. -> (ok, message).
 
-    session_guard.install records the claim, wraps the save operators and arms save_pre.
+    session_guard.install records the claim, guards bpy.ops save calls and arms save_pre.
     """
     here = os.path.dirname(os.path.abspath(__file__))
     code = (
