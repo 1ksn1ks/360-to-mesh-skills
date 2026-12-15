@@ -1,54 +1,50 @@
-# Support contact: the base is the underside, and the float test builds a list
+# Support contact: the upright camera is a 4×4
 
-Status: implemented on branch support-contact-fix
-Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
+Status: root cause rewritten from the Ubuntu log at `7098299`. Attempt 3 writes that camera into the top three rows.
+Fix attempts: 2 failed (`ae986dd` run [49599471297](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49599471297), `7098299` run [49601094812](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49601094812)). Section 1 is rewritten from the log before attempt 3.
 
-Extends [contact-by-construction.md](contact-by-construction.md). That note chose the check. This note is why the check's base sample and one test are wrong.
+Extends [contact-by-construction.md](contact-by-construction.md). That note chose the check. The underside sample and the list triangle are already on this branch (row 102). Their checks pass in the log below. This section is the exit that log still shows.
 
 ## 1. Root cause
 
-Two separate failures in the support-contact CI run [49390614569](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49390614569) (head `4e7c46b`). The job "compile, lint, gate (no Blender)" exits 1 on the step "Support contact (seated parts, gap, silhouette, evidence)". The job log body is not readable without auth. What follows separates the crash, which is in the source, from the gap, which is computed from the fixture that test builds. Line numbers are the file at `4e7c46b`, before this fix.
+Measured. Ubuntu ran `tests/test_support.py` at commit `7098299` with CPython 3.12.16 and the same requirements, ruff and open3d as the CI checks job. The transcript is `docs/research/data/support-contact-fix-log/output.txt` on `origin/support-contact-fix-log`. Every printed check passes, through `test_cover_and_near`. The process then exits 1. The traceback, with that file's line numbers:
 
-### (a) A seated gable's ridge is reported as a base gap
+- line 402 calls `test_evidence()`
+- line 316 is `frame = upright("shot_a")`
+- line 86 is `c2w[:, 0] = (1.0, 0.0, 0.0)`
+- `ValueError: could not broadcast input array from shape (3,) into shape (4,)`
 
-`contact_failures` takes the base of a part as the lowest vertex in each 0.5 m plan cell:
-
-```python
-# .claude/skills/360-staged-modelling/scripts/support.py:423
-def envelope(verts, mode, cell=CELL_M):
-    """One vertex per plan cell: the highest (mode max) or lowest (mode min), keeping that vertex's own xy."""
-```
+`upright` starts from a 4×4 and assigns a 3-vector to a whole column:
 
 ```python
-# .claude/skills/360-staged-modelling/scripts/support.py:459
-for x, y, z in envelope(part["verts"], "min"):
+# tests/test_support.py:84-89 at 7098299
+def upright(name):
+    c2w = np.eye(4)
+    c2w[:, 0] = (1.0, 0.0, 0.0)
+    c2w[:, 1] = (0.0, 0.0, -1.0)
+    c2w[:, 2] = (0.0, 1.0, 0.0)
+    c2w[:, 3] = (0.0, -10.0, 1.5)
 ```
 
-`seated_gable` puts the ridge on the wall solid, at the mid-line, above the four base corners:
+`np.eye(4)` has shape `(4, 4)`. A column `c2w[:, 0]` has shape `(4,)`. The sequence has shape `(3,)`. NumPy does not broadcast those shapes, so the assignment raises. Lines 87–89 are the same write. The traceback stops on line 86, so those three lines are not reached.
+
+The other camera helper in the same file already fills the top three rows. `np.eye(4)` leaves the last row as `0 0 0 1`:
 
 ```python
-# .claude/skills/360-staged-modelling/scripts/support.py:239
-v = [(-hl, -hw, b[0]), (hl, -hw, b[1]), (hl, hw, b[2]), (-hl, hw, b[3]),
-     (-hl, -hw, p), (hl, -hw, p), (hl, hw, p), (-hl, hw, p),
-     (-hl, 0.0, r), (hl, 0.0, r)]
+# tests/test_support.py:76-79 at 7098299
+def topdown():
+    c2w = np.eye(4)
+    c2w[:3, 2] = (0.0, 0.0, -1.0)
+    c2w[:3, 3] = (0.0, 0.0, 40.0)
 ```
 
-The fixture in `tests/test_support.py` `test_terrain_seat` (length 4 m, width 2 m, wall height 3 m, pitch 30°, centre (10, 10), yaw 0) sits on `sloped_dem`: cell centres, `dem[j, i] = 0.2 * (i + 0.5)` metres, `G = 1`. Bilinear samples at the footprint are 1.60 m at x = 8 and 2.40 m at x = 12, constant in y. `z0` is 1.60 m. The local plate is `max(bases) + wall_h - z0` = 3.80 m. The local ridge is `3.80 + tan(30°)` = 4.37735 m. The downhill ridge vertex, after `place`, is (8, 10, 5.97735).
+`support.project` reads that layout (`support.py:593`): `w2c[:3, :3]` and `w2c[:3, 3]`. The pose belongs in the top three rows. The last row of this rigid camera-to-world stays `0 0 0 1`.
 
-`CELL_M` is 0.5 m. That ridge falls in plan cell `(floor(8/0.5), floor(10/0.5))` = `(16, 20)`. The base corners are at y = 9 and y = 11, cells 18 and 22 in y. No lower vertex shares the ridge cell, so `envelope(..., "min")` returns the ridge. Terrain height at (8, 10) is 1.60 m. The delta is 5.97735 − 1.60 = 4.37735 m, and the failure text formats it with `{:.2f}` as 4.38 m. The house is seated: the four base corners are the terrain samples. The 4.38 m figure is this calculation, not a log line.
+Widening the DEM in attempt 2 left this ValueError in place. `7098299` changes `test_base_clear_of_its_support` from `flat_dem(0.0)` to `flat_dem(0.0, 30)`, and one sentence in section 4. In this transcript that gap check passes (`a base 0.20 m above its support fails`). The process still dies at line 86. The traceback names no `support.py` line. `TOL_M` stays 0.05 m and `CELL_M` stays 0.5 m.
 
-The same function's roof path (`envelope(..., "max")` at line 471) is the upper envelope on purpose. [contact-by-construction.md](contact-by-construction.md) says a face centre under a ridge sits in empty air and false-fails a correct roof. That reason applies to the top. It does not make the lowest vertex the underside.
+The rest of `upright` and `test_evidence` were read for the same 3-into-4 write. `percent_box` indexes the two pixel columns of the projected points. `test_evidence` does not assign a camera matrix. `topdown` already uses `[:3, ]`. The four lines in `upright` are the 3-into-4 writes.
 
-### (b) The float test adds a tuple to a list
-
-```python
-# tests/test_support.py:206
-high = box(-2, 2, -1, 0.5, 3.6, 3.8)
-touch = ([-2, 1, 3.4], [-2.2, 1, 3.4], [-2, 1.2, 3.4])
-roof_v = list(high[0]) + touch
-```
-
-`box` returns `v` as a list of 8 tuples (`tests/test_support.py:35`). `touch` is a tuple of three points. `list + tuple` raises `TypeError: can only concatenate list (not "tuple") to list`. The process exits there. `roof_f = list(high[1]) + [(8, 9, 10)]` is already a list added to a list. The intended mesh is the high slab plus one triangle that still meets the wall.
+Past line 86, which the log never reached: `test_evidence` stores the percent box in the name `box` (line 320) and later calls the mesh helper `box(...)` (line 343). The assignment makes `box` local for the whole function, so line 343 would call a list. That is a name collision in the same function. It is not a 3-into-4 write, and it is not a line in the log. The percent box takes another name so the helper call stays a call.
 
 ## 2. Prior art
 
@@ -62,6 +58,8 @@ No code is copied. Nothing below is added as a dependency. `support.py` stays nu
 
 CGAL `AABB_tree` all-intersection is the same query and is GPL. It is not used and nothing from it is copied.
 
+Attempt 3 does not use those libraries. The slice is the one `topdown` already writes in this file, and `support.project` already reads the top three rows. NumPy raises the ValueError in the log when a length-3 sequence is assigned to a length-4 column. No code is copied for this attempt.
+
 ## 3. Method
 
 The base sample is the lower envelope of the mesh at each vertex's plan position. `hit_zs` / `bary_z` already return every triangle that covers an `(x, y)`. The sample z is the minimum of those heights. A vertical face has a degenerate plan projection and `bary_z` already returns `None` when the denominator is under `1e-14`. That existing test is the plan-area skip. No new epsilon.
@@ -73,6 +71,12 @@ Samples are not folded into a 0.5 m cell before the terrain comparison. The know
 The roof-meeting path stays `envelope(..., "max")`. The plate and the ridge are supposed to meet the roof. A face centre under the ridge would still sit in empty air.
 
 `TOL_M` stays 0.05 m and `CELL_M` stays 0.5 m. Both are already justified in contact-by-construction.md. This change does not retune them.
+
+### Attempt 3: the camera rows
+
+`upright` writes each 3-vector with `c2w[:3, column] = ...`, the slice `topdown` already uses. `np.eye(4)` supplies the last row `0 0 0 1`, and those four entries are left as they are. That is the rigid 4×4 `support.project` inverts and then reads as `[:3, :3]` and `[:3, 3]`. The three-vector numbers stay the numbers already in the helper. No library is added.
+
+The percent box in `test_evidence` is stored under another name, so the mesh helper `box` stays callable. The log does not contain that name collision. It died at line 86.
 
 Why this and not the alternatives:
 
@@ -97,10 +101,11 @@ Known-good (must pass):
 - A gable wall solid seated on a sloped terrain, ridge included, has no terrain gap and no overlap. Every underside sample is within `TOL_M` of the terrain under it. The ridge plan position samples the base edge, not the peak.
 - The same solid lifted by 0.20 m fails a terrain gap, and the reported gap is the lift. 0.20 m is the raise already required to fail a roof (four times `TOL_M`), not a number chosen so this house passes.
 - The existing seated post, the example profile, the slab relations, and a 0.01 m roof clearance still pass. The roof path is unchanged.
+- `test_evidence` runs. Each upright camera is a 4×4: the pose is the top three rows, and the last row stays `0 0 0 1`. The file gets past the column assignment at line 86 of `7098299`.
 
 Known-bad (must fail):
 
-- A part whose whole base sits 0.20 m above its support fails the gap. The flat DEM has to contain the part: the 8 by 8 m helper grid starts at -20 m and ends near -12 m, so a part around the origin is "no terrain under", not a measured gap. The fixture uses the 30 by 30 m grid, the same one as the one-corner float. One corner on the ground does not clear the other corners (the existing 0.40 m case). The float test's extra roof triangle is a list, so that case runs: the slab is 0.20 m up and one triangle still meets, and the roof gap still fails.
+- A part whose whole base sits 0.20 m above its support fails the gap. The flat DEM has to contain the part: the 8 by 8 m helper grid starts at -20 m and ends near -12 m, so a part around the origin is "no terrain under", not a measured gap. The fixture uses the 30 by 30 m grid, the same one as the one-corner float. One corner on the ground does not clear the other corners (the existing 0.40 m case). The float test's extra roof triangle is a list, so that case runs: the slab is 0.20 m up and one triangle still meets, and the roof gap still fails. Attempt 2 made this grid change. The Ubuntu log at `7098299` already passes the check, and the process still exits on the camera column in section 1.
 - A base buried 0.40 m still fails an overlap. A sample outside the terrain still fails "no terrain under".
 
 GitHub CI runs `tests/test_support.py`. No Blender run is required for this fix.
