@@ -1,0 +1,44 @@
+{
+  "task_file": "docs/research/data/strata-3090/task.txt",
+  "task": "example-scene run (examples/synthetic_scene/run_example.py) + gate-negatives (run_example.py --negative)",
+  "session": {
+    "command": "cd ~/st3090-ex && BL_PORT=9876 OPENAI_BASE_URL=http://127.0.0.1:8090/v1 OPENAI_API_KEY=none qwen --auth-type openai -m qwen4-35b-a3b-ukisai-gsq-rco-iq3_s -y \"$(cat ~/st3090/docs/research/data/strata-3090/task.txt)\"",
+    "cwd": "/home/iksniks/st3090-ex",
+    "checkout_commit": "b070e57",
+    "model_arg": "qwen4-35b-a3b-ukisai-gsq-rco-iq3_s",
+    "model_reported_by_server": "qwen4-35b-a3b-ukisai-gsq-rco-iq3_s (Strata engine 0.1.79 cuda13 on 127.0.0.1:8090)",
+    "wall_seconds": 28,
+    "log": "docs/research/data/strata-3090/strata_task.log"
+  },
+  "example_scene_run": {
+    "command": "python3 examples/synthetic_scene/run_example.py",
+    "exit_code": 0,
+    "result": "PASS",
+    "steps": {
+      "ground": "PASS (z = -0.000 at (10, 5), cells 88/88, MAD 0.032 m)",
+      "pick_sides": "PASS (south f0001, east f0001, west f0002)",
+      "grid": "PASS (3 wall grids drawn)",
+      "pf_fit": "PASS (3/3 frames; edge med-of-med 0.00 px, max 1.00 px; IoU min 0.966, med 0.974; converged to truth, worst off yaw 0.036 deg)",
+      "pf_critic_photo_index": "PASS (sheet + photo_index.json written, b01 photos = 3)",
+      "wiki_lint": "PASS (0 errors, 0 warnings)",
+      "artifact_gate": "PASS (section, grid, critic, sbs, walk, closeup, fresh_sbs, fresh_walk, handoff all checked; blends=3, qa_images=16, invalid=0)"
+    },
+    "warnings": [
+      "warn: HANDOFF.md field 1 names b01_v3.blend but the newest .blend is b01_v1.blend"
+    ]
+  },
+  "gate_negatives": {
+    "command": "python3 examples/synthetic_scene/run_example.py --negative",
+    "exit_code": 0,
+    "result": "PASS (every broken copy rejected by the gate, as required)",
+    "cases": [
+      {"case": "zero-byte blend", "gate_exit": 1, "expected": "FAIL", "ok": true},
+      {"case": "text as jpg", "gate_exit": 1, "expected": "FAIL", "ok": true},
+      {"case": "no walk sheet", "gate_exit": 1, "expected": "FAIL", "ok": true},
+      {"case": "stale QA (blend newer)", "gate_exit": 1, "expected": "FAIL", "ok": true},
+      {"case": "HANDOFF missing", "gate_exit": 1, "expected": "FAIL", "ok": true}
+    ]
+  },
+  "tool_call_errors": [],
+  "notes": "Exit codes and step results are as reported by the agent session in strata_task.log (the only captured output; the CLI transcript is not captured). No command failures appeared in the captured output; the sole stderr line was the expected headless --yolo warning. Wall seconds from the background task record (2026-12-15T17:45:44.8Z to 17:46:12.4Z = 27.6 s). Step values are identical to the llama-server run (the pipeline is deterministic); the same single non-fatal HANDOFF warning appeared."
+}
