@@ -4,7 +4,7 @@ Copy of [TEMPLATE.md](TEMPLATE.md). Owner decision, 2026-12-15: a model that fai
 problem, not a judge fail. Log it as status `infra_error` with the reason, leave the building's status unchanged,
 do not send it to repair, retry next run. This applies to every model-load failure, not only the re-audit.
 
-Status: implemented (settings log row 97)
+Status: implemented (settings log row 98)
 Fix attempts: 1
 
 ## 1. Root cause
