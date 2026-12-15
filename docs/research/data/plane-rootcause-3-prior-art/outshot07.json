@@ -1,0 +1,351 @@
+{
+ "case": "outshot07",
+ "source": "test_shapes_on_five_seeds",
+ "seed": 2,
+ "sigma": 0.07,
+ "points": 23938,
+ "bytes": 287375,
+ "tools": {
+  "roofer": {
+   "buildings": [
+    {
+     "id": "outshot07_0",
+     "roof_type": "slanted",
+     "roof_planes": 2,
+     "ridgelines": 1,
+     "h_roof_ridge": 6.524413585662842,
+     "h_roof_max": 6.489999771118164,
+     "h_roof_min": 4.110000133514404,
+     "rmse_lod22": 0.9298534393310547,
+     "nodata_frac": 0.0,
+     "pt_density": 106.33333587646484,
+     "extrusion_mode": "standard",
+     "force_lod11": false,
+     "success": true,
+     "t_run_ms": 11,
+     "geometry_surfaces": 1
+    },
+    {
+     "id": "outshot07_1",
+     "roof_type": "unknown",
+     "roof_planes": null,
+     "ridgelines": null,
+     "h_roof_ridge": null,
+     "h_roof_max": null,
+     "h_roof_min": null,
+     "rmse_lod22": 0.9523897767066956,
+     "nodata_frac": 0.0,
+     "pt_density": 98.58333587646484,
+     "extrusion_mode": "lod11_fallback",
+     "force_lod11": true,
+     "success": true,
+     "t_run_ms": 0,
+     "geometry_surfaces": 1
+    }
+   ],
+   "log": "~/tools/prior-art/work/outshot07/roofer.log"
+  },
+  "polyfit_wheel": {
+   "raw": "planar segments do not exist (wheel requires pre-segmented groups; work/polyfit.log)",
+   "open3d_groups": {
+    "faces": 29,
+    "verts": 76,
+    "z_range": [
+     0.0,
+     7.5
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 147.1,
+      "faces": 4,
+      "centroid": [
+       -4.43,
+       -0.04,
+       0.0
+      ]
+     },
+     {
+      "tilt_deg": 13.2,
+      "area_m2": 90.33,
+      "faces": 1,
+      "centroid": [
+       0.4,
+       -10.82,
+       1.12
+      ]
+     },
+     {
+      "tilt_deg": 39.4,
+      "area_m2": 77.57,
+      "faces": 4,
+      "centroid": [
+       -4.5,
+       -3.92,
+       3.26
+      ]
+     },
+     {
+      "tilt_deg": 76.9,
+      "area_m2": 76.2,
+      "faces": 4,
+      "centroid": [
+       -4.36,
+       2.5,
+       2.07
+      ]
+     },
+     {
+      "tilt_deg": 89.4,
+      "area_m2": 41.41,
+      "faces": 5,
+      "centroid": [
+       4.96,
+       -0.73,
+       4.62
+      ]
+     },
+     {
+      "tilt_deg": 89.7,
+      "area_m2": 32.07,
+      "faces": 3,
+      "centroid": [
+       -4.99,
+       -0.7,
+       4.64
+      ]
+     },
+     {
+      "tilt_deg": 89.7,
+      "area_m2": 29.51,
+      "faces": 2,
+      "centroid": [
+       -4.48,
+       -3.05,
+       1.48
+      ]
+     },
+     {
+      "tilt_deg": 87.3,
+      "area_m2": 20.24,
+      "faces": 2,
+      "centroid": [
+       0.48,
+       -6.07,
+       1.86
+      ]
+     },
+     {
+      "tilt_deg": 13.2,
+      "area_m2": 18.41,
+      "faces": 2,
+      "centroid": [
+       -4.5,
+       -3.92,
+       2.75
+      ]
+     },
+     {
+      "tilt_deg": 89.8,
+      "area_m2": 10.94,
+      "faces": 2,
+      "centroid": [
+       -4.14,
+       -8.86,
+       0.97
+      ]
+     }
+    ],
+    "probes": {
+     "shed_cluster": true
+    }
+   },
+   "repo_planes": "variable set is empty; optimization failed: result has no face (work/polyfit_repo_groups.log)"
+  },
+  "city3d": {
+   "model": {
+    "faces": 128,
+    "verts": 299,
+    "z_range": [
+     -0.27,
+     6.51
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1502.9,
+      "faces": 1,
+      "centroid": [
+       -0.04,
+       -0.12,
+       -0.27
+      ]
+     },
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1400.31,
+      "faces": 55,
+      "centroid": [
+       12.91,
+       5.38,
+       -0.0
+      ]
+     },
+     {
+      "tilt_deg": 40.0,
+      "area_m2": 46.67,
+      "faces": 6,
+      "centroid": [
+       1.0,
+       1.23,
+       5.48
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 43.24,
+      "faces": 5,
+      "centroid": [
+       -5.01,
+       -0.75,
+       4.58
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 43.09,
+      "faces": 5,
+      "centroid": [
+       4.96,
+       -1.08,
+       4.38
+      ]
+     },
+     {
+      "tilt_deg": 39.6,
+      "area_m2": 39.95,
+      "faces": 3,
+      "centroid": [
+       0.81,
+       -1.55,
+       5.2
+      ]
+     },
+     {
+      "tilt_deg": 14.8,
+      "area_m2": 37.3,
+      "faces": 9,
+      "centroid": [
+       0.67,
+       -3.56,
+       2.88
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 34.91,
+      "faces": 3,
+      "centroid": [
+       1.16,
+       3.55,
+       1.77
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 20.49,
+      "faces": 6,
+      "centroid": [
+       0.45,
+       -6.72,
+       0.47
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 10.43,
+      "faces": 8,
+      "centroid": [
+       -13.76,
+       -18.57,
+       -0.13
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 10.43,
+      "faces": 8,
+      "centroid": [
+       18.23,
+       -17.57,
+       -0.13
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 10.38,
+      "faces": 8,
+      "centroid": [
+       13.82,
+       18.58,
+       -0.13
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 10.3,
+      "faces": 8,
+      "centroid": [
+       -18.53,
+       13.95,
+       -0.13
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 9.45,
+      "faces": 3,
+      "centroid": [
+       -4.63,
+       -2.76,
+       3.66
+      ]
+     }
+    ],
+    "probes": {
+     "shed_cluster": true
+    }
+   },
+   "footprint": {
+    "faces": 1,
+    "verts": 6,
+    "z_range": [
+     -0.27,
+     -0.27
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1515.85,
+      "faces": 1,
+      "centroid": [
+       -5.14,
+       6.7,
+       -0.27
+      ]
+     }
+    ],
+    "probes": {}
+   }
+  },
+  "ksr": {
+   "log": "~/tools/prior-art/work/outshot07/ksr.log",
+   "polylists": {},
+   "shapes": 1,
+   "log_polygons": [
+    0,
+    0
+   ]
+  }
+ }
+}

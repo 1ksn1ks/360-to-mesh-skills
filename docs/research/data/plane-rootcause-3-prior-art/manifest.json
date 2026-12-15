@@ -1,0 +1,56 @@
+{
+ "chimney": {
+  "source": "test_known_bad_chimney_is_not_a_part",
+  "seed": 0,
+  "sigma": 0.02,
+  "file": "chimney.ply",
+  "points": 20184,
+  "bytes": 242327,
+  "sha256": "1d8ec3627c0f2985a22cf41f28ccf25889b01781f4fdf5746cf3c27942ef83c0"
+ },
+ "patch": {
+  "source": "test_small_patches_are_not_parts",
+  "seed": null,
+  "sigma": 0.02,
+  "file": "patch.ply",
+  "points": 20184,
+  "bytes": 242327,
+  "sha256": "6d99313fe83a96275b4cdbbcf24c2523d8ed6ccccb1d186e08f093404fcefd94"
+ },
+ "outshot07": {
+  "source": "test_shapes_on_five_seeds",
+  "seed": 2,
+  "sigma": 0.07,
+  "file": "outshot07.ply",
+  "points": 23938,
+  "bytes": 287375,
+  "sha256": "dd3fb7d844b93b183dedd768a99d580cb7864c7d718d49e93542b405467c8d13"
+ },
+ "outshot10": {
+  "source": "test_noise_sweep",
+  "seed": null,
+  "sigma": 0.1,
+  "file": "outshot10.ply",
+  "points": 23938,
+  "bytes": 287375,
+  "sha256": "da9526e206af10f01edd9960f3735137e431f17e005816963ae8efd3a7243bcc"
+ },
+ "gable": {
+  "source": "_kit_fixtures[0] seed 0 sigma 0.02",
+  "seed": 0,
+  "sigma": 0.02,
+  "file": "gable.ply",
+  "points": 20098,
+  "bytes": 241295,
+  "sha256": "633cd9c5609b65c435e6681973587ee59ea21c01cf1910712da0df056c64b5d4"
+ },
+ "hip": {
+  "source": "_kit_fixtures[1] seed 0 sigma 0.02",
+  "seed": 0,
+  "sigma": 0.02,
+  "file": "hip.ply",
+  "points": 22067,
+  "bytes": 264923,
+  "sha256": "409aa5786e9e32d283de23ec3ea91943da29d6f15f07f2d820ad7749298c50cb"
+ }
+}

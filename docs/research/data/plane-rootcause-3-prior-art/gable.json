@@ -1,0 +1,939 @@
+{
+ "case": "gable",
+ "source": "_kit_fixtures[0] seed 0 sigma 0.02",
+ "seed": 0,
+ "sigma": 0.02,
+ "points": 20098,
+ "bytes": 241295,
+ "tools": {
+  "roofer": {
+   "buildings": [
+    {
+     "id": "gable_0",
+     "roof_type": "slanted",
+     "roof_planes": 2,
+     "ridgelines": 1,
+     "h_roof_ridge": 5.100808143615723,
+     "h_roof_max": 5.079999923706055,
+     "h_roof_min": 3.059999942779541,
+     "rmse_lod22": 0.6914514899253845,
+     "nodata_frac": 0.0,
+     "pt_density": 88.10041809082031,
+     "extrusion_mode": "standard",
+     "force_lod11": false,
+     "success": true,
+     "t_run_ms": 15,
+     "geometry_surfaces": 1
+    }
+   ],
+   "log": "~/tools/prior-art/work/gable/roofer.log"
+  },
+  "polyfit_wheel": {
+   "raw": "planar segments do not exist (wheel requires pre-segmented groups; work/polyfit.log)",
+   "open3d_groups": {
+    "faces": 4,
+    "verts": 12,
+    "z_range": [
+     -0.0,
+     3.1
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 10.8,
+      "area_m2": 267.39,
+      "faces": 1,
+      "centroid": [
+       2.26,
+       -4.39,
+       1.03
+      ]
+     },
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 262.61,
+      "faces": 1,
+      "centroid": [
+       2.26,
+       -4.39,
+       -0.0
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 36.29,
+      "faces": 1,
+      "centroid": [
+       8.74,
+       -0.68,
+       1.03
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 34.73,
+      "faces": 1,
+      "centroid": [
+       -1.65,
+       2.37,
+       1.03
+      ]
+     }
+    ],
+    "probes": {}
+   },
+   "repo_planes": "variable set is empty; optimization failed: result has no face (work/polyfit_repo_groups.log)"
+  },
+  "city3d": {
+   "model": {
+    "faces": 42,
+    "verts": 127,
+    "z_range": [
+     -0.08,
+     5.1
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1553.91,
+      "faces": 1,
+      "centroid": [
+       2.28,
+       -3.9,
+       -0.08
+      ]
+     },
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1446.94,
+      "faces": 16,
+      "centroid": [
+       16.77,
+       -0.71,
+       -0.0
+      ]
+     },
+     {
+      "tilt_deg": 35.0,
+      "area_m2": 97.35,
+      "faces": 2,
+      "centroid": [
+       1.09,
+       1.65,
+       4.39
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 41.7,
+      "faces": 2,
+      "centroid": [
+       6.85,
+       6.64,
+       1.69
+      ]
+     },
+     {
+      "tilt_deg": 35.0,
+      "area_m2": 33.26,
+      "faces": 1,
+      "centroid": [
+       3.5,
+       -0.05,
+       3.94
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 31.1,
+      "faces": 1,
+      "centroid": [
+       0.95,
+       -1.9,
+       2.36
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 21.96,
+      "faces": 2,
+      "centroid": [
+       -2.48,
+       5.09,
+       0.53
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 3.04,
+      "faces": 4,
+      "centroid": [
+       -18.86,
+       12.8,
+       -0.04
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 2.97,
+      "faces": 4,
+      "centroid": [
+       19.64,
+       19.01,
+       -0.04
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 2.91,
+      "faces": 4,
+      "centroid": [
+       19.29,
+       -11.05,
+       -0.04
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 2.34,
+      "faces": 4,
+      "centroid": [
+       -19.34,
+       -19.25,
+       -0.04
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 0.64,
+      "faces": 1,
+      "centroid": [
+       14.73,
+       -19.97,
+       -0.04
+      ]
+     }
+    ],
+    "probes": {}
+   },
+   "footprint": {
+    "faces": 1,
+    "verts": 8,
+    "z_range": [
+     -0.08,
+     -0.08
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1558.11,
+      "faces": 1,
+      "centroid": [
+       3.99,
+       -1.05,
+       -0.08
+      ]
+     }
+    ],
+    "probes": {}
+   }
+  },
+  "ksr": {
+   "log": "~/tools/prior-art/work/gable/ksr.log",
+   "polylists": {
+    "0.300000": {
+     "faces": 11,
+     "verts": 32,
+     "z_range": [
+      -0.29,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 1877.49,
+       "faces": 1,
+       "centroid": [
+        0.88,
+        2.59,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 12.57,
+       "faces": 1,
+       "centroid": [
+        -22.01,
+        -7.72,
+        -0.11
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 12.56,
+       "faces": 1,
+       "centroid": [
+        -0.0,
+        -22.01,
+        -0.14
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 12.55,
+       "faces": 1,
+       "centroid": [
+        -3.38,
+        22.0,
+        -0.1
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 12.54,
+       "faces": 1,
+       "centroid": [
+        22.01,
+        7.53,
+        -0.11
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.500000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.600000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.700000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.730000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.750000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.770000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    },
+    "0.800000": {
+     "faces": 7,
+     "verts": 10,
+     "z_range": [
+      -0.0,
+      5.1
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 59.95,
+       "faces": 1,
+       "centroid": [
+        2.0,
+        1.0,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.64,
+       "faces": 1,
+       "centroid": [
+        2.75,
+        -0.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 35.0,
+       "area_m2": 36.63,
+       "faces": 1,
+       "centroid": [
+        1.25,
+        2.3,
+        4.05
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.02,
+       "faces": 1,
+       "centroid": [
+        0.5,
+        3.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 30.0,
+       "faces": 1,
+       "centroid": [
+        3.5,
+        -1.6,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 24.31,
+       "faces": 1,
+       "centroid": [
+        6.33,
+        3.5,
+        2.22
+       ]
+      },
+      {
+       "tilt_deg": 89.8,
+       "area_m2": 24.29,
+       "faces": 1,
+       "centroid": [
+        -2.33,
+        -1.5,
+        2.22
+       ]
+      }
+     ],
+     "probes": {}
+    }
+   },
+   "shapes": 7,
+   "log_polygons": [
+    7,
+    10
+   ]
+  }
+ }
+}

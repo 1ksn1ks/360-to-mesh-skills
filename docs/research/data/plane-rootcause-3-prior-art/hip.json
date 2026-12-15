@@ -1,0 +1,382 @@
+{
+ "case": "hip",
+ "source": "_kit_fixtures[1] seed 0 sigma 0.02",
+ "seed": 0,
+ "sigma": 0.02,
+ "points": 22067,
+ "bytes": 264923,
+ "tools": {
+  "roofer": {
+   "buildings": [
+    {
+     "id": "hip_0",
+     "roof_type": "slanted",
+     "roof_planes": 4,
+     "ridgelines": 1,
+     "h_roof_ridge": 5.003170967102051,
+     "h_roof_max": 4.96999979019165,
+     "h_roof_min": 3.049999952316284,
+     "rmse_lod22": 0.5760001540184021,
+     "nodata_frac": 0.0,
+     "pt_density": 83.70326232910156,
+     "extrusion_mode": "standard",
+     "force_lod11": false,
+     "success": true,
+     "t_run_ms": 21,
+     "geometry_surfaces": 1
+    }
+   ],
+   "log": "~/tools/prior-art/work/hip/roofer.log"
+  },
+  "polyfit_wheel": {
+   "raw": "planar segments do not exist (wheel requires pre-segmented groups; work/polyfit.log)",
+   "open3d_groups": {
+    "faces": 6,
+    "verts": 24,
+    "z_range": [
+     -0.0,
+     4.03
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 4.5,
+      "area_m2": 85.6,
+      "faces": 1,
+      "centroid": [
+       -0.01,
+       -0.01,
+       3.54
+      ]
+     },
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 83.7,
+      "faces": 1,
+      "centroid": [
+       -0.0,
+       -0.01,
+       -0.0
+      ]
+     },
+     {
+      "tilt_deg": 89.1,
+      "area_m2": 45.18,
+      "faces": 1,
+      "centroid": [
+       -1.21,
+       -3.32,
+       1.88
+      ]
+     },
+     {
+      "tilt_deg": 88.9,
+      "area_m2": 39.78,
+      "faces": 1,
+      "centroid": [
+       1.2,
+       3.3,
+       1.66
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 26.74,
+      "faces": 1,
+      "centroid": [
+       5.66,
+       -2.0,
+       1.9
+      ]
+     },
+     {
+      "tilt_deg": 89.7,
+      "area_m2": 23.09,
+      "faces": 1,
+      "centroid": [
+       -5.67,
+       1.99,
+       1.64
+      ]
+     }
+    ],
+    "probes": {}
+   },
+   "repo_planes": "variable set is empty; optimization failed: result has no face (work/polyfit_repo_groups.log)"
+  },
+  "city3d": {
+   "model": {
+    "faces": 103,
+    "verts": 253,
+    "z_range": [
+     -0.1,
+     5.02
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1558.42,
+      "faces": 1,
+      "centroid": [
+       -0.15,
+       0.2,
+       -0.1
+      ]
+     },
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1443.97,
+      "faces": 50,
+      "centroid": [
+       10.48,
+       -5.93,
+       0.0
+      ]
+     },
+     {
+      "tilt_deg": 30.0,
+      "area_m2": 59.77,
+      "faces": 6,
+      "centroid": [
+       2.88,
+       -2.72,
+       4.11
+      ]
+     },
+     {
+      "tilt_deg": 30.1,
+      "area_m2": 39.11,
+      "faces": 3,
+      "centroid": [
+       2.91,
+       1.55,
+       3.61
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 34.25,
+      "faces": 3,
+      "centroid": [
+       2.93,
+       3.68,
+       1.22
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 24.55,
+      "faces": 2,
+      "centroid": [
+       6.17,
+       0.19,
+       1.52
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 23.89,
+      "faces": 3,
+      "centroid": [
+       2.86,
+       -5.63,
+       1.26
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 23.25,
+      "faces": 2,
+      "centroid": [
+       -6.12,
+       0.17,
+       1.56
+      ]
+     },
+     {
+      "tilt_deg": 30.0,
+      "area_m2": 18.81,
+      "faces": 4,
+      "centroid": [
+       2.43,
+       -0.92,
+       4.96
+      ]
+     },
+     {
+      "tilt_deg": 30.2,
+      "area_m2": 14.56,
+      "faces": 1,
+      "centroid": [
+       -4.6,
+       1.97,
+       3.58
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 3.98,
+      "faces": 7,
+      "centroid": [
+       19.59,
+       -18.32,
+       -0.05
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 3.96,
+      "faces": 7,
+      "centroid": [
+       -19.45,
+       -18.82,
+       -0.05
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 3.91,
+      "faces": 7,
+      "centroid": [
+       19.32,
+       19.64,
+       -0.05
+      ]
+     },
+     {
+      "tilt_deg": 90.0,
+      "area_m2": 3.87,
+      "faces": 7,
+      "centroid": [
+       -19.63,
+       18.21,
+       -0.05
+      ]
+     }
+    ],
+    "probes": {}
+   },
+   "footprint": {
+    "faces": 1,
+    "verts": 6,
+    "z_range": [
+     -0.1,
+     -0.1
+    ],
+    "clusters": [
+     {
+      "tilt_deg": 0.0,
+      "area_m2": 1586.5,
+      "faces": 1,
+      "centroid": [
+       0.03,
+       0.02,
+       -0.1
+      ]
+     }
+    ],
+    "probes": {}
+   }
+  },
+  "ksr": {
+   "log": "~/tools/prior-art/work/hip/ksr.log",
+   "polylists": {
+    "0.300000": {
+     "faces": 8,
+     "verts": 33,
+     "z_range": [
+      -0.0,
+      5.24
+     ],
+     "clusters": [
+      {
+       "tilt_deg": 0.0,
+       "area_m2": 1698.84,
+       "faces": 1,
+       "centroid": [
+        2.24,
+        2.03,
+        -0.0
+       ]
+      },
+      {
+       "tilt_deg": 29.9,
+       "area_m2": 104.39,
+       "faces": 1,
+       "centroid": [
+        7.2,
+        8.8,
+        4.3
+       ]
+      },
+      {
+       "tilt_deg": 30.1,
+       "area_m2": 90.98,
+       "faces": 1,
+       "centroid": [
+        -1.46,
+        8.86,
+        3.93
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 66.32,
+       "faces": 1,
+       "centroid": [
+        9.66,
+        8.97,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 89.9,
+       "area_m2": 53.06,
+       "faces": 1,
+       "centroid": [
+        -2.13,
+        11.71,
+        1.5
+       ]
+      },
+      {
+       "tilt_deg": 90.0,
+       "area_m2": 36.01,
+       "faces": 1,
+       "centroid": [
+        0.07,
+        3.7,
+        1.8
+       ]
+      },
+      {
+       "tilt_deg": 30.0,
+       "area_m2": 34.33,
+       "faces": 1,
+       "centroid": [
+        1.84,
+        1.56,
+        3.81
+       ]
+      },
+      {
+       "tilt_deg": 30.0,
+       "area_m2": 1.99,
+       "faces": 1,
+       "centroid": [
+        0.06,
+        0.18,
+        5.13
+       ]
+      }
+     ],
+     "probes": {}
+    }
+   },
+   "shapes": 9,
+   "log_polygons": [
+    0,
+    0
+   ]
+  }
+ }
+}
