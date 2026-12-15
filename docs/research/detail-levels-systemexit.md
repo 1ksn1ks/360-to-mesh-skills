@@ -228,5 +228,25 @@ Tests: `tests/test_line_edges.py` `test_malformed_model_is_caught_by_the_guards`
 steps 1-4 fail because `SystemExit` escapes, and the thread ends without a result): load_model raises a
 `ValueError`, `audit_building` and `apply_to_report` report a missing overlay, `_edge_overlay` on a thread
 returns a result, and `pf_critic.py` on the model exits 1 printing "must define NAMES" without a traceback.
-`tests/test_detail_levels.py` covers (a). Not run on this PC; GitHub CI is the check. Re-run on Ubuntu:
-`python tests/test_detail_levels.py` and `python tests/test_gate_owned.py --blender "$BLENDER"`.
+`tests/test_detail_levels.py` covers (a). Not run on this PC; GitHub CI is the check (runs 128 and 129 on
+`merge-overnight`). The fresh-tree re-run is section 6.
+
+## 6. Run on Ubuntu
+```bash
+REPO=${REPO:-$HOME/360-to-mesh-skills}   # your clone of this repository
+BLENDER=${BLENDER:-$HOME/blender/blender}
+cd "$REPO" && git fetch origin
+# a fresh tree: no example run first, so no work/planefit/b01/metrics.json is lying around
+rm -rf "$HOME/dl-fresh" && git worktree prune && git worktree add -f "$HOME/dl-fresh" origin/main
+cd "$HOME/dl-fresh"
+python3.12 -m venv "$HOME/venv-dl" && . "$HOME/venv-dl/bin/activate"
+pip install -q -r requirements.txt pytest
+python tests/test_detail_levels.py 2>&1 | tee "$HOME/dl-script.txt"
+python -m pytest tests/test_detail_levels.py -q 2>&1 | tee "$HOME/dl-pytest.txt"
+python tests/test_line_edges.py 2>&1 | tee "$HOME/line-edges.txt"
+python tests/test_gate_owned.py --blender "$BLENDER" 2>&1 | tee "$HOME/gate-owned-blender.txt"
+# Pass: ALL PASSED in dl-script.txt, line-edges.txt and gate-owned-blender.txt; "6 passed" in dl-pytest.txt.
+deactivate
+cd "$REPO" && git worktree remove --force "$HOME/dl-fresh"
+```
+Send back: the four .txt files.
