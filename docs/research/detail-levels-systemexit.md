@@ -1,10 +1,10 @@
 # Detail-levels test failure and the SystemExit leak in pflib.load_model
 
-Copy of [TEMPLATE.md](TEMPLATE.md). Two failures found by the reaudit-paths job, diagnosed here; no code
-changed by this note.
+Copy of [TEMPLATE.md](TEMPLATE.md). Two failures found by the reaudit-paths job, diagnosed here. The fix is
+recorded in section 5.
 
-Status: draft
-Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
+Status: fixed (section 5), pending CI
+Fix attempts: 1 (after 2 failed attempts, rewrite section 1 before trying again)
 
 ## 1. Root cause
 
@@ -194,3 +194,39 @@ each call must show `SystemExit` escaping on current main. A fourth step runs th
 Where the heavy runs go: none — both reproducers are offline Python; GitHub CI runs
 `tests/test_detail_levels.py`, `tests/test_line_edges.py` and `tests/test_judge_gpu.py`. No Blender, no
 GPU, no port 8082/9876/9877 involved.
+
+## 5. Fix (chosen methods)
+
+(a) Method 1: the fixture writes a passing outline-fit result. `tests/test_detail_levels.py` `scene()` writes
+`work/planefit/b01/metrics.json` (where pf_fit writes it by default; three frames, each `"pass": true`, the
+format `stage_sessions.fit_result` reads). The template and the gate are unchanged. The low-detail block now
+also asserts `checks["fit_pass"]` is `True` when the template has `require_fit_pass` on and `None` when it is
+off, so a skipped check cannot pass the test by accident. Method 2 was not taken because it would stop the test
+from covering the template's real gate options.
+
+Why GitHub CI stayed green: in the `compile, lint, gate` job, `examples/synthetic_scene/run_example.py` runs
+before `tests/test_detail_levels.py` and runs pf_fit with `--out-dir <example>/scene/work/planefit/b01`
+(`run_example.py:92-96`). `scene()` copies the example with that file inside, so the test passed only
+because of step order (CI run 128 on `5197a4c`, before this fix, was green). On a fresh checkout or under
+pytest alone it fails as section 1 shows. The fixture now writes its own file over the same path, so the
+order no longer matters.
+
+(b) Method 1: `pflib.load_model` raises `pflib.ModelError(ValueError)` with the same message. The three
+scripts that call it from `main` (`pf_fit.py`, `pf_critic.py`, `photo_index.py`) catch `ModelError` at the
+`__main__` entry and call `sys.exit(str(exc))`, so the message and exit status 1 are unchanged.
+`line_edges.py` needs no translation: `audit_building` already catches it. `photo_tag.py` calls it as
+a library and gets a normal exception. The guards were not widened (method 2).
+
+Correction to section 4: the note expected `judge_gpu.Loop._edge_overlay` to return an `infra` dict for a
+malformed model. In fact `audit_building`'s own guard (`line_edges.py`, `except Exception` around
+`load_model`) catches the error first and returns a missing-overlay report, so `_edge_overlay` returns that
+report and the re-audit records `no edge overlay` (judge_fail, the row goes back for repair). That is the
+existing path for every model that fails to load (an import error, a bad params file), and this fix keeps it.
+Whether a model that cannot load should count as infra instead is a policy question, left open here.
+
+Tests: `tests/test_line_edges.py` `test_malformed_model_is_caught_by_the_guards` (known-bad: on the old code
+steps 1-4 fail because `SystemExit` escapes, and the thread ends without a result): load_model raises a
+`ValueError`, `audit_building` and `apply_to_report` report a missing overlay, `_edge_overlay` on a thread
+returns a result, and `pf_critic.py` on the model exits 1 printing "must define NAMES" without a traceback.
+`tests/test_detail_levels.py` covers (a). Not run on this PC; GitHub CI is the check. Re-run on Ubuntu:
+`python tests/test_detail_levels.py` and `python tests/test_gate_owned.py --blender "$BLENDER"`.

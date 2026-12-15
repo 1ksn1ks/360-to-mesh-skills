@@ -49,7 +49,7 @@ from scipy.optimize import least_squares
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model, model_lint,  # noqa: E402
-                   load_points, proj)
+                   load_points, ModelError, proj)
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
@@ -806,4 +806,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ModelError as exc:   # a malformed model: the message and exit status 1 of a script error
+        sys.exit(str(exc))
