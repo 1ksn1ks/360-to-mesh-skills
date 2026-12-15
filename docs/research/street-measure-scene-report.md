@@ -140,9 +140,64 @@ False hits: 0. Miss: no kerb ramp in the scene.
 | kerb ramp | 0 | 0 | scene has none | 1 degenerate (n=1, `drop`) |
 
 Unit test `tests/test_street_measure.py`: ALL PASSED under `~/.venvs/rwqa/bin/python`.
-Detectors: unavailable on this PC (see §1). Overlays judged: 6 wall, 1 sign.
+Detectors: run afterwards on the GPU, see §5. Overlays judged: 6 wall, 1 sign.
 
-## 5. Findings for a future note (general rules, no per-place exception)
+## 5. Detector run — real `perceive_frame` (Grounding DINO + SAM 2.1)
+
+The substitute of §1 was replaced by the real detectors, installed outside this repo and
+called through `site/street_measure.py` `perceive_frame` unmodified: prompt
+`low wall . traffic sign . bollard . bench . kerb ramp .`, box 0.35, text 0.25, SAM 2 on
+the same original frame. Nothing vendored, nothing committed.
+
+**Install (all outside the repo).** venv `detect`, python 3.12 via uv; torch 2.6.0+cu124
+and torchvision 0.21.0+cu124; open3d 0.20.0 (the measure module imports it at top level);
+transformers pinned to 4.36.2 because newer releases removed
+`BertModel.get_extended_attention_mask`, which the detector's BERT warper reads.
+Grounding DINO: official repo `IDEA-Research/GroundingDINO`; its `LICENSE` read: Apache-2.0,
+appendix "Copyright 2023 - present, IDEA Research."; installed editable with one
+build-time-only patch to the clone's CUDA dispatch (`value.type()` → `value.scalar_type()`,
+torch 2.6 removed the old conversion) — the clone is throwaway, the repo is untouched.
+Checkpoint `groundingdino_swint_ogc.pth` from the repo's official release link; config
+`GroundingDINO_SwinT_OGC.py` from the repo. SAM 2.1: official repo `facebookresearch/sam2`;
+its `LICENSE` read: Apache-2.0, and its README states the checkpoints, demo and training
+code are Apache-2.0. Checkpoint `sam2.1_hiera_base_plus.pt` from the README's official
+link; config `configs/sam2.1/sam2.1_hiera_b+.yaml` from the repo. Weights live in a
+`models/detect` folder outside the repo. GPU: the RTX 3060 only,
+`CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1`; no other GPU and no llama server
+were touched. All 194 frames of `data/images`: 222 boxes, 0 errors, ~2 s per frame.
+Every judged box below was drawn on its original frame and read by eye, the same rule as §3.
+
+**Per class.** Counts are all boxes; the listed boxes are the ones read by eye. Boxes not
+read by eye: 83 wall, 26 bollard, 23 bench, 65 ramp; the verified rows fix the pattern of
+their class.
+
+| class | boxes | true hits (frame, %-box) | false hits (frame, %-box) | misses |
+|---|---|---|---|---|
+| low wall | 91 | 8 verified: 00389 [77.7,75.8,44.2,48.0], 00797 [77.3,75.9,45.2,47.2], 01459 [80.1,76.6,39.5,43.6], 01456 [58.9,62.8,81.9,8.7], 01250 [15.2,85.5,30.2,28.6], 00464 [79.7,85.2,22.8,29.2], 00409 [16.5,81.6,32.8,35.9], 00383 [19.5,55.4,38.8,10.6] | 00239 [46.8,49.9,29.9,99.5] road and roofs, no wall; full-height strips of the same shape unverified | 00414: the substitute's wallE box [52.0,81.9,3.1,35.3] shows the wall; the detector returns nothing |
+| sign | 5 | 2 verified: 00699 [17.1,66.5,1.5,5.4] road warning sign on a post; 00652 [81.4,96.1,9.6,7.6] banner board on a fence | 00619 [66.0,53.4,3.2,1.6] graffiti container; 01221 [32.8,55.9,3.6,2.8] and 01250 [48.3,77.2,2.6,3.4] small white objects on paving | the notice boards: no box on 00389 (substitute %-box [52.9,52.5,4.8,4.5]); `traffic sign` does not match a notice board |
+| bollard | 30 | none | verified: 00797 [92.4,58.6,14.0,6.1] and 00409 [11.5,68.5,12.5,5.1] propane tank; 00503 [19.7,66.5,39.1,66.2] gravestone field; 01456 [47.5,92.0,29.0,15.8] stacked slabs | none: the scene has no bollard |
+| bench | 27 | none | verified: 00383 [8.4,64.8,16.7,10.3] and [67.9,61.4,17.6,7.1] stacked marble slabs; 01459 [45.2,68.0,6.2,9.1] stacked boards; 00699 [10.9,74.7,6.8,5.4] hedge | none: the scene has no bench |
+| kerb ramp | 69 | none | verified: 00041 [50.0,75.8,99.4,47.9] whole road; 00389 [35.5,75.8,70.5,48.0] entrance and paving; 00464 [22.3,47.9,44.2,29.0] and 00503 [76.2,75.0,47.1,49.4] roofs | none: the scene has no kerb ramp |
+
+**What changed vs the substitute.**
+
+1. Walls. The detector confirms the churchyard walls on many frames, and its 00797 and
+   01459 boxes sit where the substitute's wallS and wallN boxes sit, but it misses frame
+   00414 (wallE) entirely and its boxes are loose: paving, lawn and gravestones inside.
+   The full-height strips are road and roofs, not walls. The substitute's three measured
+   runs stand; the detector adds evidence frames, not measurements.
+2. Signs. No box lands on the notice boards in any frame, so the substitute's miss stands:
+   one confirmed frame cannot measure them. The prompt word `traffic sign` matches a road
+   sign and a banner, not a notice board.
+3. Bollards, benches, ramps. 126 boxes where the substitute raised three candidates, all
+   rejected. The verdict is unchanged — the scene has none of the three — and the detector
+   adds noise: tanks, gravestone fields, stacked slabs, whole roads and roofs. The
+   substitute's single bench false candidate (the marble slabs of 00389) is not returned
+   as a bench box; the slabs come back under bench on other frames.
+4. The measured cards of §3 are unchanged: the thickness-pair failure of the wall runs is
+   not fixed here, and no card gained evidence from a detector box that a frame does not show.
+
+## 6. Findings for a future note (general rules, no per-place exception)
 
 1. Thickness pairing fails when a face is only partly recovered: `_best_pair` maximises
    inlier count, so two slices of one face beat the true anti-parallel pair. A thickness
@@ -157,9 +212,21 @@ Detectors: unavailable on this PC (see §1). Overlays judged: 6 wall, 1 sign.
 5. Flush asphalt edges produce no kerb station; `fit_ramp`'s `drop` review is the
    correct verdict for this scene's roads.
 
-## 6. Proposed settings-log entry (proposed only; log not edited)
+## 7. Proposed settings-log entry (proposed only; log not edited)
 
-| 89 | 2026-12-15 | Scene run of entry 88 on brezovica `data/splat_full.ply` (7.54 M pts, metric = (x, z, −y)). Detectors absent on this PC, so `perceive_frame` raised by design; detection substituted by a 0.10 m cluster scan plus frame screening. Three churchyard wall runs measured clean (heights 1.441 / 1.282 / 0.866 m, residual 0.025, yaw 89.7 / 165.2 / 171.9) but thickness 0.107–0.238 m against 0.613–0.733 m in the built W1 model: the winning anti-parallel pair is a slice of one face. Sign boards confirmed in 1 of 11 frames → `needs_review frames`, rule held. Two bollard candidates and one bench candidate rejected visually (shrub, marble slabs); a shrub returned a clean bollard card. No kerb step in the scene (flush asphalt) → ramp miss. Report: `docs/research/street-measure-scene-report.md` | kept | No threshold changed; thickness-pair and clean-card-from-shrub recorded as known-bad candidates for a future note | street-measure |
+Number: next free at merge (89 is taken by another row).
 
-HANDOFF: report written, no code or settings touched; next step is a note for the
-thickness-pair failure and a detector run on Ubuntu if a sign/bollard measure is wanted.
+| next free at merge | 2026-12-15 | Scene run of entry 88 on brezovica `data/splat_full.ply` (7.54 M pts, metric = (x, z, −y)). Detectors absent on this PC, so `perceive_frame` raised by design; detection substituted by a 0.10 m cluster scan plus frame screening. Three churchyard wall runs measured clean (heights 1.441 / 1.282 / 0.866 m, residual 0.025, yaw 89.7 / 165.2 / 171.9) but thickness 0.107–0.238 m against 0.613–0.733 m in the built W1 model: the winning anti-parallel pair is a slice of one face. Sign boards confirmed in 1 of 11 frames → `needs_review frames`, rule held. Two bollard candidates and one bench candidate rejected visually (shrub, marble slabs); a shrub returned a clean bollard card. No kerb step in the scene (flush asphalt) → ramp miss. Report: `docs/research/street-measure-scene-report.md`. Detector run afterwards on the GPU
+(Grounding DINO swint + SAM 2.1 base_plus, both Apache-2.0, installed outside the repo,
+`perceive_frame` unmodified, 194 frames, 222 boxes): walls confirmed on many frames but
+frame 00414 missed; notice boards not detected (`traffic sign` prompt); 126
+bollard/bench/ramp boxes false — the scene has none of the three (§5) | kept | No threshold
+changed; thickness-pair and clean-card-from-shrub recorded as known-bad candidates for a
+future note | street-measure |
+
+HANDOFF: detector run appended as §5 on the RTX 3060 with the real `perceive_frame`
+(Grounding DINO swint + SAM 2.1 base_plus, Apache-2.0, installed outside the repo); walls
+confirmed on many frames, 00414 missed, notice boards not detected, 126
+bollard/bench/ramp boxes false; measured cards unchanged; no code or settings touched.
+Next: the thickness-pair note; a sign or bollard measure would still need a better prompt
+or more evidence frames.
