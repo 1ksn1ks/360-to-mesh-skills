@@ -3,8 +3,11 @@
 
 Used by structure_card.py (mode "roof") and room_planes.py (mode "room").
 Sequential RANSAC, one plane at a time, seeded, with probability=1.0 so every
-iteration runs. Membership is by distance. Each plane keeps the connected piece
-that holds the most core points. plane-detection-rootcause.md section 3.3.
+iteration runs. Each kept plane is a hypothesis: it leaves the sampling pool,
+and that removal is not its final membership. On a roof, every point then goes
+to the nearest hypothesis by |r|/band, the plane is refit, and that repeats
+until the labels settle (cap 10). plane-detection-rootcause-2.md section 3.1.
+Rooms keep distance membership. plane-detection-rootcause.md section 3.3.
 No silent fallback: if Open3D is not installed, require_open3d() exits 2 with
 "pip install open3d".
 """
@@ -29,6 +32,9 @@ MIN_PLANE_PTS = 40
 # Gaussian 99.7% band, floored at the roof_logic ridge tolerance. Not tuned.
 BAND_FLOOR = 0.02
 CORE_DEG = 15.0
+# k-planes round cap. Runtime bound only: hitting it cannot choose a kit.
+# plane-detection-rootcause-2.md section 3.5.
+LABEL_ROUNDS = 10
 
 
 def require_open3d():
@@ -136,6 +142,111 @@ def _detection_cloud(o3d, X, voxel):
     return det
 
 
+def _largest_cluster(labels):
+    """DBSCAN cluster with the most points. Noise (-1) is not a cluster.
+
+    An equal count keeps the lower label. plane-detection-rootcause-2.md section 3.1.
+    """
+    labels = np.asarray(labels)
+    good = labels[labels >= 0]
+    if good.size == 0:
+        return None
+    return int(np.argmax(np.bincount(good.astype(np.int64))))
+
+
+def _assign_nearest(X, planes):
+    """Label of the nearest plane by |r|/band, or -1. The lower index wins a tie.
+
+    A point is a candidate only where |r| <= band. Bradley and Mangasarian 2000.
+    plane-detection-rootcause-2.md section 3.1.
+    """
+    if not planes:
+        return np.full(len(X), -1, dtype=np.int64)
+    ratio = np.column_stack([np.abs(X @ p["n"] + p["d"]) / float(p["band"]) for p in planes])
+    nearest = np.argmin(ratio, axis=1)
+    best = ratio[np.arange(len(X)), nearest]
+    return np.where(best <= 1.0, nearest, -1).astype(np.int64)
+
+
+def _refit_assigned(o3d, X, idx, up, eps):
+    """SVD refit. DBSCAN (eps unchanged) keeps the component with the most points.
+
+    Fewer than 3 points returns None. The caller keeps that slot's equation so
+    plane indices stay fixed for the rest of the round.
+    """
+    idx = np.asarray(idx, np.int64)
+    if eps and len(idx) >= 3:
+        labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(
+            eps=float(eps), min_points=3, print_progress=False))
+        lab = _largest_cluster(labels)
+        if lab is not None:
+            idx = idx[labels == lab]
+    if len(idx) < 3:
+        return None
+    n, d = _fit_svd(X[idx], up)
+    residual = X[idx] @ n + d
+    sigma = _robust_sigma(residual)
+    band = max(3.0 * sigma, BAND_FLOOR)
+    return {"n": np.asarray(n, float), "d": float(d), "idx": idx.astype(np.int64),
+            "sigma": float(sigma), "band": float(band)}
+
+
+def _reassign_and_refit(o3d, X, planes, up, eps, rounds=LABEL_ROUNDS):
+    """k-planes on the full cloud. Returns (planes, settled).
+
+    Assign every point, refit, and repeat until the labels match the previous
+    round. The cap is LABEL_ROUNDS. Hitting it leaves settled false and does
+    not choose a kit. Bradley and Mangasarian 2000.
+    plane-detection-rootcause-2.md section 3.1.
+    """
+    planes = [dict(p) for p in planes]
+    lab = None
+    settled = False
+    if not planes:
+        return [], True
+    for _ in range(int(rounds)):
+        new = _assign_nearest(X, planes)
+        if lab is not None and np.array_equal(new, lab):
+            settled = True
+            break
+        lab = new
+        for k in range(len(planes)):
+            refit = _refit_assigned(o3d, X, np.flatnonzero(lab == k), up, eps)
+            if refit is not None:
+                planes[k] = refit
+    out = []
+    for k, p in enumerate(planes):
+        if "idx" not in p or len(p["idx"]) < 3:
+            continue
+        if lab is not None and int(np.count_nonzero(lab == k)) < 3:
+            continue
+        out.append(p)
+    return out, settled
+
+
+def _order_hypotheses(X, kept, nearest, n_det):
+    """Hypotheses sorted by the same centroid key as the detect output.
+
+    Assignment ties use this order: the lower index wins.
+    plane-detection-rootcause-2.md section 3.1.
+    """
+    owner = np.full(n_det, -1, dtype=np.int64)
+    for i, p in enumerate(kept):
+        owner[p["members"]] = i
+    found = []
+    for i, p in enumerate(kept):
+        take = (owner[nearest] == i) & (np.abs(X @ p["n"] + p["d"]) <= p["b_p"])
+        idx = np.flatnonzero(take).astype(np.int64)
+        if len(idx) < 3:
+            continue
+        c = X[idx].mean(0)
+        found.append((round(float(c[0]), 4), round(float(c[1]), 4), round(float(c[2]), 4),
+                      -int(len(idx)),
+                      {"n": np.asarray(p["n"], float), "d": float(p["d"]), "band": float(p["b_p"])}))
+    found.sort(key=lambda row: row[:4])
+    return [row[4] for row in found]
+
+
 def _best_cluster(labels, members, core):
     """Label of the cluster that holds the most core points. Noise (-1) is not a cluster."""
     if labels.size == 0 or not np.any(labels >= 0):
@@ -156,8 +267,11 @@ def _best_cluster(labels, members, core):
 def detect(X, mode, split_deg=None, seed=0):
     """Planes in X. Each item is {n, d, idx, sigma, band}; idx is int64 into X.
 
-    mode "roof" orients normals up. split_deg is the core normal angle (default 15,
-    structure_card merge_deg). Callers that omit it are unchanged.
+    mode "roof" orients normals up. The search keeps hypotheses only. Final roof
+    membership is the k-planes loop (section 3.1 of plane-detection-rootcause-2.md).
+    The returned list has labels_unsettled set when that loop hits its cap.
+    mode "room" keeps distance membership. split_deg is the core normal angle
+    (default 15, structure_card merge_deg). Callers that omit it are unchanged.
     """
     if mode not in _MODES:
         raise ValueError("mode is 'roof' or 'room'")
@@ -236,22 +350,29 @@ def detect(X, mode, split_deg=None, seed=0):
         drop[members] = True
         remaining = remaining[~drop[remaining]]
 
-    owner = np.full(len(pts), -1, dtype=np.int64)
-    for i, p in enumerate(kept):
-        owner[p["members"]] = i
-    out = []
-    for i, p in enumerate(kept):
-        take = (owner[nearest] == i) & (np.abs(X @ p["n"] + p["d"]) <= p["b_p"])
-        idx = np.flatnonzero(take).astype(np.int64)
-        if len(idx) < 3:
-            continue
-        sigma = _robust_sigma(X[idx] @ p["n"] + p["d"])
-        out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]), "idx": idx,
-                    "sigma": float(sigma), "band": float(p["b_p"])})
+    if mode == "roof":
+        hypotheses = _order_hypotheses(X, kept, nearest, len(pts))
+        out, settled = _reassign_and_refit(o3d, X, hypotheses, up, eps)
+        unsettled = not settled
+    else:
+        unsettled = False
+        owner = np.full(len(pts), -1, dtype=np.int64)
+        for i, p in enumerate(kept):
+            owner[p["members"]] = i
+        out = []
+        for i, p in enumerate(kept):
+            take = (owner[nearest] == i) & (np.abs(X @ p["n"] + p["d"]) <= p["b_p"])
+            idx = np.flatnonzero(take).astype(np.int64)
+            if len(idx) < 3:
+                continue
+            sigma = _robust_sigma(X[idx] @ p["n"] + p["d"])
+            out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]), "idx": idx,
+                        "sigma": float(sigma), "band": float(p["b_p"])})
     out.sort(key=lambda p: (round(float(X[p["idx"]].mean(0)[0]), 4),
                             round(float(X[p["idx"]].mean(0)[1]), 4),
                             round(float(X[p["idx"]].mean(0)[2]), 4),
                             -int(len(p["idx"]))))
+    out.labels_unsettled = unsettled
     return out
 
 

@@ -15,10 +15,12 @@ What it does (domain "building")
   4. planes: Open3D segment_plane, sequential, seeded (planes_o3d.py) on the roof skin.
      A voxel grid and a statistical outlier filter are used only to find the planes. Each plane is
      one seeded RANSAC call with probability 1, so every iteration runs. The core is the inliers
-     whose normals lie within --merge-deg of the plane; other points join by distance. Each plane
-     keeps the connected piece that holds the most core points. A plane steeper than
-     --max-slope-deg is dropped. Planes merge when each lies on the other's plane. There is no
-     numpy fallback.
+     whose normals lie within --merge-deg of the plane. That search produces hypotheses: leaving
+     the sampling pool is not final membership. On a roof, every point then goes to the nearest
+     hypothesis by |r|/band, the plane is refit, and that repeats until the labels settle (at most
+     10 rounds). DBSCAN keeps the largest component of each refit. A point with no plane in band
+     stays unassigned. A plane steeper than --max-slope-deg is dropped. Planes merge when each
+     lies on the other's plane. There is no numpy fallback.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -165,14 +167,19 @@ def roof_planes(R, o):
     """Open3D patches -> [n, d, idx, band], facade strips dropped, then the existing under/absorb guards.
 
     band is 3 * robust sigma of that plane (planes_o3d.detect). idx indexes R.
+    labels_unsettled on the returned list is true when the roof label loop hit its cap.
     """
+    found = planes_o3d.detect(R, "roof", split_deg=o["merge_deg"], seed=o["seed"])
+    unsettled = bool(getattr(found, "labels_unsettled", False))
     planes = []
-    for p in planes_o3d.detect(R, "roof", split_deg=o["merge_deg"], seed=o["seed"]):
+    for p in found:
         n = np.asarray(p["n"], float)
         if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip: not roof
             continue
         planes.append([n, float(p["d"]), np.asarray(p["idx"], np.int64), float(p["band"])])
-    return absorb_on_larger(R, drop_under(R, planes, o), o)
+    planes = absorb_on_larger(R, drop_under(R, planes, o), o)
+    planes.labels_unsettled = unsettled
+    return planes
 
 
 def absorb_on_larger(R, planes, o):
@@ -670,7 +677,10 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
         card["needs_review"].append("no roof surface found in the box")
         card["timing_s"] = round(time.perf_counter() - t0, 3)
         return card
-    planes = merge_coplanar(R, roof_planes(R, o), o)
+    raw = roof_planes(R, o)
+    if getattr(raw, "labels_unsettled", False):
+        card["needs_review"].append("plane labels did not settle")
+    planes = merge_coplanar(R, raw, o)
     edges = roof_graph(R, planes, o)
     card["graph"] = {"planes": [{"id": k, "tilt_deg": round(tilt_deg(n), 1), "points": int(len(idx)),
                                  "normal": [round(float(v), 4) for v in n]}
