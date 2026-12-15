@@ -1,6 +1,6 @@
 # Plane finding: second root-cause rewrite (after A2 failed)
 
-Status: research only. No finder code and no threshold was changed. The method in section 3 is for the next implementation commit, which must not start until the Ubuntu diagnostic in section 6 has confirmed sections 1.2 and 1.3. If a measured value contradicts a prediction there, this note is wrong. Rewrite it before any code.
+Status: the Ubuntu diagnostic has run. D1, the overreach gap and D4 held. D2's trace and D5 did not hold, so sections 3.2 and 3.3 are not implemented. The flat convention (1.1) and the reassign-and-refit loop (3.1) are in the finder. No threshold was changed. CI run 49539261877 then failed four structure-card tests. No third change. Measurements are in "Ubuntu results".
 
 Why this note exists: AGENTS.md says that after two failed fix attempts, stop and redo the root cause. The plane-finding fixes have now failed twice:
 - A1 + the old `detect_planar_patches` finder (CI runs 49525431199, 49525418836);
@@ -122,6 +122,8 @@ This is a plausible candidate on a hip. A2 left its numbers unchanged (σ = 0.10
 
 This is **inferred**: the CI log does not list the planes. Section 6 (D2) traces every candidate and prints its inliers and smaller extent, and which check stopped the loop. Either way, a search that a single bad candidate can end depends on the order, and so on the OS. That is a defect on its own.
 
+**Not held.** The D2 trace kept both hip ends: four planes, tilts about 30°, smaller extents about 4 m and 6 m. A fifth RANSAC call was a 24-point leftover. The search did not stop on a rejected candidate. Section 3.2 is not implemented.
+
 ### 1.4 A latent fault the fixtures do not reach: grid quantisation on steep roofs
 
 Even with the boundary exactly on the line, its samples sit on cell edges. For an intersection line at plan angle φ, a cell-edge midpoint can be up to
@@ -132,7 +134,9 @@ from the line: 0.25 m when the line is along a grid axis, 0.354 m at 45°. The h
 - 0.41 m at 50°
 - 0.59 m at 60°
 
-Both are above `step_m`. B6 passes at 50° only because its ridge lies on a cell edge (yaw 0, centred at the origin). This is **derived, not measured**. Section 6 (D5) checks it, and section 4 adds it as B9.
+Both are above `step_m`. B6 passes at 50° only because its ridge lies on a cell edge (yaw 0, centred at the origin). This is **derived, not measured**. Section 6 (D5) checks it.
+
+**Not held.** D5 stayed `building.gable` with one ridge at pitch 50° and 60°, yaw 30°, σ 0.02 m, on all five seeds. Section 3.3 is not implemented. Those gables stay known-good.
 
 ## 2. Prior art
 
@@ -155,7 +159,7 @@ No code was copied from any source.
 
 ## 3. Method (one method: hypotheses first, labels second)
 
-Name: **sequential RANSAC hypotheses + k-planes label re-estimation + a grid-aware edge test**, plus the flat convention of 1.1.
+Name: **sequential RANSAC hypotheses + k-planes label re-estimation**, plus the flat convention of 1.1. Sections 3.2 and 3.3 were predictions. The Ubuntu run did not hold them, so they are not part of the method.
 
 ### 3.1 Labels by nearest plane, refit, repeat (fixes 1.2)
 
@@ -167,7 +171,7 @@ Keep A2's hypothesis stage: seeded `segment_plane`, probability 1, k = 36,840, n
 
 After the loop, the output is the same `{n, d, idx, sigma, band}` as today. `roof_planes`, `drop_under`, `absorb_on_larger` and `merge_coplanar` stay unchanged.
 
-### 3.2 A rejected candidate does not end the search (fixes 1.3)
+### 3.2 A rejected candidate does not end the search (not held; not implemented)
 
 A candidate that fails the core, DBSCAN, `min_edge` or point checks is **not kept**. Its RANSAC inliers leave the sampling pool, and the loop goes on. The loop ends when:
 - the pool holds fewer than `MIN_PLANE_PTS` points, or
@@ -176,7 +180,7 @@ A candidate that fails the core, DBSCAN, `min_edge` or point checks is **not kep
 
 This is the CGAL / Schnabel stopping rule (`min_points`). Each rejection removes at least 3 points, so the loop always ends. No new number.
 
-### 3.3 Edge test aware of the grid (fixes 1.4; keeps `step_m`)
+### 3.3 Edge test aware of the grid (not held; not implemented; `step_m` stays)
 
   step  ⇔  median |z_a − z_b| over the boundary samples > step_m + |Δg| · q(φ)
 
@@ -206,8 +210,8 @@ Real steps must stay steps. Check on the outshot fixture (`T:136-138`):
 | band b_p | 3 · 1.4826 · MAD, floor 0.02 m | unchanged (first note 3.5) |
 | assignment | min \|r\| / b_p among planes with \|r\| ≤ b_p | k-planes (Bradley & Mangasarian 2000). No new number |
 | round cap | 10, plus a needs_review flag when reached | runtime bound only. It cannot choose a kit |
-| stop rule | pool or consensus < `MIN_PLANE_PTS` (40), or `max_planes` (12) | existing numbers. CGAL `min_points` |
-| step test | `step_m` + \|Δg\| · q(φ) | `step_m` unchanged; q(φ) is grid geometry (1.4) |
+| stop rule | pool or consensus < `MIN_PLANE_PTS` (40), or `max_planes` (12) | not implemented: D2 did not hold. A rejected candidate still ends the search |
+| step test | `step_m` + \|Δg\| · q(φ) | not implemented: D5 did not hold. The test stays `step_m` |
 | flat convention | length ≥ width, yaw in [0, 180); `yaw_period` 90 when \|L − W\| ≤ `len_m` (0.6 m) | Open3D descending-axis order; `card_check` length tolerance |
 
 Nothing here was fitted to a fixture. Every prediction in section 6 was written before the run.
@@ -228,12 +232,13 @@ Nothing here was fitted to a fixture. Every prediction in section 6 was written 
 
 The rules are general. None of them names a building.
 
-**Known-good** (must pass once 3.1–3.3 and the 1.1 convention are in):
+**Known-good** (must pass once 3.1 and the 1.1 convention are in):
 - G1, G4, G6: kept.
 - G2: every kit on 5 seeds at σ 0.02 and 0.07 m. Flat yaw follows the 1.1 convention.
 - G3: kept.
 - G5: as in 3.6.
-- **G7.** The noise sweep's every row (gable, hip, flat, outshot, stepped). At σ ≤ 0.10 m, the expected kits. At 0.15 m, the right kit or needs-review, never a wrong kit.
+- **G7.** The noise sweep's every row (gable, hip, flat, outshot, stepped). At σ ≤ 0.10 m, the expected kits. At 0.15 m, the right kit or needs-review, never a wrong kit. Outshot at σ 0.07 m is an open item (Ubuntu results): 13 of 20 seeds on the pre-change finder.
+- Steep gables at pitch 50° and 60°, yaw 30°, σ 0.02 m, five seeds, stay `building.gable` with one ridge. B6 already covers pitch 50° at yaw 0.
 
 **Known-bad** (must fail: the finder must never produce these):
 - B1–B8: kept.
@@ -241,12 +246,14 @@ The rules are general. None of them names a building.
   - **B10. Flat yaw by tie** (the measured failure (a)). A non-square flat whose card has length < width, or a yaw outside [0, 180). Five seeds, σ 0.02 m.
   - **B11. A ridge or hip read as a step because of noise** (measured failure (b)). A hip at σ ≤ 0.10 m whose edges are not exactly one ridge and four hips, over 5 seeds (the B7 rule, seeds 1–4 included).
   - **B12. A visible ridge split into two sheds** (measured failure (c)). A gable with a sampled ridge, at σ ≤ 0.15 m, giving `building.shed` (with or without the opposed-shed flag).
-- **B9. Grid steps on steep roofs** (1.4, predicted). A gable at pitch 50° and 60°, yaw 30°, σ 0.02 m, 5 seeds, that does not give exactly one ridge and the gable kit.
-- **B13. A rejected candidate ends the search** (1.3). On a hip, fewer than four sloped planes at σ ≤ 0.10 m.
+- **B9 is not a known-bad.** D5 did not hold. Steep gables stay known-good, above.
+- **B13 is not a known-bad.** D2's trace did not hold: both hip ends were detected.
 
 Each row goes into `tests/known_bad/README.md` when it is coded.
 
-## 5. Implementation brief (next commit; not this one)
+## 5. Implementation brief (superseded)
+
+Only 1.1 and 3.1 were implemented. 3.2 and 3.3 were not, because D2 and D5 did not hold. The list below is the brief as it stood before that run.
 
 Do not edit `kit_checkers.py`, `roof_kit.py`, `artifact_gate.py` or `mesh_check.py`.
 1. `planes_o3d.py`:
@@ -476,3 +483,17 @@ ls -l "$OUT"
 ```
 
 Send back: `diag.txt`, `r1.txt`, `sweep-sp.txt`, `sweep-table.txt` and `cards-linux.json`. Mark which predictions held.
+
+## Ubuntu results
+
+Measured on the A2 finder, before the flat convention and the reassign step. Files: `docs/research/data/plane-rootcause-2-ubuntu/`. Nothing here was re-run for this note.
+
+- **D1 held.** The 9 by 7 box has equal area at yaw 10 and yaw 100 (58.042 both, relative difference 0). The card stored yaw 100, length 7.036 m, width 9.022 m.
+- **Overreach held.** Hip boundary gaps were 0.388, 0.334, 0.284, 0.394 and 0.351 m, against b/cos of about 0.34–0.37 m. The gable median gap was 0.530 m, against b/cos 0.524 and 0.523 m.
+- **D4 held.** Reassign-and-refit turned the failing gable into `building.gable` in 6 rounds (edge `ridge`, gap 0.154 m) and the hip into `building.hip` in 8 rounds (edges hip, hip, ridge, hip, hip). The hip gaps after that step were 0.068, 0.105, 0.111, 0.068 and 0.089 m, all under `step_m` 0.35 m and inside the step band.
+- **D2's trace did not hold.** Both hip ends were detected on that seed (four planes kept, tilts about 30°, smaller extents about 4 m and 6 m). The fifth RANSAC call was a 24-point leftover. The card before the reassign step was `building.shed` plus needs-review, edges step, hip, ridge, step, step. Section 1.3 and method 3.2 are not confirmed.
+- **D5 did not hold.** Steep gables at pitch 50 and 60, yaw 30, σ 0.02 m, all five seeds, stayed `building.gable` with edges `['ridge']`. Section 1.4 and method 3.3 are not confirmed. Those gables stay known-good.
+- **R1** still failed 3, as expected: hip seed 0 at σ 0.10 m (edges `['step']`, two sheds), gable at 0.15 m (two sheds), and the flat yaw above. The other structure-card tests passed.
+- **Sweep.** `segment_plane` was 20/20 on every row except outshot at 0.07 m noise, which was 13/20. That row is an open item. The cause is not diagnosed.
+
+After 1.1 and 3.1 were implemented, CI run 49539261877 failed four structure-card tests on Linux, Windows and Blender. The hip, the gable at 0.15 m and the flat yaw passed, and G5 passed. A chimney lid and another small level patch became `building.flat` (119 points, tilt 0.5°, no minor patch). Outshot seed 2 at 0.07 m kept the kits and stored gable width 7.06 m. Outshot at 0.10 m was a valley. The loop keeps every refit hypothesis that still has three points, so a small level plane can grow to a part. No third change.
