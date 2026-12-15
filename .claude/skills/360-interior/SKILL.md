@@ -47,7 +47,7 @@ python3 .claude/skills/360-interior/scripts/room_planes.py \
     --up z --out wiki/r01/planes.json
 ```
 
-This is a numpy RANSAC with the same job as Open3D `PointCloud.segment_plane`. Use Open3D when it is installed; still flip normals inward and still check the floor polygon.
+Planes come from Open3D `detect_planar_patches` (`planes_o3d.py`, shared with the roof card). There is no numpy fallback. `--iterations` and `--seed` are accepted and have no effect. `--thresh` still sets the merge offset. Normals are still flipped inward, and the floor polygon is still checked.
 
 - **Level first.** Without GPS the model has no gravity, and floor / wall / ceiling are told apart by the normal's z. Level the sparse model with `colmap model_orientation_aligner` before the dense step, or pass `--up cameras` (mean up of upright frames) or `--up X,Y,Z`. A large tilted plane is reported as "not levelled". Outputs are in the levelled frame (`R_level` in planes.json); build in that frame.
 - **Give the cameras** (`--frames`, the scaled frames from step 1). Walls face the camera centres, which are inside the room. Without them the wall faces the side its floor points are on.

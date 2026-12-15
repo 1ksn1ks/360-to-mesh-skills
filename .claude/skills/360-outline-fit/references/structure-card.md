@@ -5,7 +5,7 @@ modelled, reviewed by a person, then locked. The model is built from it (`roof_k
 it after the shell and after the roof (`card_check.py`). The card holds kit names and kit numbers only: no
 location, no object-specific code.
 
-Written by [`scripts/structure_card.py`](../scripts/structure_card.py) (CPU, numpy + scipy). It reads only the
+Written by [`scripts/structure_card.py`](../scripts/structure_card.py) (CPU, numpy + scipy + open3d). It reads only the
 object's box from the cloud, in chunks, so a multi-GB splat PLY never loads whole.
 
 ```bash
@@ -47,10 +47,13 @@ python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer    
 
 1. Crop the box (plus `pad`), drop low-opacity splats, apply `--align`.
 2. Ground: histogram peak (above). Roof points: the top `top_band` of each 0.5 m cell above `min_roof_h`.
-3. Planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; the local-sampling idea of Schnabel, Wahl &
-   Klein 2007, *Efficient RANSAC for point-cloud shape detection*), each plane cut to its largest connected patch.
-   A refitted plane steeper than `max_slope_deg` is a facade strip; a patch stacked under a larger patch in the
-   same plan cells (a wall top under an eave) is not roof. Coplanar neighbours merge.
+3. Planes: Open3D `detect_planar_patches` (Araújo & Oliveira 2020; [`planes_o3d.py`](../scripts/planes_o3d.py)).
+   A voxel grid and a statistical outlier filter are used only to find the patches. Inliers come from the full
+   roof cloud, within 3 robust-sigma of each plane, and each plane keeps its largest DBSCAN cluster. A plane
+   steeper than `max_slope_deg` is a facade strip; a patch stacked under a larger patch in the same plan cells
+   (a wall top under an eave) is not roof. Coplanar neighbours merge. There is no numpy fallback.
+   Run 49409886034 failed the eave check and the hip at 7 cm of noise. The finder is frozen; the cause is in
+   `docs/research/plane-detection-open3d.md`.
 4. Roof topology graph: patches that touch on the grid share an edge, typed from the two planes (level convex =
    ridge, sloped convex = hip, concave = valley, a height jump = step). This is the roof-topology-graph idea of
    Verma, Kumar & Hsu 2006 (*3D building detection and modeling from aerial LIDAR data*, CVPR), Oude Elberink &
@@ -63,7 +66,9 @@ python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer    
    is `null` with the reason. A shed whose high side meets a taller volume becomes that volume's outshot.
 6. Wall footprint from facade points under the roof; overhangs = roof rectangle minus walls.
 
-Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entry 74).
+Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entries 89, 90 and 91).
+Plane-finding numbers (voxel, radius cap, min edge, DBSCAN, the 3-sigma band) are in
+`docs/research/plane-detection-open3d.md`, not in `DEFAULTS`.
 
 ## Checked after the shell and the roof
 

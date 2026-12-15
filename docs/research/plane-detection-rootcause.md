@@ -1,6 +1,6 @@
 # Plane finding: root cause rewritten after two failed fixes
 
-Status: method chosen, not implemented. Grok implements (brief in section 5); Qwen runs the Ubuntu block (section 6).
+Status: A2 (512e1ce, seeded Open3D `segment_plane`, section 3.3) failed CI run 49527839864. Linux, Windows and the Blender job each failed the same three structure-card tests (section 1.0). Research-first passed. G5 passed. The Blender card check on built models passed. `test_scene_classify.py` did not run, because the Linux job stops at the structure-card step. Thresholds were not retuned. No third finder. A1 (44b883d) is the harness: a private generator per fixture, five seeds per shape, roof width (q98−q2)/0.96, and a cross-OS compare of kits and numbers. A1 CI runs 49525431199 and 49525418836 failed on the old finder. B4 passed (`test_gable_numbers`). B6, B7, B8, the hip kit, G2 and G3 failed. G5 agreed on run 49525431199 and disagreed on run 49525418836 (hip kits). Grok implements (brief in section 5); Qwen runs the Ubuntu block (section 6).
 Fix attempts: 2 on the Open3D finder (PR 23: normal split, run 49408202802; full-cloud gather, run 49409886034). Both are recorded in [plane-detection-open3d.md](plane-detection-open3d.md) on branch `card-shell-impl` (commit f7dc894b2e1297507f7ff9dbb5b8bd23dc67e0eb). This note is the rewrite that AGENTS.md requires before a third attempt. It replaces section 1 of that note. The rest of that note still applies (voxel, normal radius, MAD band, DBSCAN, missing-Open3D exit 2).
 
 Code read: `planes_o3d.py`, `structure_card.py` and `tests/test_structure_card.py` at bd41ba36616e3b0f367f8a0040adba2f9ead9f5d, `.github/workflows/ci.yml` at the same commit, and Open3D v0.20.0 C++ sources. Line numbers below are at bd41ba3 unless marked "Open3D".
@@ -8,6 +8,20 @@ Code read: `planes_o3d.py`, `structure_card.py` and `tests/test_structure_card.p
 The job logs of runs 49408202802, 49409886034, 49409892442, 49411368058 and 49411380700 need repository admin rights to download. The values below come from the log lines quoted in f7dc894 and from the jobs API (job names, runner labels, failed steps), which is public.
 
 ## 1. Root cause
+
+### 1.0 What A2 measured (512e1ce, CI run 49527839864)
+
+The finder in section 3.3 ran. It is not accepted. Each of the three jobs printed `FAILED: 3`. The other structure-card tests passed on all three, including B4, B6, B8, G1, G3, G4, the hip kit, and the gable and hip rows of G2. The three failures are the card graph and one yaw tie on planes this finder returned. G4 passed, so the call is seeded and stable inside one process. They are not a crash or a bad index.
+
+1. **Flat yaw, G2, seed 0, σ = 0.02 m.** All three jobs: `yaw_deg` 100, length 7.036, width 9.022, `wall_h` 3.891. The fixture is yaw 10, length 9, width 7. The sides match with the axes swapped. `min_area_yaw` (structure_card.py:433 at 512e1ce) keeps the first yaw in 0..179 whose 2–98 box area is strictly smaller. A 9×7 rectangle has the same area at yaw 10 and yaw 100, and 0.02 m of noise picks one of them. Section 5 left `min_area_yaw` unchanged. G5 passed because both operating systems wrote this same card.
+
+2. **Hip edges, B7, seed 0, σ = 0.10 m.** The test requires one ridge and four hip edges. Linux and Blender: edges `['step']`, kits `['building.shed', 'building.shed']`. Windows: edges `['step', 'step', 'ridge', 'step', 'hip']`, kits `['building.shed', 'needs-review']`. That same seed at σ ≤ 0.07 m passed on every job. `edge_type` (structure_card.py:270 at 512e1ce) returns `step` when the median height gap on the shared boundary is above `step_m` 0.35 m. `components` joins ridge, hip, valley and coplanar only, so a step splits volumes (structure_card.py:392). A group of one sloped plane is a shed (structure_card.py:464). A hip needs four planes, at least one ridge and at least two hips (structure_card.py:471). The two operating systems disagree on the graph, which section 1.2 already says follows from `std::uniform_int_distribution`. Both graphs fail the hip edge count.
+
+3. **Gable at σ = 0.15 m, noise sweep.** All three jobs: kits `['building.shed', 'building.shed']`. The test allows the gable kit or needs-review at 0.15 m, and it rejects a set kit outside the gable. Two sheds are two groups of one sloped plane (structure_card.py:464). They were not one group joined by one ridge (structure_card.py:469). On the old finder this assertion did not fail: A1's noise-sweep failure was the hip at 0.10 m, later in the same test.
+
+`step_m`, the band, `min_edge`, k and `min_area_yaw` stay as specified in section 3. Changing them to pass these three checks would be tuning. A third finder is not the next step.
+
+Sections 1.1–1.5 below are the earlier defects. A1 and A2 were written from them. They are not the failure in run 49527839864.
 
 Five separate defects. Two are in the tests, two in the finder, one in a measurement. Each symptom is assigned to one of them below.
 
@@ -281,7 +295,7 @@ Work on top of `card-shell-impl` (PR 23). Two commits, each pushed and checked b
    - A finder that cannot be imported is reported as `not installed`, never as a failure of the shape.
    - `tests/compare_cards.py A B` compares two dumps with the G5 tolerances and exits 1 on any difference.
 
-If A2 fails CI, stop after the second failed fix and rewrite this note's section 1 (AGENTS.md).
+A2 failed CI (section 1.0). This section 1 is the rewrite AGENTS.md requires before any further attempt. No third finder was started.
 
 ## 6. Run on Ubuntu
 

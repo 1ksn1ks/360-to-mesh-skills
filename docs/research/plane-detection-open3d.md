@@ -1,7 +1,7 @@
 # Plane finding with Open3D instead of hand-written RANSAC
 
-Status: method chosen, spec only (Grok implements, Qwen tests on Ubuntu). Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A.
-Fix attempts: the hand-written roof RANSAC had six CI rounds (settings log 74, 74b–74f). That is past the two-attempt rule, so this note rewrites the root cause instead of trying a seventh fix.
+Status: superseded by [plane-detection-rootcause.md](plane-detection-rootcause.md). Code below is a3b5eb600e508029dd0efdb6c4574af036678624, then 941b28ace24e59403c559e742e77f878547dacae, then bd41ba36616e3b0f367f8a0040adba2f9ead9f5d. Run 49409886034 failed. Implementation spec: [card-shell-spec.md](card-shell-spec.md), part A.
+Fix attempts: the hand-written roof RANSAC had six CI rounds (settings log 74, 74b–74f), which is why this note replaced it. The Open3D finder then had two failed fixes (normal split, run 49408202802; full-cloud inliers, run 49409886034). The root cause is rewritten in plane-detection-rootcause.md. That note chooses the next change. The thresholds in this file are not retuned.
 
 Line numbers are at main f064657.
 
@@ -130,7 +130,81 @@ The `--seed`, `--iterations` and `--thresh` flags of `room_planes.py` stay accep
 - **Very high noise.** Above σ̂ ≈ r_max/10 (0.12 m on roofs) normals are unreliable. Rule: the card may lose a volume to review; it must never name a wrong kit (test G2).
 - **Curved roofs** (domes, barrel vaults) become many small patches or none, and the card says needs-review. Same as today.
 - **Old Linux.** The Linux wheels need glibc ≥ 2.35 (Ubuntu 22.04 or newer). Windows and macOS are fine. If `import open3d` fails, the scripts exit 2 with the install line. There is no silent numpy fallback, so there is one plane finder to test.
-- **Thread order.** Normals and neighbour search run on TBB threads. If two runs on one input differ, the CI repeat test (G4) fails, and the fix is `o3d.utility.set_verbosity_level` plus a single thread (`OMP_NUM_THREADS=1`) in the test, not a tolerance.
+- **Thread order.** Normals and neighbour search run on TBB threads. G4 compares two calls in one process and passed on both jobs of run 49409886034. The same commit still disagrees between the no-Blender job and the Blender job. `OMP_NUM_THREADS=1` and `set_verbosity_level(Error)` do not remove that. See the stop section.
+- **A symmetric fold.** The planarity test can accept a whole gable as one plane. A normal split and a later gather from the whole cloud were both tried. Run 49409886034 is still red. Rooms are not split.
+
+### Correction after CI run 49406002470
+
+The spec's step 5 calls `detect_planar_patches(60, 75, 0.75, ...)`. That call is still made. It is not a sufficient segmentation for a roof.
+
+**Seen.** Run 49406002470, Blender job, `tests/test_structure_card.py --blender` (Open3D imported; the no-Blender job did not, see below):
+- `test_gable_numbers` (σ = 0.02 m) returned `['building.flat']`.
+- `test_hip_and_flat` returned `['building.flat']`.
+- `test_gable_with_outshot_and_stepped_flats` returned `['building.flat', 'building.outshot']`.
+- `test_known_bad_noise_above_fixed_limit_finds_planes` (σ = 0.07 m, same gable) returned `building.gable`.
+- `test_deterministic` passed.
+
+**Cause.** Open3D `PointCloud::DetectPlanarPatches` (`cpp/open3d/geometry/PointCloudPlanarPatchDetection.cpp`):
+- `IsNormalValid` keeps a patch when the lower tail of |n · n_plane| is above `cos(normal_variance_threshold_deg)`. Both slopes of a symmetric gable make the same angle with the horizontal, so a single horizontal fit has |n · up| = cos(pitch) for every slope point. At pitch 35°, that is about 0.82, which is above cos(60°) = 0.5. The patch passes.
+- `IsDistanceValid` keeps it when thickness / edge is below the value set by `cos(coplanarity_deg)`. cos(75°) is about 0.26. A 10 m gable's rise fits under that.
+- At σ = 0.07 m the normal tail falls through 0.5, the single patch is rejected, and the two slopes are found. That is why the 7 cm case passed and the clean gable failed.
+
+`planes_o3d.detect` then fits one plane to that patch. The least-squares plane of a symmetric gable is level, so the card says `building.flat`.
+
+**Change.** Do not retune 60 or 75. After the nearer-plane step, a roof patch is split by its point normals. Two points stay in one group when |n_a · n_b| ≥ cos(split_deg). split_deg is `structure_card` `merge_deg` (15°), the cap that already keeps a hip and a lean-to from becoming one surface. Each group is refit, its own band is 3 × 1.4826·MAD of that group, then DBSCAN keeps the largest cluster as before. Rooms are not split. No new number.
+
+**Also seen.** The no-Blender job printed `pip install open3d` and exited 2 in the first `detect` call. `import open3d` raises `ImportError` when `libGL.so.1` is missing. The Blender job installs `libgl1` and `libegl1` (ci.yml, the Blender apt line). The no-Blender job did not. Run 49406266079 on main failed the same way on `libEGL.so.1`, and Open3D 0.20 also loads `libusb-1.0`. The spec said CI needed no workflow change. That is wrong on this runner image: the no-Blender job installs `libegl1`, `libgl1`, `libusb-1.0-0` and `libglib2.0-0` before pip. `require_open3d` prints the `ImportError` text and then `pip install open3d`.
+
+### Correction after CI run 49408202802
+
+The normal split is necessary and not sufficient. This is the second fix. 60, 75 and `merge_deg` stay as they are.
+
+**Seen.** Run 49408202802, Blender job (Open3D imported). The no-Blender job exited 2 on `libEGL.so.1`; that library is installed by the merge with main.
+- `test_gable_numbers` named `building.gable` at pitch 34.99° and yaw 30.01°. `eave_over` was 0.231 m (the 0.1 m check wants 0.4 m). `gable_over` was 0.164 m.
+- `test_gable_with_outshot_and_stepped_flats`, `test_opposed_sheds_are_flagged` and `test_known_bad_noise_above_fixed_limit_finds_planes` passed. `test_deterministic` passed.
+- `test_hip_and_flat` returned four planes joined only by hip edges, so the kit was needs-review. `ridge_ok` (`structure_card.py`) did not add a ridge.
+- `test_l_plan_is_needs_review` returned two gables joined by step edges.
+- `test_noise_sweep` at 2 cm returned three planes and two ridges.
+- `test_small_patches_are_not_parts` named the gable and left `minor_patches` empty.
+
+**Cause.** `detect_planar_patches` still returns one thick patch for a symmetric fold. The split fits each face on that patch's points only (`planes_o3d.py`, the piece loop). The patch's in-plane extent is the region that satisfied the horizontal planarity test. The eaves are on the slope and outside that region, so they never enter the face. `volume_part` then measures the overhang from a roof that stops short of the eave (`structure_card.py`, `extent` on the face points). The same missing strip is the ridge and the valley: `ridge_ok` (`structure_card.py`) requires the top of each face to reach the intersection within 0.4 m, and a hip with no ridge is not a hip. Points whose normals fall between the faces become a third plane; when it survives, the gable has two ridges. A chimney inside the thick patch is grouped with those normals and dropped when DBSCAN keeps the largest cluster. Run 49409886034 disproved the missing-strip account of the eave: gathering the whole cloud left `eave_over` at 0.241 m. See the stop section.
+
+**Attempt (the second fix).** After each face is fit, its inliers are taken from the whole cloud passed into `detect`, within that face's own band (3 × 1.4826·MAD). A point inside two bands goes to the nearer plane. DBSCAN then keeps the largest cluster of that face, as before. The band is still measured, not typed. Rooms are unchanged. Run 49409886034 tested this attempt. It failed. The comment at `planes_o3d.py:218-220` still states the hypothesis. That comment stays, because a third edit of the file is not allowed.
+
+### Stopped after CI run 49409886034
+
+This is failed fix attempt 2. `planes_o3d.py` is left at bd41ba36616e3b0f367f8a0040adba2f9ead9f5d. 60, 75, `merge_deg` (15°), the 0.1 m overhang check, the measured band, min edge 1.0 m, voxel 0.1 m and DBSCAN eps 1.0 m are not retuned.
+
+**Seen.** Push run [49409886034](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49409886034), commit bd41ba36616e3b0f367f8a0040adba2f9ead9f5d. Both jobs imported Open3D. Each failed three tests in `tests/test_structure_card.py`.
+
+No-Blender job [152081963074](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49409886034/job/152081963074):
+- `test_gable_numbers` named the gable. The assertion message is the params dict: `eave_over` 0.241 m, `wall_h` 2.753 m, `gable_over` 0.142 m, pitch 34.98°, yaw 29.98°, length 10.02 m, width 6.041 m. The 0.1 m check wants 0.4 m.
+- `test_hip_and_flat` returned `['needs-review']`.
+- `test_noise_sweep` failed on the hip at σ = 0.07 m: `5 planes with edges ['hip', 'hip', 'hip', 'hip', 'ridge', 'ridge']`.
+- Passed on this job: `test_l_plan_is_needs_review`, `test_gable_with_outshot_and_stepped_flats`, `test_small_patches_are_not_parts`, `test_known_bad_noise_above_fixed_limit_finds_planes`, `test_opposed_sheds_are_flagged`, `test_deterministic`, `test_card_check_on_built_models`.
+
+Blender job [152081962978](https://github.com/1ksn1ks/360-to-mesh-skills/actions/runs/49409886034/job/152081962978):
+- `test_gable_numbers` returned `['needs-review']`. The log has no review reason and no overhang.
+- `test_noise_sweep` failed with the same hip message: 5 planes, four hip edges and two ridges.
+- `test_small_patches_are_not_parts` returned kits `['building.flat', 'building.gable']`. The third plane is tilt 0.4°, 120 points, normal about `[0.0008, -0.0067, 1.0]`. The two slopes are tilt 35.0° (2667 points) and 35.1° (2358 points).
+- Passed on this job: `test_hip_and_flat`, `test_l_plan_is_needs_review`, `test_gable_with_outshot_and_stepped_flats`, `test_known_bad_noise_above_fixed_limit_finds_planes`, `test_opposed_sheds_are_flagged`, `test_deterministic`, `test_card_check_on_built_models`.
+
+The two jobs disagree on the clean gable, the clean hip and the chimney. They agree on the hip at 0.07 m.
+
+**Cause.** The second fix assumed the eave points were already on the face and only missing from the parent patch's index set. The code does what that assumption asked:
+
+- `structure_card.build_card` passes `R = top_points(...)` into the roof finder (`structure_card.py:575`, `top_points` at `:133-147`).
+- Each face is fit on the parent patch's points, and the band is 3 × 1.4826·MAD of that group only (`planes_o3d.py:218-223`).
+- Inliers are then every point of that cloud inside the band; a point in two bands goes to the nearer plane (`planes_o3d.py:224-229`). DBSCAN keeps the largest cluster and the plane is refit (`:234-249`).
+- `eave_over` is `(roof_wid - width) / 2` (`structure_card.py:490`). Roof extent is the 2–98 percentile (`extent` at `:413-415`). Wall extent is the 5–95 percentile (`:481`).
+
+On the no-Blender job the named pitch is 34.98°. The short overhang is a short set of roof points, and the reported tilt is the fixture's pitch. `eave_over` moved from 0.231 m (run 49408202802) to 0.241 m. The gather added about a centimetre and left the value outside 0.4 ± 0.1 m. The log does not separate "the eave cell was dropped by `top_points`" from "the eave point sits outside the measured band". Both filters stay as they are. Widening either one would be a new number and a third attempt.
+
+The hip at σ = 0.07 m is five planes on both jobs, so `volume_part` takes the final branch (`structure_card.py:458-459`) and the kit is null. A hip needs four planes, one ridge and two hips (`:456-457`). The clean hip is a hip on the Blender job and needs-review on the no-Blender job. G4 only compares two calls inside one process, and it passed on both jobs. A kit that is a gable on one runner and needs-review on the other is not a band to tighten.
+
+The chimney fixture places 60 points (`tests/test_structure_card.py:256`). The Blender job kept a level plane of 120 points and a separate `building.flat` part beside the gable. Two kits means two components, and the flat one's cell area reached `min_part_m2` (`structure_card.py:591-598`, default 6.0 m² at `:58`) instead of staying in `minor_patches`. `absorb_on_larger` (`:177-195`) did not dissolve that level plane. The no-Blender job passed the same test. `step_m` (0.35 m) and `min_part_m2` stay.
+
+**Superseded.** Further edits follow [plane-detection-rootcause.md](plane-detection-rootcause.md). The thresholds in this file are not retuned. Parts B and C do not start from this note.
 
 ## 4. Tests
 

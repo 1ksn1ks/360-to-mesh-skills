@@ -4,3 +4,4 @@ numpy>=1.21
 Pillow>=9.0                    # metric-grid toolkit, contact sheets, gate image decode, sections
 scipy>=1.8                     # outline fit (least squares, distance transforms)
 opencv-python-headless>=4.6    # outline fit (gradients, Canny), critic sheets
+open3d>=0.19                    # plane finding (structure_card, room_planes); 0.19 draws RANSAC samples before the parallel loop

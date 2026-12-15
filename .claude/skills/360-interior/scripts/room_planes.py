@@ -4,8 +4,9 @@
     room_planes.py --points room.npz --out wiki/r01/planes.json
                    [--frames wiki/r01/frames_metric.json] [--up z|cameras|X,Y,Z] [--seed 0] [--json]
 
-RANSAC planes (the same family as Open3D PointCloud.segment_plane; this file is the numpy fallback
-so a scene does not need Open3D). Near-coplanar fragments of one wall are merged.
+Planes come from Open3D detect_planar_patches (planes_o3d.py, shared with the roof card).
+There is no numpy fallback: a missing Open3D exits 2 with "pip install open3d". Near-coplanar
+fragments of one wall are still merged. --iterations and --seed are accepted and have no effect.
 
 Up. Without GPS the SfM frame has no gravity, so "z is up" is an assumption. --up z (default) trusts
 it. Better: level the model first with `colmap model_orientation_aligner`, or pass --up cameras
@@ -25,7 +26,7 @@ walls, no two consecutive walls are parallel (a missing wall), and the outline d
 Needs review: no floor, no ceiling, a polygon that does not close, tilted planes (the cloud is not
 levelled), or a ceiling height outside --min-height..--max-height metres (scale not applied, or a
 table / shelf taken for the floor). Do not invent the missing plane.
-Exit 0 when nothing needs review, 1 otherwise, 2 usage. numpy.
+Exit 0 when nothing needs review, 1 otherwise, 2 usage or Open3D missing. numpy + open3d.
 """
 import argparse
 import json
@@ -34,6 +35,11 @@ import os
 import sys
 
 import numpy as np
+
+_OUTLINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "360-outline-fit", "scripts"))
+if _OUTLINE not in sys.path:
+    sys.path.insert(0, _OUTLINE)
+import planes_o3d  # noqa: E402
 
 
 def load_points(path):
@@ -108,44 +114,18 @@ def fit_plane(pts):
     return n, float(-np.dot(n, c)), c
 
 
-def ransac_planes(points, iterations=400, thresh=0.02, min_inliers=80, seed=0):
-    """Largest leftover plane, repeatedly. Normals are not oriented yet. Each plane keeps its inliers."""
-    rng = np.random.default_rng(seed)
-    left = np.asarray(points, float).copy()
-    planes = []
-    while len(left) >= min_inliers:
-        best_n = best_mask = None
-        best_count = 0
-        n_pts = len(left)
-        iters = iterations if n_pts < 20000 else max(iterations, 800)
-        for _ in range(iters):
-            idx = rng.choice(n_pts, 3, replace=False)
-            tri = left[idx]
-            nrm = np.cross(tri[1] - tri[0], tri[2] - tri[0])
-            ln = np.linalg.norm(nrm)
-            if ln < 1e-8:
-                continue
-            nrm = nrm / ln
-            d = float(-np.dot(nrm, tri[0]))
-            dist = np.abs(left @ nrm + d)
-            count = int((dist < thresh).sum())
-            if count > best_count:
-                best_count = count
-                best_n = nrm
-                best_mask = dist < thresh
-        if best_n is None or best_count < min_inliers:
-            break
-        inl = left[best_mask]
-        nrm, d, c = fit_plane(inl)
-        dist = np.abs(left @ nrm + d)
-        keep = dist < thresh
-        if int(keep.sum()) < min_inliers:
-            break
-        inl = left[keep]
-        nrm, d, c = fit_plane(inl)
-        planes.append({"normal": nrm, "d": d, "centroid": inl.mean(0), "inliers": int(len(inl)), "points": inl})
-        left = left[~keep]
-    return planes
+def planes_from_o3d(pts):
+    """Room planes as the dicts the rest of this file already uses. Normals are not oriented yet."""
+    pts = np.asarray(pts, float)
+    out = []
+    for p in planes_o3d.detect(pts, "room"):
+        idx = np.asarray(p["idx"], np.int64)
+        if len(idx) < 3:
+            continue
+        Q = pts[idx]
+        n = np.asarray(p["n"], float)
+        out.append({"normal": n, "d": float(p["d"]), "centroid": Q.mean(0), "inliers": int(len(Q)), "points": Q})
+    return out
 
 
 def merge_coplanar(planes, angle_deg=5.0, offset=0.06):
@@ -366,8 +346,9 @@ def extract(points, iterations=400, thresh=0.02, min_inliers=80, seed=0, up=None
     if cams is not None:
         cams = cams @ R.T
 
-    raw = merge_coplanar(ransac_planes(pts, iterations=iterations, thresh=thresh, min_inliers=min_inliers, seed=seed),
-                         offset=max(3 * thresh, 0.03))
+    # iterations, seed and min_inliers are accepted so callers do not break. Open3D does not sample.
+    _ = (iterations, seed, min_inliers)
+    raw = merge_coplanar(planes_from_o3d(pts), offset=max(3 * thresh, 0.03))
     centroid = pts.mean(0)
     horiz = [p for p in raw if abs(float(p["normal"][2])) >= 0.75]
     floor_xy = None
@@ -449,6 +430,9 @@ def main(argv=None):
     ap.add_argument("--max-height", type=float, default=8.0)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    print("room_planes: --iterations no effect (Open3D)", file=sys.stderr)
+    print("room_planes: --seed no effect (Open3D)", file=sys.stderr)
+    planes_o3d.require_open3d()
     if a.out and "raw" in os.path.normpath(a.out).split(os.sep):
         print("room_planes: refusing to write under raw/", file=sys.stderr)
         return 2

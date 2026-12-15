@@ -12,11 +12,13 @@ What it does (domain "building")
   2. ground: the densest low level in the box (the outline-fit ground rule), unless --ground-z is given.
   3. roof surface: per --cell the top points (within --top-band of the cell's high percentile) above ground +
      --min-roof-h; facade points stay for step 6.
-  4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
-     least-squares refit. A hypothesis is scored only on cells with a normal within --normal-deg
-     (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5). A cell with no normal does not vote.
-     The winning plane then keeps every point within the distance threshold, so the eave is not dropped.
-     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
+  4. planes: Open3D segment_plane, sequential, seeded (planes_o3d.py) on the roof skin.
+     A voxel grid and a statistical outlier filter are used only to find the planes. Each plane is
+     one seeded RANSAC call with probability 1, so every iteration runs. The core is the inliers
+     whose normals lie within --merge-deg of the plane; other points join by distance. Each plane
+     keeps the connected piece that holds the most core points. A plane steeper than
+     --max-slope-deg is dropped. Planes merge when each lies on the other's plane. There is no
+     numpy fallback.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -33,7 +35,8 @@ Out: structure.json, a generic schema (360-outline-fit/references/structure-card
   {schema, domain, id, scale {source, residual, confidence}, up, ground_z, review {status, by, at},
    parts [{id, kit, params, parent, joint, symmetry, fit {inlier_rms, uncovered, ...}}], graph {...}, needs_review}
 params hold only numbers the kit accepts (metres, degrees); a part with kit null needs review.
-Exit 0 = card written (even with needs-review parts), 1 = no roof found, 2 = bad input. numpy + scipy.
+Exit 0 = card written (even with needs-review parts), 1 = no roof found, 2 = bad input or Open3D missing
+(pip install open3d). numpy + scipy + open3d.
 """
 import argparse
 import datetime
@@ -41,14 +44,17 @@ import json
 import math
 import os
 import sys
+import time
 
 import numpy as np
 from scipy import ndimage
 
+import planes_o3d
+
 SCHEMA = "structure-card/1"
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, ransac_thr=0.12, ransac_iter=400, min_plane_pts=40,
-                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, normal_deg=12.0, normal_rms=0.05, merge_deg=15.0, merge_off=0.25,
+DEFAULTS = dict(cell=0.5, pad=1.0, min_roof_h=2.0, top_band=0.6, min_plane_pts=40,
+                max_planes=12, flat_deg=5.0, max_slope_deg=70.0, merge_deg=15.0, merge_off=0.25,
                 merge_gap=2.0, step_m=0.35,
                 level_deg=10.0, wall_band=0.4, default_overhang=0.35, slab=0.15, min_part_m2=6.0, oppose_gap=2.0, min_explained=0.6, seed=0)
 
@@ -155,110 +161,17 @@ def tilt_deg(n):
     return math.degrees(math.acos(min(1.0, abs(float(n[2])))))
 
 
-def grid_components(Q, cell):
-    """connected components of the points' grid cells -> label per point."""
-    ij = np.floor(Q[:, :2] / cell).astype(np.int64)
-    lo = ij.min(0)
-    ij -= lo
-    occ = np.zeros(tuple(ij.max(0) + 1), bool)
-    occ[ij[:, 0], ij[:, 1]] = True
-    lab, n = ndimage.label(occ, structure=np.ones((3, 3)))
-    return lab[ij[:, 0], ij[:, 1]], n
+def roof_planes(R, o):
+    """Open3D patches -> [n, d, idx, band], facade strips dropped, then the existing under/absorb guards.
 
-
-def cell_normals(Q, cell, planar_rms):
-    """upward normal per point from its grid cell. NaN when the cell is too small, a line, or not one plane.
-
-    A ridge cell holds two slopes, so its normal must not vote. Schnabel, Wahl and Klein 2007 accept a plane
-    only when its normal agrees with the support; Xu, Jiang, Shan, Zhang and Li 2016 (Remote Sensing 8(1):5,
-    CC BY) write the same hard test as distance and normal angle together. Their weight functions are not used.
+    band is 3 * robust sigma of that plane (planes_o3d.detect). idx indexes R.
     """
-    ij = np.floor(Q[:, :2] / cell).astype(np.int64)
-    order = np.lexsort((ij[:, 1], ij[:, 0]))
-    ij_s = ij[order]
-    starts = np.flatnonzero(np.r_[True, np.any(ij_s[1:] != ij_s[:-1], axis=1)])
-    ends = np.r_[starts[1:], len(Q)]
-    cn = np.full((len(Q), 3), np.nan)
-    for s, e in zip(starts, ends):
-        sel = order[s:e]
-        if len(sel) < 6:
-            continue
-        pts = Q[sel]
-        c = pts.mean(0)
-        _, sv, vt = np.linalg.svd(pts - c, full_matrices=False)
-        if sv[1] < 0.05:                                     # a line: the normal is not observable
-            continue
-        n = vt[2]
-        if n[2] < 0:
-            n = -n
-        if np.sqrt(np.mean((pts @ n - float(n @ c)) ** 2)) > planar_rms:
-            continue
-        cn[sel] = n
-    return cn
-
-
-def with_normal(cn, idx, n, cos_thr):
-    """points whose cell normal is known and within the angle gate.
-
-    A missing normal is not a vote (Xu et al. 2016: distance and normal angle are both required).
-    The eave is kept afterwards by the distance test, not here.
-    """
-    if not len(idx):
-        return idx
-    dots = cn[idx] @ (n / max(np.linalg.norm(n), 1e-12))
-    known = np.isfinite(cn[idx, 0])
-    return idx[known & (np.abs(dots) >= cos_thr)]
-
-
-def ransac_planes(R, o, rng):
-    """sequential RANSAC with local seeds -> list of (n, d, point indices). Each plane is cut to its largest
-    connected patch on the grid, so one plane never spans two separate roofs."""
-    cos_thr = math.cos(math.radians(o["normal_deg"]))
-    left = np.arange(len(R))
     planes = []
-    while len(left) >= o["min_plane_pts"] and len(planes) < o["max_planes"]:
-        Q = R[left]
-        cn = cell_normals(Q, o["cell"], o["normal_rms"])
-        best = None                                                 # (score, normal, distance inliers)
-        for _ in range(o["ransac_iter"]):
-            s = rng.integers(len(Q))
-            near = np.flatnonzero(np.abs(Q[:, :2] - Q[s, :2]).max(1) < 3.0)
-            if len(near) < 3:
-                continue
-            tri = Q[rng.choice(near, 3, replace=False)]
-            n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
-            nn = np.linalg.norm(n)
-            if nn < 1e-9:
-                continue
-            n = n / nn
-            if n[2] < 0:
-                n = -n
-            if tilt_deg(n) > o["max_slope_deg"]:
-                continue
-            dist_inl = np.flatnonzero(np.abs((Q - tri[0]) @ n) < o["ransac_thr"])
-            score = len(with_normal(cn, dist_inl, n, cos_thr))       # a cell with no normal does not vote
-            if best is None or score > best[0]:
-                best = (score, n, dist_inl)
-        if best is None or best[0] < o["min_plane_pts"]:
-            break
-        agree = with_normal(cn, best[2], best[1], cos_thr)
-        n, d = fit_plane(Q[agree if len(agree) >= 3 else best[2]])
-        inl = np.flatnonzero(np.abs(Q @ n + d) < o["ransac_thr"])    # the winning plane keeps every point on it
-        if len(inl) < o["min_plane_pts"]:
-            left = np.delete(left, best[2][: max(1, len(best[2]) // 10)])
+    for p in planes_o3d.detect(R, "roof", split_deg=o["merge_deg"], seed=o["seed"]):
+        n = np.asarray(p["n"], float)
+        if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip: not roof
             continue
-        lab, nlab = grid_components(Q[inl], o["cell"])
-        if nlab > 1:
-            inl = inl[lab == np.bincount(lab)[1:].argmax() + 1]
-        if len(inl) < o["min_plane_pts"]:
-            left = np.delete(left, best[2][: max(1, len(best[2]) // 10)])
-            continue
-        n, d = fit_plane(Q[inl])
-        if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip after the refit: not roof
-            left = np.delete(left, inl)
-            continue
-        planes.append([n, d, left[inl]])
-        left = np.delete(left, inl)
+        planes.append([n, float(p["d"]), np.asarray(p["idx"], np.int64), float(p["band"])])
     return absorb_on_larger(R, drop_under(R, planes, o), o)
 
 
@@ -280,7 +193,7 @@ def absorb_on_larger(R, planes, o):
         for j in order:
             Q = R[planes[j][2]]
             nj, dj = planes[j][0], planes[j][1]
-            thr = o["step_m"] if tilt_deg(nj) < o["flat_deg"] else o["ransac_thr"]
+            thr = o["step_m"] if tilt_deg(nj) < o["flat_deg"] else planes[j][3]
             safe = []
             for i in range(len(planes)):
                 if i == j:
@@ -301,7 +214,7 @@ def absorb_on_larger(R, planes, o):
                 if not len(take):
                     continue
                 idx = np.r_[planes[i][2], planes[j][2][take]]
-                planes[i] = [planes[i][0], planes[i][1], idx]
+                planes[i] = [planes[i][0], planes[i][1], idx, planes[i][3]]
             del planes[j]
             changed = True
             break
@@ -312,13 +225,13 @@ def drop_under(R, planes, o):
     """a patch whose points sit under another, larger patch's plane inside that patch's extent (wall tops, the
     soffit side of an eave, a gutter) is not a roof face."""
     cell = o["cell"]
-    cells = [set(map(tuple, np.floor(R[idx, :2] / cell).astype(np.int64))) for _, _, idx in planes]
+    cells = [set(map(tuple, np.floor(R[idx, :2] / cell).astype(np.int64))) for _n, _d, idx, _band in planes]
     keep = []
-    for i, (n, d, idx) in enumerate(planes):
+    for i, (n, d, idx, band) in enumerate(planes):
         Q = R[idx]
         ij = np.floor(Q[:, :2] / cell).astype(np.int64)
         under = False
-        for j, (n2, d2, idx2) in enumerate(planes):
+        for j, (n2, d2, idx2, _band2) in enumerate(planes):
             if j == i or len(idx2) <= len(idx):
                 continue
             inside = np.array([(a, b) in cells[j]
@@ -327,7 +240,7 @@ def drop_under(R, planes, o):
                 under = True
                 break
         if not under:
-            keep.append([n, d, idx])
+            keep.append([n, d, idx, band])
     return keep
 
 
@@ -342,7 +255,7 @@ def label_grid(R, planes, cell):
     shape = tuple(ij.max(0) - lo + 1)
     lab = np.full(shape, -1, np.int32)
     votes = {}
-    for k, (_n, _d, idx) in enumerate(planes):
+    for k, (_n, _d, idx, _band) in enumerate(planes):
         for i, j in ij[idx] - lo:
             votes.setdefault((i, j), []).append(k)
     for (i, j), ks in votes.items():
@@ -375,7 +288,7 @@ def edge_type(pa, pb, boundary_xy, o):
 
 def roof_graph(R, planes, o, pair=True):
     lab, lo = label_grid(R, planes, o["cell"])
-    cents = [R[idx].mean(0) for _n, _d, idx in planes]
+    cents = [R[idx].mean(0) for _n, _d, idx, _band in planes]
     pairs = {}
     for di, dj in ((1, 0), (0, 1)):
         a = lab[: lab.shape[0] - di, : lab.shape[1] - dj]
@@ -415,7 +328,7 @@ def ridge_pairs(R, planes, edges, o):
 
 
 def ridge_ok(R, planes, a, b, o, tol=0.4):
-    (na, da, ia), (nb, db, ib) = planes[a], planes[b]
+    (na, da, ia, _ba), (nb, db, ib, _bb) = planes[a], planes[b]
     if tilt_deg(na) < o["flat_deg"] or tilt_deg(nb) < o["flat_deg"]:
         return False
     ha, hb = na[:2] / (np.linalg.norm(na[:2]) + 1e-12), nb[:2] / (np.linalg.norm(nb[:2]) + 1e-12)
@@ -461,7 +374,7 @@ def merge_coplanar(R, planes, o):
             n, d = fit_plane(R[idx])
             if np.sqrt(np.mean((R[idx] @ n + d) ** 2)) > o["merge_off"]:
                 continue
-            planes[a] = [n, d, idx]
+            planes[a] = [n, d, idx, max(planes[a][3], planes[b][3])]
             del planes[b]
             changed = True
             break
@@ -501,6 +414,20 @@ def frame_of(yaw):
 def extent(XY, ax, ay, lo=2, hi=98):
     u, v = XY @ ax, XY @ ay
     return (np.percentile(u, lo), np.percentile(u, hi)), (np.percentile(v, lo), np.percentile(v, hi))
+
+
+def extent_uniform(XY, ax, ay, lo=2, hi=98):
+    """Centre and full width of a uniform plan projection.
+
+    The p-th percentile of a uniform on [a, b] is a + (p/100)*(b-a), so the lo-hi
+    range is (hi-lo)/100 of the true width (David & Nagaraja 2003). lo=2, hi=98
+    keeps the 2% outlier cut and divides by 0.96. plane-detection-rootcause.md 3.2.
+    """
+    (q0, q1), (r0, r1) = extent(XY, ax, ay, lo, hi)
+    scale = (hi - lo) / 100.0
+    du, dv = (q1 - q0) / scale, (r1 - r0) / scale
+    cu, cv = (q0 + q1) / 2.0, (r0 + r1) / 2.0
+    return (cu - du / 2.0, cu + du / 2.0), (cv - dv / 2.0, cv + dv / 2.0)
 
 
 def min_area_yaw(XY):
@@ -555,7 +482,7 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
                 "fit": dict(fit, needs_review=why)}
         return part
     ax, ay = frame_of(yaw)
-    (u0, u1), (v0, v1) = extent(XY, ax, ay)
+    (u0, u1), (v0, v1) = extent_uniform(XY, ax, ay)
     cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
     centre = cu * ax + cv * ay
     roof_len, roof_wid = u1 - u0, v1 - v0
@@ -580,7 +507,7 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
     zs = R[idx, 2]
     ridge_z, eave_z = float(np.percentile(zs, 98)), float(np.percentile(zs, 2))
     fit.update(ridge_z=round(ridge_z, 3), eave_z=round(eave_z, 3), roof_length=round(roof_len, 2),
-               roof_width=round(roof_wid, 2), walls_seen=bool(wall_ok),
+               roof_width=round(roof_wid, 2), walls_seen=bool(wall_ok), extent="uniform-quantile 2-98",
                uncovered=round(float(uncovered(R[idx], ax, ay, (u0, u1, v0, v1), o["cell"])), 3))
     params = {"cx": round(float(centre[0]), 3), "cy": round(float(centre[1]), 3), "yaw_deg": round(float(yaw), 2),
               "length": round(float(length), 3), "width": round(float(width), 3), "ground_z": round(ground, 3)}
@@ -657,7 +584,8 @@ def symmetric_params(parts, tol=1.5):
 
 
 def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
-    rng = rng or np.random.default_rng(o["seed"])
+    _ = rng  # the caller samples the cloud. o["seed"] is passed to planes_o3d.detect.
+    t0 = time.perf_counter()
     ground = ground_level(P) if ground is None else float(ground)
     R = top_points(P, ground, o)
     card = {"schema": SCHEMA, "domain": "building", "id": oid, "up": [0, 0, 1], "ground_z": round(ground, 3),
@@ -666,11 +594,13 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
             "points": {"cropped": int(len(P)), "roof": int(len(R))}}
     if len(R) < o["min_plane_pts"]:
         card["needs_review"].append("no roof surface found in the box")
+        card["timing_s"] = round(time.perf_counter() - t0, 3)
         return card
-    planes = merge_coplanar(R, ransac_planes(R, o, rng), o)
+    planes = merge_coplanar(R, roof_planes(R, o), o)
     edges = roof_graph(R, planes, o)
     card["graph"] = {"planes": [{"id": k, "tilt_deg": round(tilt_deg(n), 1), "points": int(len(idx)),
-                                 "normal": [round(float(v), 4) for v in n]} for k, (n, _d, idx) in enumerate(planes)],
+                                 "normal": [round(float(v), 4) for v in n]}
+                                for k, (n, _d, idx, _band) in enumerate(planes)],
                      "edges": edges}
     used, vi, minor = 0, 0, []
     for group in components(range(len(planes)), edges):
@@ -692,6 +622,7 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
         card["needs_review"].append(f"parts explain only {card['fit']['roof_points_in_planes']:.0%} of the roof points:"
                                     " the card is incomplete (thin cloud, clutter or a shape the planes missed)")
     card["needs_review"] += [f"{p['id']}: {p['fit'].get('needs_review')}" for p in card["parts"] if not p["kit"]]
+    card["timing_s"] = round(time.perf_counter() - t0, 3)
     return card
 
 
@@ -736,6 +667,7 @@ def main(argv=None):
         return 0
     if not (a.cloud and a.box and a.out):
         ap.error("--cloud, --box and --out are required (or --approve CARD)")
+    planes_o3d.require_open3d()
     o = {k: getattr(a, k) for k in DEFAULTS}
     x0, y0, x1, y1 = parse_box(a.box, a.box_order)
     align = json.load(open(a.align, encoding="utf-8"))["matrix"] if a.align else None

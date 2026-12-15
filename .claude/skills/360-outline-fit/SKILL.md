@@ -21,7 +21,8 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
 | [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
-| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the dense cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
+| [`planes_o3d.py`](scripts/planes_o3d.py) | shared roof and room plane finder: Open3D `detect_planar_patches`, outlier removal, normals | open3d |
+| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the dense cloud (cropped, chunked); `--approve` after the human review | numpy, scipy, open3d |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).

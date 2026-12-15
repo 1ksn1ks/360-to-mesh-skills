@@ -38,7 +38,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install requirements + ruff
-        run: python -m pip install -r requirements.txt ruff
+        # Open3D 0.20 imports libGL.so.1, libEGL.so.1 and libusb-1.0. The Blender job already installs libgl1 and libegl1.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libusb-1.0-0 libglib2.0-0
+          python -m pip install -r requirements.txt ruff
       - name: Compile every script
         run: python -m compileall -q .claude examples tests site
       - name: Lint (pyflakes + syntax)
@@ -83,7 +87,13 @@ jobs:
           python tests/test_judge_mode.py
           python tests/test_colour_check.py
       - name: Structure card (gable/hip/flat/outshot numbers, L-plan needs review, opposed sheds flagged, registry, review pause)
-        run: python tests/test_structure_card.py
+        run: python tests/test_structure_card.py --dump cards-linux.json
+      - name: Upload Linux structure cards
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cards-linux
+          path: cards-linux.json
       - name: Per-stage sessions (order, repair with failures, per-stage attempts, card hold, resume, fit result)
         run: python tests/test_stage_sessions.py
       - name: Check rules (unseen part unconfirmed, misplaced part fails, disagreement listed and named)
@@ -118,6 +128,34 @@ jobs:
         run: python tests/test_claims.py
       - name: LLM circuit breaker
         run: python tests/test_llm_breaker.py
+      - name: Install requirements
+        run: python -m pip install -r requirements.txt
+      - name: Structure card (cross-OS dump)
+        run: python tests/test_structure_card.py --dump cards-windows.json
+      - name: Upload Windows structure cards
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cards-windows
+          path: cards-windows.json
+
+  compare-cards:
+    name: cross-OS structure cards (G5)
+    needs: [checks, claims-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cards-linux
+          path: cards-linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: cards-windows
+          path: cards-windows
+      - name: Same kits, numbers within tolerance
+        run: python tests/compare_cards.py cards-linux/cards-linux.json cards-windows/cards-windows.json
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)
