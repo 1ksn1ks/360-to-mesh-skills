@@ -1,0 +1,8 @@
+gable sigma 0.03: 0 eave misses
+gable sigma 0.05: 0 eave misses
+hip sigma 0.03: 0 eave misses
+hip sigma 0.05: 0 eave misses
+outshot sigma 0.03: 2 eave misses
+outshot sigma 0.05: 14 eave misses
+sigma 0.03 misses (2): outshot seed 11 eave 0.3 (delta -0.1), outshot seed 17 eave 0.296 (delta -0.104)
+sigma 0.05 misses (14): outshot seed 0 eave 0.295 (delta -0.105), outshot seed 2 eave 0.285 (delta -0.115), outshot seed 3 eave 0.278 (delta -0.122), outshot seed 4 eave 0.299 (delta -0.101), outshot seed 5 eave 0.293 (delta -0.107), outshot seed 8 eave 0.298 (delta -0.102), outshot seed 9 eave 0.298 (delta -0.102), outshot seed 10 eave 0.291 (delta -0.109), outshot seed 11 eave 0.281 (delta -0.119), outshot seed 15 eave 0.292 (delta -0.108), outshot seed 16 eave 0.299 (delta -0.101), outshot seed 17 eave 0.275 (delta -0.125), outshot seed 18 eave 0.283 (delta -0.117), outshot seed 19 eave 0.272 (delta -0.128)

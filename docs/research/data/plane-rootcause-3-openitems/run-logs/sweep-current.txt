@@ -1,0 +1,22 @@
+gable sigma 0.10: 20/20 expected kits
+gable sigma 0.12: 20/20 expected kits
+gable sigma 0.15: 20/20 expected kits
+gable sigma 0.20: 20/20 expected kits
+hip sigma 0.10: 20/20 expected kits
+hip sigma 0.12: 20/20 expected kits
+hip sigma 0.15: 19/20 expected kits
+hip sigma 0.20: 10/20 expected kits
+flat sigma 0.10: 20/20 expected kits
+flat sigma 0.12: 20/20 expected kits
+flat sigma 0.15: 20/20 expected kits
+flat sigma 0.20: 20/20 expected kits
+outshot sigma 0.10: 1/20 expected kits
+outshot sigma 0.12: 0/20 expected kits
+outshot sigma 0.15: 0/20 expected kits
+outshot sigma 0.20: 1/20 expected kits
+stepped sigma 0.10: 19/20 expected kits
+stepped sigma 0.12: 20/20 expected kits
+stepped sigma 0.15: 20/20 expected kits
+stepped sigma 0.20: 20/20 expected kits
+hits: {'gable': {'0.10': 20, '0.12': 20, '0.15': 20, '0.20': 20}, 'hip': {'0.10': 20, '0.12': 20, '0.15': 19, '0.20': 10}, 'flat': {'0.10': 20, '0.12': 20, '0.15': 20, '0.20': 20}, 'outshot': {'0.10': 1, '0.12': 0, '0.15': 0, '0.20': 1}, 'stepped': {'0.10': 19, '0.12': 20, '0.15': 20, '0.20': 20}}
+wrong kits: [('hip', 15, 0.15, ['building.gable', 'building.outshot']), ('hip', 4, 0.2, ['building.flat', 'building.shed', 'building.shed']), ('hip', 9, 0.2, ['building.shed', 'needs-review']), ('hip', 17, 0.2, ['building.flat', 'building.gable']), ('outshot', 14, 0.15, ['building.shed', 'building.shed']), ('outshot', 16, 0.15, ['building.gable', 'building.shed'])]

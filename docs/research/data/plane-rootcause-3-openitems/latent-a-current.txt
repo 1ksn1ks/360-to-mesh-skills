@@ -1,0 +1,43 @@
+== (a1) test_noise_sweep ('outshot', 0.15): the 0.15-branch assertion
+  wrong kits []; kits ['building.gable']; expected ['building.gable', 'building.outshot']; reviewed True
+  assertion passed
+  rounds (assign calls): 10, settled: False, planes-detect rounds identical to card-detect: True
+    round 1: labels [2792, 3851], unassigned 548
+    round 2: labels [2760, 4157], unassigned 274
+    round 3: labels [2728, 4276], unassigned 187
+    round 4: labels [2712, 4315], unassigned 164
+    round 5: labels [2706, 4329], unassigned 156
+    round 6: labels [2707, 4331], unassigned 153
+    round 7: labels [2705, 4334], unassigned 152
+    round 8: labels [2704, 4335], unassigned 152
+    round 9: labels [2705, 4335], unassigned 151
+    round 10: labels [2705, 4336], unassigned 150
+  final planes: 2, labelled 7041 of 7191 (unassigned 150)
+    plane 0: points 2705, tilt 39.84 deg, band 0.4100, extent 4.671 m, centroid (-0.02, 1.79, 5.03)
+    plane 1: points 4336, tilt 37.36 deg, band 0.6094, extent 7.998 m, centroid (0.03, -2.78, 4.25)
+  card kits ['building.gable'], needs_review ['plane labels did not settle'], minor_patches 0
+== (a2) test_shapes_on_five_seeds, stepped seed 0 sigma 0.02: the re-raised assertion
+Traceback (most recent call last):
+  File "/home/iksniks/pr3o/docs/research/data/plane-rootcause-3-openitems/pr3oi.py", line 136, in latent
+    T._check_shape(card, expected, parts, 0.1)
+  File "/home/iksniks/pr3o/tests/test_structure_card.py", line 489, in _check_shape
+    assert near(p["length"], w["length"], 0.4) and near(p["width"], w["width"], 0.4), p
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'cx': -3.998, 'cy': -0.019, 'yaw_deg': 87.0, 'length': 8.251, 'width': 8.483, 'ground_z': 0.004, 'wall_h': 5.888}
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/iksniks/pr3o/docs/research/data/plane-rootcause-3-openitems/pr3oi.py", line 140, in latent
+    raise AssertionError(f"{name} seed 0 sigma 0.02: {exc}") from exc
+AssertionError: stepped seed 0 sigma 0.02: {'cx': -3.998, 'cy': -0.019, 'yaw_deg': 87.0, 'length': 8.251, 'width': 8.483, 'ground_z': 0.004, 'wall_h': 5.888}
+
+  rounds (assign calls): 4, settled: True, planes-detect rounds identical to card-detect: True
+    round 1: labels [3855, 3871], unassigned 915
+    round 2: labels [3851, 3871], unassigned 919
+    round 3: labels [3850, 3871], unassigned 920
+    round 4: labels [3850, 3871], unassigned 920
+  final planes: 2, labelled 7721 of 8641 (unassigned 920)
+    plane 0: points 3850, tilt 0.01 deg, band 0.0584, extent 8.021 m, centroid (-4.00, -0.01, 6.00)
+    plane 1: points 3871, tilt 0.02 deg, band 0.0608, extent 7.993 m, centroid (4.49, 0.04, 3.00)
+  card kits ['building.flat', 'building.flat'], needs_review [], minor_patches 0
