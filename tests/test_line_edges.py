@@ -275,6 +275,84 @@ def test_model_lint_refuses_tilt_and_split_sides():
     assert pflib.model_lint(model(base + [("hv_front", 2, 1, 3), ("hv_back", 2, 1, 3)])) != []
 
 
+def test_model_found_in_work_planefit():
+    """The re-audit must find the model where pf_fit writes it: <scene>/work/planefit/<ID>/model.py,
+    matched case-insensitively (docs/research/outline-model-lookup.md)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bdir = root / "e02b"
+        bdir.mkdir()
+        pf = root / "work" / "planefit" / "E02B"
+        pf.mkdir(parents=True)
+        (pf / "model.py").write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(pf / "model.py"), "work/planefit model not found")
+        (pf / "params.json").write_text("{}", encoding="utf-8")
+        _must(le.find_params(str(bdir), None) == str(pf / "params.json"), "params not found case-insensitively")
+        # the skill's own layout still wins when both exist
+        own = bdir / "scripts" / "planefit" / "model.py"
+        own.parent.mkdir(parents=True)
+        own.write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(own), "scripts/planefit should win")
+
+
+def test_malformed_model_is_caught_by_the_guards():
+    """Known-bad: a model.py that defines none of NAMES/X0/LO/HI/build/pose. pflib.load_model raised SystemExit,
+    which flew past every `except Exception` guard (audit_building, the gate's apply_to_report, judge_gpu's
+    _edge_overlay) and silently ended the judge-gpu thread. Now it raises pflib.ModelError (a ValueError): the
+    guards report a missing overlay, the thread lives, and a script still exits 1 with the same message
+    (docs/research/detail-levels-systemexit.md)."""
+    import subprocess
+    import threading
+
+    import factory_runner as fr
+    import judge_gpu as jg
+    import pflib
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki = Path(tmp) / "wiki"
+        bdir = wiki / "e01"
+        model = bdir / "scripts" / "planefit" / "model.py"
+        model.parent.mkdir(parents=True)
+        model.write_text("# model\n", encoding="utf-8")
+        (bdir / "frames.json").write_text("{}", encoding="utf-8")
+        _must(le.find_model(str(bdir)) and le.find_frames(str(bdir)), "fixture: model and frames must be found")
+        # 1. the library raises a normal exception
+        try:
+            pflib.load_model(str(model))
+            raise AssertionError("a malformed model must not load")
+        except Exception as exc:  # noqa: BLE001  - a SystemExit would fly past this clause too
+            _must(isinstance(exc, ValueError) and "must define NAMES" in str(exc), repr(exc))
+        # 2. audit_building's own guard catches it: a missing overlay, no exception
+        lines = []
+        rep = le.audit_building(str(bdir), "warn", log=lines.append)
+        _must(rep["overlay_ok"] is False and le.NO_OVERLAY in rep["messages"], rep)
+        _must("line_edges: ModelError" in lines, lines)
+        # 3. the gate path records a missing overlay
+        gate = {}
+        le.apply_to_report(gate, str(bdir), "warn", log=lines.append)
+        _must(gate["line_edges"]["overlay_ok"] is False, gate)
+        # 4. the judge-gpu edge overlay, run on a thread as the daemon runs it: the thread returns a result
+        (wiki / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
+            encoding="utf-8")
+        cfg = {"_wiki": wiki, "_root": Path(tmp), "_logs": str(Path(tmp) / "logs"), "locked_ids": [],
+               "gate": {"edge_gate_mode": "warn"}, "judge_gpu": {"enabled": True, "reaudit": True,
+               "scout": False, "photo_tag": False, "url": "http://127.0.0.1:9/v1/chat/completions"},
+               "_workers": [{"qualities": ["sharp"]}]}
+        loop = jg.Loop(cfg, fr.Queue(wiki / "index.md"), None, None, log=lines.append)
+        out = {}
+        t = threading.Thread(target=lambda: out.update(edge=loop._edge_overlay(bdir)), daemon=True)
+        t.start()
+        t.join(60)
+        _must("edge" in out, "the judge-gpu thread ended without a result: the error escaped _edge_overlay")
+        _must(out["edge"]["overlay_ok"] is False, out)
+        # 5. a script still exits 1 with the message, not a traceback
+        r = subprocess.run([sys.executable, str(OF / "pf_critic.py"), "--model", str(model),
+                            "--frames", str(bdir / "frames.json"), "--out", str(Path(tmp) / "critic.jpg")],
+                           capture_output=True, text=True, timeout=120)
+        _must(r.returncode == 1 and "must define NAMES" in r.stderr and "Traceback" not in r.stderr,
+              (r.returncode, r.stderr[-800:]))
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0

@@ -108,6 +108,12 @@ def ground_z(G, x, y):
 
 
 # ----------------------------------------------------------------------------- parametric models
+class ModelError(ValueError):
+    """A parametric model file that does not follow model-format.md. A normal exception, so a caller's
+    `except Exception` guard catches it; script entry points turn it into exit status 1 with the same message
+    (docs/research/detail-levels-systemexit.md)."""
+
+
 def load_model(path):
     """Import a parametric outline model (see 360-outline-fit/references/model-format.md) and fill optional defaults."""
     spec = importlib.util.spec_from_file_location("pf_model", os.path.abspath(path))
@@ -120,7 +126,7 @@ def load_model(path):
         M.HI = np.array([p[3] for p in M.PARAMS], float)
     for k in ("NAMES", "X0", "LO", "HI", "build", "pose"):
         if not hasattr(M, k):
-            raise SystemExit(f"{path}: the model must define {k} (or PARAMS = [(name, init, lo, hi), ...])")
+            raise ModelError(f"{path}: the model must define {k} (or PARAMS = [(name, init, lo, hi), ...])")
     if not hasattr(M, "todict"):
         M.todict = lambda x: dict(zip(M.NAMES, x))
     if not hasattr(M, "part_of"):
