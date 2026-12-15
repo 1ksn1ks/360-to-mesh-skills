@@ -1,0 +1,242 @@
+{
+ "gable": {
+  "kits": [
+   "building.gable"
+  ],
+  "params": [
+   {
+    "cx": 2.006,
+    "cy": 1.005,
+    "yaw_deg": 29.99,
+    "length": 10.02,
+    "width": 6.037,
+    "ground_z": -0.097,
+    "pitch_deg": 34.97,
+    "eave_over": 0.392,
+    "wall_h": 2.949,
+    "gable_over": 0.365
+   }
+  ],
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 34.9,
+    "points": 2720,
+    "normal": [
+     -0.2862,
+     0.496,
+     0.8198
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 35.0,
+    "points": 2648,
+    "normal": [
+     0.2867,
+     -0.4967,
+     0.8192
+    ]
+   }
+  ]
+ },
+ "hip": {
+  "kits": [
+   "building.hip"
+  ],
+  "params": [
+   {
+    "cx": 0.013,
+    "cy": 0.0,
+    "yaw_deg": 159.98,
+    "length": 12.032,
+    "width": 7.043,
+    "ground_z": 0.001,
+    "pitch_deg": 30.0,
+    "eave_over": 0.379,
+    "wall_h": 2.842
+   }
+  ],
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 30.1,
+    "points": 1019,
+    "normal": [
+     -0.4709,
+     0.1712,
+     0.8654
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 30.0,
+    "points": 2457,
+    "normal": [
+     -0.1709,
+     -0.4697,
+     0.8662
+    ]
+   },
+   {
+    "id": 2,
+    "tilt_deg": 30.0,
+    "points": 2510,
+    "normal": [
+     0.1714,
+     0.4697,
+     0.866
+    ]
+   },
+   {
+    "id": 3,
+    "tilt_deg": 30.0,
+    "points": 1018,
+    "normal": [
+     0.4695,
+     -0.1702,
+     0.8664
+    ]
+   }
+  ]
+ },
+ "flat": {
+  "kits": [
+   "building.flat"
+  ],
+  "params": [
+   {
+    "cx": -0.018,
+    "cy": 0.02,
+    "yaw_deg": 100.0,
+    "length": 7.036,
+    "width": 9.022,
+    "ground_z": 0.001,
+    "wall_h": 3.891
+   }
+  ],
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 0.0,
+    "points": 3807,
+    "normal": [
+     0.0,
+     0.0001,
+     1.0
+    ]
+   }
+  ]
+ },
+ "outshot": {
+  "kits": [
+   "building.gable",
+   "building.outshot"
+  ],
+  "params": [
+   {
+    "cx": 0.01,
+    "cy": 0.006,
+    "yaw_deg": 0.01,
+    "length": 10.02,
+    "width": 6.138,
+    "ground_z": 0.002,
+    "pitch_deg": 39.98,
+    "eave_over": 0.33,
+    "wall_h": 3.804,
+    "gable_over": 0.381
+   },
+   {
+    "cx": -0.01,
+    "cy": -4.992,
+    "yaw_deg": 0.01,
+    "length": 8.021,
+    "width": 3.104,
+    "ground_z": 0.002,
+    "pitch_deg": 15.07,
+    "eave_over": 0.0,
+    "wall_h": 1.954
+   }
+  ],
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 40.0,
+    "points": 2905,
+    "normal": [
+     0.0002,
+     -0.6426,
+     0.7662
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 40.0,
+    "points": 2852,
+    "normal": [
+     -0.0001,
+     0.6426,
+     0.7662
+    ]
+   },
+   {
+    "id": 2,
+    "tilt_deg": 15.1,
+    "points": 1649,
+    "normal": [
+     0.0,
+     -0.26,
+     0.9656
+    ]
+   }
+  ]
+ },
+ "stepped": {
+  "kits": [
+   "building.flat",
+   "building.flat"
+  ],
+  "params": [
+   {
+    "cx": -3.998,
+    "cy": -0.021,
+    "yaw_deg": 87.0,
+    "length": 8.251,
+    "width": 8.483,
+    "ground_z": 0.004,
+    "wall_h": 5.889
+   },
+   {
+    "cx": 4.507,
+    "cy": 0.008,
+    "yaw_deg": 93.0,
+    "length": 8.248,
+    "width": 8.534,
+    "ground_z": 0.004,
+    "wall_h": 2.887
+   }
+  ],
+  "planes": [
+   {
+    "id": 0,
+    "tilt_deg": 0.0,
+    "points": 3850,
+    "normal": [
+     0.0001,
+     -0.0002,
+     1.0
+    ]
+   },
+   {
+    "id": 1,
+    "tilt_deg": 0.0,
+    "points": 3868,
+    "normal": [
+     -0.0002,
+     0.0002,
+     1.0
+    ]
+   }
+  ]
+ }
+}

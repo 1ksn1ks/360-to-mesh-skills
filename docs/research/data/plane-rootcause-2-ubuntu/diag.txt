@@ -1,0 +1,58 @@
+== D1 flat yaw: G2 flat, seed 0, sigma 0.02
+flat: area yaw 10 58.042, yaw 100 58.042, rel diff 0.0000%, min_area_yaw 100.0, card yaw 100.0 length 7.036 width 9.022
+== D2 hip: B7, seed 0, sigma 0.10
+hip: roof points 7289, sigma_hat 0.0804, planes from detect 4
+  trace ('ransac', 'pool', 6446, 'inliers', 2556, 'model', [0.165, 0.459, 0.873, -4.314])
+  trace ('dbscan', 'members', 2591, 'clusters', 1)
+  trace ('candidate', 'points', 2591, 'tilt', 30.2, 'smaller_extent', 6.155)
+  trace ('ransac', 'pool', 3855, 'inliers', 2330, 'model', [-0.166, -0.464, 0.87, -4.326])
+  trace ('dbscan', 'members', 2379, 'clusters', 1)
+  trace ('candidate', 'points', 2379, 'tilt', 30.1, 'smaller_extent', 6.039)
+  trace ('ransac', 'pool', 1476, 'inliers', 726, 'model', [0.466, -0.164, 0.87, -5.558])
+  trace ('dbscan', 'members', 731, 'clusters', 1)
+  trace ('candidate', 'points', 730, 'tilt', 29.7, 'smaller_extent', 4.057)
+  trace ('ransac', 'pool', 746, 'inliers', 717, 'model', [-0.468, 0.17, 0.867, -5.58])
+  trace ('dbscan', 'members', 722, 'clusters', 1)
+  trace ('candidate', 'points', 722, 'tilt', 30.1, 'smaller_extent', 3.957)
+  trace ('ransac', 'pool', 24, 'inliers', 23, 'model', [-0.004, -0.001, 1.0, -2.603])
+  plane 0: points 800, tilt 30.1, band 0.323, smaller extent 3.984
+  plane 1: points 2667, tilt 30.1, band 0.295, smaller extent 6.050
+  plane 2: points 2897, tilt 30.2, band 0.298, smaller extent 6.231
+  plane 3: points 804, tilt 29.7, band 0.314, smaller extent 4.138
+  pair 0-1: edge step, median gap 0.388 m, |dg| 0.819, plan offset 0.474 m, q 0.333 m, |dg|*q 0.272 m, b/cos a 0.373 b 0.341 m, share 0 closer to 1 0.000, 1 closer to 0 0.049, ridge_ok False, top gaps [0.518, 1.692]
+  pair 0-2: edge hip, median gap 0.334 m, |dg| 0.820, plan offset 0.407 m, q 0.333 m, |dg|*q 0.273 m, b/cos a 0.373 b 0.345 m, share 0 closer to 2 0.000, 2 closer to 0 0.051, ridge_ok False, top gaps [0.635, 1.754]
+  pair 1-2: edge ridge, median gap 0.284 m, |dg| 1.162, plan offset 0.245 m, q 0.320 m, |dg|*q 0.372 m, b/cos a 0.341 b 0.345 m, share 1 closer to 2 0.000, 2 closer to 1 0.041, ridge_ok False, top gaps [0.55, 0.161]
+  pair 1-3: edge step, median gap 0.394 m, |dg| 0.811, plan offset 0.486 m, q 0.333 m, |dg|*q 0.270 m, b/cos a 0.341 b 0.362 m, share 1 closer to 3 0.056, 3 closer to 1 0.000, ridge_ok False, top gaps [1.766, 0.584]
+  pair 2-3: edge step, median gap 0.351 m, |dg| 0.819, plan offset 0.428 m, q 0.331 m, |dg|*q 0.271 m, b/cos a 0.345 b 0.362 m, share 2 closer to 3 0.053, 3 closer to 2 0.000, ridge_ok False, top gaps [1.155, 0.613]
+  card kits ['building.shed', 'needs-review'] edges ['step', 'hip', 'ridge', 'step', 'step'] needs_review ["b01_v1: 3 planes with edges ['hip', 'ridge', 'step']: not a kit shape"]
+  D4 [diagnostic only] nearest-plane labels, 8 rounds: kits ['building.hip'], edges ['hip', 'hip', 'ridge', 'hip', 'hip']
+  pair 0-1: edge hip, median gap 0.068 m, |dg| 0.814, plan offset 0.083 m, q 0.332 m, |dg|*q 0.270 m, b/cos a 0.348 b 0.328 m, share 0 closer to 1 0.007, 1 closer to 0 0.000, ridge_ok False, top gaps [0.263, 1.79]
+  pair 0-2: edge hip, median gap 0.105 m, |dg| 0.816, plan offset 0.128 m, q 0.333 m, |dg|*q 0.272 m, b/cos a 0.348 b 0.344 m, share 0 closer to 2 0.000, 2 closer to 0 0.000, ridge_ok False, top gaps [0.426, 1.704]
+  pair 1-2: edge ridge, median gap 0.111 m, |dg| 1.162, plan offset 0.095 m, q 0.320 m, |dg|*q 0.372 m, b/cos a 0.328 b 0.344 m, share 1 closer to 2 0.000, 2 closer to 1 0.000, ridge_ok True, top gaps [0.213, 0.221]
+  pair 1-3: edge hip, median gap 0.068 m, |dg| 0.815, plan offset 0.084 m, q 0.333 m, |dg|*q 0.271 m, b/cos a 0.328 b 0.350 m, share 1 closer to 3 0.000, 3 closer to 1 0.006, ridge_ok False, top gaps [1.173, 0.266]
+  pair 2-3: edge hip, median gap 0.089 m, |dg| 0.818, plan offset 0.109 m, q 0.332 m, |dg|*q 0.271 m, b/cos a 0.344 b 0.350 m, share 2 closer to 3 0.000, 3 closer to 2 0.001, ridge_ok False, top gaps [1.353, 0.402]
+== D3 gable: noise sweep, sigma 0.15
+gable: roof points 5353, sigma_hat 0.0982, planes from detect 2
+  trace ('ransac', 'pool', 4855, 'inliers', 2616, 'model', [0.276, -0.48, 0.833, -4.264])
+  trace ('dbscan', 'members', 2719, 'clusters', 1)
+  trace ('candidate', 'points', 2719, 'tilt', 35.1, 'smaller_extent', 7.252)
+  trace ('ransac', 'pool', 2136, 'inliers', 2086, 'model', [-0.284, 0.492, 0.823, -4.11])
+  trace ('dbscan', 'members', 2135, 'clusters', 1)
+  trace ('candidate', 'points', 2135, 'tilt', 34.9, 'smaller_extent', 6.565)
+  plane 0: points 2353, tilt 34.9, band 0.430, smaller extent 6.626
+  plane 1: points 2979, tilt 35.1, band 0.428, smaller extent 7.342
+  pair 0-1: edge step, median gap 0.530 m, |dg| 1.400, plan offset 0.379 m, q 0.341 m, |dg|*q 0.478 m, b/cos a 0.524 b 0.523 m, share 0 closer to 1 0.000, 1 closer to 0 0.101, ridge_ok False, top gaps [0.746, 0.224]
+  card kits ['building.shed', 'building.shed'] edges ['step'] needs_review ['b01_v1+b01_v2: opposed sheds -0.1 m apart: unseen ridge (gable) or split roof']
+  D4 [diagnostic only] nearest-plane labels, 6 rounds: kits ['building.gable'], edges ['ridge']
+  pair 0-1: edge ridge, median gap 0.154 m, |dg| 1.392, plan offset 0.111 m, q 0.341 m, |dg|*q 0.475 m, b/cos a 0.500 b 0.505 m, share 0 closer to 1 0.000, 1 closer to 0 0.001, ridge_ok True, top gaps [0.215, 0.26]
+== D5 steep gables at yaw 30, sigma 0.02
+  pitch 50 seed 0: kits ['building.gable'], edges ['ridge']
+  pitch 50 seed 1: kits ['building.gable'], edges ['ridge']
+  pitch 50 seed 2: kits ['building.gable'], edges ['ridge']
+  pitch 50 seed 3: kits ['building.gable'], edges ['ridge']
+  pitch 50 seed 4: kits ['building.gable'], edges ['ridge']
+  pitch 60 seed 0: kits ['building.gable'], edges ['ridge']
+  pitch 60 seed 1: kits ['building.gable'], edges ['ridge']
+  pitch 60 seed 2: kits ['building.gable'], edges ['ridge']
+  pitch 60 seed 3: kits ['building.gable'], edges ['ridge']
+  pitch 60 seed 4: kits ['building.gable'], edges ['ridge']

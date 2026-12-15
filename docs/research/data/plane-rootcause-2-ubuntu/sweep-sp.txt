@@ -1,0 +1,549 @@
+gable sigma 0.02: 20/20 expected kits
+gable sigma 0.05: 20/20 expected kits
+gable sigma 0.07: 20/20 expected kits
+FAIL gable seed 1 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2961 tilt_deg=34.9 smaller_extent_m=7.210
+    plane points=2541 tilt_deg=34.9 smaller_extent_m=6.749
+FAIL gable seed 2 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2533 tilt_deg=35.2 smaller_extent_m=6.842
+    plane points=2947 tilt_deg=34.9 smaller_extent_m=7.263
+FAIL gable seed 4 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2916 tilt_deg=35.1 smaller_extent_m=7.157
+    plane points=2562 tilt_deg=35.2 smaller_extent_m=6.799
+FAIL gable seed 6 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2951 tilt_deg=35.0 smaller_extent_m=7.175
+    plane points=2537 tilt_deg=35.0 smaller_extent_m=6.674
+FAIL gable seed 8 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2968 tilt_deg=35.0 smaller_extent_m=7.174
+    plane points=2532 tilt_deg=35.2 smaller_extent_m=6.786
+FAIL gable seed 10 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2527 tilt_deg=35.3 smaller_extent_m=6.734
+    plane points=2960 tilt_deg=34.9 smaller_extent_m=7.268
+FAIL gable seed 11 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2941 tilt_deg=35.0 smaller_extent_m=7.260
+    plane points=2544 tilt_deg=35.2 smaller_extent_m=6.669
+FAIL gable seed 12 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2952 tilt_deg=35.1 smaller_extent_m=7.227
+    plane points=2549 tilt_deg=35.1 smaller_extent_m=6.780
+FAIL gable seed 13 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2529 tilt_deg=35.2 smaller_extent_m=6.600
+    plane points=2969 tilt_deg=34.9 smaller_extent_m=7.197
+FAIL gable seed 15 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2515 tilt_deg=35.1 smaller_extent_m=6.753
+    plane points=2985 tilt_deg=35.2 smaller_extent_m=7.272
+FAIL gable seed 17 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=3003 tilt_deg=34.9 smaller_extent_m=7.237
+    plane points=2526 tilt_deg=35.3 smaller_extent_m=6.778
+FAIL gable seed 18 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2940 tilt_deg=35.1 smaller_extent_m=7.222
+    plane points=2527 tilt_deg=35.2 smaller_extent_m=6.762
+FAIL gable seed 19 sigma 0.10 kits ['building.shed', 'building.shed']
+    plane points=2945 tilt_deg=35.2 smaller_extent_m=7.128
+    plane points=2536 tilt_deg=34.9 smaller_extent_m=6.813
+gable sigma 0.10: 7/20 expected kits
+FAIL gable seed 0 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2932 tilt_deg=34.7 smaller_extent_m=7.219
+    plane points=2370 tilt_deg=34.4 smaller_extent_m=6.626
+FAIL gable seed 1 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2366 tilt_deg=35.2 smaller_extent_m=6.612
+    plane points=2966 tilt_deg=34.9 smaller_extent_m=7.405
+FAIL gable seed 2 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2939 tilt_deg=34.9 smaller_extent_m=7.299
+    plane points=2342 tilt_deg=34.5 smaller_extent_m=6.839
+FAIL gable seed 3 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2408 tilt_deg=35.1 smaller_extent_m=6.725
+    plane points=2905 tilt_deg=34.9 smaller_extent_m=7.304
+FAIL gable seed 4 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2938 tilt_deg=34.8 smaller_extent_m=7.403
+    plane points=2329 tilt_deg=35.3 smaller_extent_m=6.741
+FAIL gable seed 5 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2315 tilt_deg=35.5 smaller_extent_m=6.683
+    plane points=2997 tilt_deg=34.9 smaller_extent_m=7.357
+FAIL gable seed 6 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2367 tilt_deg=35.0 smaller_extent_m=6.803
+    plane points=2945 tilt_deg=34.9 smaller_extent_m=7.309
+FAIL gable seed 7 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2384 tilt_deg=35.0 smaller_extent_m=6.672
+    plane points=2982 tilt_deg=35.4 smaller_extent_m=7.280
+FAIL gable seed 8 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2933 tilt_deg=34.6 smaller_extent_m=7.230
+    plane points=2328 tilt_deg=34.8 smaller_extent_m=6.770
+FAIL gable seed 9 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2384 tilt_deg=35.3 smaller_extent_m=6.667
+    plane points=2958 tilt_deg=35.0 smaller_extent_m=7.368
+FAIL gable seed 10 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2960 tilt_deg=34.9 smaller_extent_m=7.219
+    plane points=2343 tilt_deg=34.8 smaller_extent_m=6.573
+FAIL gable seed 11 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2356 tilt_deg=34.6 smaller_extent_m=6.723
+    plane points=2949 tilt_deg=35.1 smaller_extent_m=7.238
+FAIL gable seed 12 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2918 tilt_deg=35.4 smaller_extent_m=7.347
+    plane points=2399 tilt_deg=35.7 smaller_extent_m=6.707
+FAIL gable seed 13 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2923 tilt_deg=35.3 smaller_extent_m=7.278
+    plane points=2362 tilt_deg=35.1 smaller_extent_m=6.691
+FAIL gable seed 14 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2987 tilt_deg=35.0 smaller_extent_m=7.229
+    plane points=2355 tilt_deg=34.8 smaller_extent_m=6.717
+FAIL gable seed 15 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2331 tilt_deg=35.0 smaller_extent_m=6.689
+    plane points=3009 tilt_deg=35.0 smaller_extent_m=7.383
+FAIL gable seed 16 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2335 tilt_deg=34.8 smaller_extent_m=6.531
+    plane points=2925 tilt_deg=34.9 smaller_extent_m=7.368
+FAIL gable seed 17 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2968 tilt_deg=35.3 smaller_extent_m=7.372
+    plane points=2351 tilt_deg=34.8 smaller_extent_m=6.760
+FAIL gable seed 18 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2971 tilt_deg=35.3 smaller_extent_m=7.334
+    plane points=2351 tilt_deg=35.5 smaller_extent_m=6.598
+FAIL gable seed 19 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2356 tilt_deg=35.1 smaller_extent_m=6.559
+    plane points=2942 tilt_deg=35.0 smaller_extent_m=7.242
+gable sigma 0.15: 0/20 expected kits
+hip sigma 0.02: 20/20 expected kits
+hip sigma 0.05: 20/20 expected kits
+hip sigma 0.07: 20/20 expected kits
+FAIL hip seed 1 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=808 tilt_deg=30.1 smaller_extent_m=4.110
+    plane points=2652 tilt_deg=29.7 smaller_extent_m=5.938
+    plane points=2965 tilt_deg=30.2 smaller_extent_m=6.382
+    plane points=806 tilt_deg=29.7 smaller_extent_m=4.074
+FAIL hip seed 3 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=810 tilt_deg=29.9 smaller_extent_m=4.027
+    plane points=2954 tilt_deg=29.7 smaller_extent_m=6.451
+    plane points=2635 tilt_deg=29.9 smaller_extent_m=5.927
+    plane points=789 tilt_deg=30.0 smaller_extent_m=4.059
+FAIL hip seed 4 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=814 tilt_deg=30.5 smaller_extent_m=3.959
+    plane points=2895 tilt_deg=30.0 smaller_extent_m=6.211
+    plane points=2639 tilt_deg=29.7 smaller_extent_m=5.877
+    plane points=849 tilt_deg=29.7 smaller_extent_m=4.170
+FAIL hip seed 7 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=793 tilt_deg=30.2 smaller_extent_m=4.096
+    plane points=2611 tilt_deg=30.3 smaller_extent_m=5.876
+    plane points=3017 tilt_deg=30.0 smaller_extent_m=6.271
+    plane points=783 tilt_deg=29.9 smaller_extent_m=4.003
+FAIL hip seed 8 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=818 tilt_deg=30.0 smaller_extent_m=4.084
+    plane points=2641 tilt_deg=30.2 smaller_extent_m=5.923
+    plane points=2926 tilt_deg=30.2 smaller_extent_m=6.235
+    plane points=818 tilt_deg=30.1 smaller_extent_m=4.064
+FAIL hip seed 9 sigma 0.10 kits ['building.shed', 'building.shed', 'needs-review']
+    plane points=809 tilt_deg=29.9 smaller_extent_m=4.014
+    plane points=2981 tilt_deg=29.8 smaller_extent_m=6.280
+    plane points=2615 tilt_deg=30.2 smaller_extent_m=5.827
+    plane points=805 tilt_deg=29.8 smaller_extent_m=3.964
+FAIL hip seed 10 sigma 0.10 kits ['building.shed', 'building.shed', 'needs-review']
+    plane points=749 tilt_deg=29.7 smaller_extent_m=3.888
+    plane points=2929 tilt_deg=29.9 smaller_extent_m=6.208
+    plane points=2575 tilt_deg=30.0 smaller_extent_m=5.805
+    plane points=805 tilt_deg=29.9 smaller_extent_m=3.996
+FAIL hip seed 12 sigma 0.10 kits ['building.gable', 'building.outshot', 'building.outshot']
+    plane points=802 tilt_deg=29.5 smaller_extent_m=4.016
+    plane points=2927 tilt_deg=30.1 smaller_extent_m=6.326
+    plane points=2650 tilt_deg=29.9 smaller_extent_m=5.916
+    plane points=820 tilt_deg=30.2 smaller_extent_m=3.903
+FAIL hip seed 14 sigma 0.10 kits ['building.gable', 'building.outshot', 'building.outshot']
+    plane points=771 tilt_deg=30.4 smaller_extent_m=3.902
+    plane points=2869 tilt_deg=30.0 smaller_extent_m=6.401
+    plane points=2625 tilt_deg=30.0 smaller_extent_m=5.865
+    plane points=759 tilt_deg=29.6 smaller_extent_m=3.906
+FAIL hip seed 16 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=771 tilt_deg=29.7 smaller_extent_m=4.123
+    plane points=2707 tilt_deg=30.1 smaller_extent_m=5.939
+    plane points=2922 tilt_deg=30.0 smaller_extent_m=6.225
+    plane points=795 tilt_deg=30.5 smaller_extent_m=4.075
+FAIL hip seed 17 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=817 tilt_deg=30.1 smaller_extent_m=3.991
+    plane points=2923 tilt_deg=29.6 smaller_extent_m=6.247
+    plane points=2633 tilt_deg=29.7 smaller_extent_m=5.839
+    plane points=790 tilt_deg=29.4 smaller_extent_m=4.105
+FAIL hip seed 18 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=774 tilt_deg=29.2 smaller_extent_m=4.017
+    plane points=2941 tilt_deg=29.8 smaller_extent_m=6.280
+    plane points=2656 tilt_deg=29.7 smaller_extent_m=5.836
+    plane points=801 tilt_deg=30.1 smaller_extent_m=4.133
+FAIL hip seed 19 sigma 0.10 kits ['building.shed', 'needs-review']
+    plane points=823 tilt_deg=30.2 smaller_extent_m=3.967
+    plane points=2943 tilt_deg=30.2 smaller_extent_m=6.264
+    plane points=2657 tilt_deg=29.9 smaller_extent_m=5.872
+    plane points=774 tilt_deg=30.2 smaller_extent_m=4.011
+hip sigma 0.10: 7/20 expected kits
+FAIL hip seed 0 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=681 tilt_deg=29.4 smaller_extent_m=3.508
+    plane points=2681 tilt_deg=30.2 smaller_extent_m=5.864
+    plane points=3020 tilt_deg=30.5 smaller_extent_m=6.390
+    plane points=352 tilt_deg=24.5 smaller_extent_m=2.769
+    plane points=308 tilt_deg=2.8 smaller_extent_m=2.346
+FAIL hip seed 1 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=695 tilt_deg=29.6 smaller_extent_m=3.847
+    plane points=2649 tilt_deg=29.3 smaller_extent_m=5.854
+    plane points=3122 tilt_deg=29.7 smaller_extent_m=6.540
+    plane points=368 tilt_deg=29.6 smaller_extent_m=3.961
+    plane points=306 tilt_deg=4.4 smaller_extent_m=2.251
+FAIL hip seed 2 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=683 tilt_deg=30.0 smaller_extent_m=3.782
+    plane points=3071 tilt_deg=29.9 smaller_extent_m=6.369
+    plane points=2635 tilt_deg=29.7 smaller_extent_m=6.009
+    plane points=663 tilt_deg=30.1 smaller_extent_m=3.746
+FAIL hip seed 3 sigma 0.15 kits ['building.flat', 'building.shed', 'building.shed']
+    plane points=492 tilt_deg=1.1 smaller_extent_m=2.641
+    plane points=168 tilt_deg=19.1 smaller_extent_m=2.068
+    plane points=3145 tilt_deg=29.7 smaller_extent_m=6.521
+    plane points=2635 tilt_deg=29.7 smaller_extent_m=5.974
+    plane points=616 tilt_deg=30.0 smaller_extent_m=3.634
+FAIL hip seed 4 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=667 tilt_deg=29.4 smaller_extent_m=3.622
+    plane points=2666 tilt_deg=30.0 smaller_extent_m=5.811
+    plane points=3102 tilt_deg=29.7 smaller_extent_m=6.442
+    plane points=398 tilt_deg=26.8 smaller_extent_m=3.861
+    plane points=269 tilt_deg=4.3 smaller_extent_m=2.106
+FAIL hip seed 5 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=394 tilt_deg=3.5 smaller_extent_m=2.615
+    plane points=310 tilt_deg=32.6 smaller_extent_m=3.646
+    plane points=3095 tilt_deg=30.0 smaller_extent_m=6.425
+    plane points=2612 tilt_deg=30.1 smaller_extent_m=5.879
+    plane points=685 tilt_deg=29.1 smaller_extent_m=3.544
+FAIL hip seed 6 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=696 tilt_deg=30.5 smaller_extent_m=3.685
+    plane points=3083 tilt_deg=29.9 smaller_extent_m=6.431
+    plane points=2648 tilt_deg=29.7 smaller_extent_m=5.999
+    plane points=216 tilt_deg=23.2 smaller_extent_m=2.405
+    plane points=430 tilt_deg=0.6 smaller_extent_m=2.322
+FAIL hip seed 7 sigma 0.15 kits ['building.shed', 'building.shed', 'needs-review']
+    plane points=447 tilt_deg=4.7 smaller_extent_m=2.365
+    plane points=208 tilt_deg=23.1 smaller_extent_m=1.974
+    plane points=2685 tilt_deg=30.0 smaller_extent_m=5.947
+    plane points=3130 tilt_deg=29.7 smaller_extent_m=6.436
+    plane points=633 tilt_deg=30.0 smaller_extent_m=3.601
+FAIL hip seed 8 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=382 tilt_deg=0.5 smaller_extent_m=2.344
+    plane points=306 tilt_deg=26.9 smaller_extent_m=3.564
+    plane points=3004 tilt_deg=30.1 smaller_extent_m=6.433
+    plane points=2719 tilt_deg=30.0 smaller_extent_m=5.934
+    plane points=648 tilt_deg=29.7 smaller_extent_m=3.759
+FAIL hip seed 9 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=682 tilt_deg=29.0 smaller_extent_m=3.768
+    plane points=3131 tilt_deg=29.3 smaller_extent_m=6.476
+    plane points=2595 tilt_deg=29.8 smaller_extent_m=5.905
+    plane points=341 tilt_deg=26.9 smaller_extent_m=2.949
+    plane points=330 tilt_deg=2.2 smaller_extent_m=2.368
+FAIL hip seed 10 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=604 tilt_deg=29.0 smaller_extent_m=3.570
+    plane points=3093 tilt_deg=29.9 smaller_extent_m=6.449
+    plane points=2614 tilt_deg=29.9 smaller_extent_m=5.828
+    plane points=201 tilt_deg=26.8 smaller_extent_m=2.404
+    plane points=441 tilt_deg=2.7 smaller_extent_m=2.483
+FAIL hip seed 11 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=391 tilt_deg=2.0 smaller_extent_m=2.308
+    plane points=297 tilt_deg=27.1 smaller_extent_m=2.473
+    plane points=3055 tilt_deg=29.9 smaller_extent_m=6.533
+    plane points=2648 tilt_deg=30.3 smaller_extent_m=5.956
+    plane points=664 tilt_deg=29.5 smaller_extent_m=3.914
+FAIL hip seed 12 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=664 tilt_deg=29.1 smaller_extent_m=3.710
+    plane points=3078 tilt_deg=29.3 smaller_extent_m=6.499
+    plane points=2681 tilt_deg=30.0 smaller_extent_m=5.886
+    plane points=231 tilt_deg=23.8 smaller_extent_m=2.387
+    plane points=458 tilt_deg=1.3 smaller_extent_m=2.450
+FAIL hip seed 13 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=501 tilt_deg=0.5 smaller_extent_m=2.613
+    plane points=123 tilt_deg=33.0 smaller_extent_m=1.762
+    plane points=2650 tilt_deg=29.2 smaller_extent_m=5.835
+    plane points=3093 tilt_deg=29.9 smaller_extent_m=6.541
+    plane points=627 tilt_deg=29.9 smaller_extent_m=3.751
+FAIL hip seed 14 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=633 tilt_deg=29.9 smaller_extent_m=3.697
+    plane points=2610 tilt_deg=29.6 smaller_extent_m=5.911
+    plane points=2998 tilt_deg=29.1 smaller_extent_m=6.495
+    plane points=650 tilt_deg=30.1 smaller_extent_m=3.723
+FAIL hip seed 15 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=735 tilt_deg=28.8 smaller_extent_m=3.783
+    plane points=3097 tilt_deg=29.4 smaller_extent_m=6.523
+    plane points=2629 tilt_deg=29.8 smaller_extent_m=5.991
+    plane points=239 tilt_deg=29.6 smaller_extent_m=3.906
+    plane points=422 tilt_deg=3.9 smaller_extent_m=2.148
+FAIL hip seed 16 sigma 0.15 kits ['building.shed', 'building.shed', 'needs-review']
+    plane points=567 tilt_deg=3.1 smaller_extent_m=2.763
+    plane points=61 tilt_deg=23.2 smaller_extent_m=1.199
+    plane points=3084 tilt_deg=29.7 smaller_extent_m=6.478
+    plane points=2703 tilt_deg=30.1 smaller_extent_m=5.845
+    plane points=664 tilt_deg=30.4 smaller_extent_m=3.613
+FAIL hip seed 17 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=656 tilt_deg=29.5 smaller_extent_m=3.791
+    plane points=3139 tilt_deg=29.4 smaller_extent_m=6.459
+    plane points=2632 tilt_deg=29.8 smaller_extent_m=5.870
+    plane points=211 tilt_deg=22.1 smaller_extent_m=2.345
+    plane points=423 tilt_deg=1.2 smaller_extent_m=2.612
+FAIL hip seed 18 sigma 0.15 kits ['building.flat', 'building.shed', 'building.shed']
+    plane points=543 tilt_deg=0.6 smaller_extent_m=2.689
+    plane points=100 tilt_deg=19.7 smaller_extent_m=1.481
+    plane points=3120 tilt_deg=29.7 smaller_extent_m=6.503
+    plane points=2629 tilt_deg=29.5 smaller_extent_m=5.721
+    plane points=669 tilt_deg=30.0 smaller_extent_m=3.822
+FAIL hip seed 19 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed', 'building.shed']
+    plane points=689 tilt_deg=28.9 smaller_extent_m=3.796
+    plane points=3114 tilt_deg=29.7 smaller_extent_m=6.472
+    plane points=2611 tilt_deg=29.9 smaller_extent_m=5.865
+    plane points=339 tilt_deg=26.9 smaller_extent_m=3.798
+    plane points=318 tilt_deg=1.5 smaller_extent_m=2.302
+hip sigma 0.15: 0/20 expected kits
+flat sigma 0.02: 20/20 expected kits
+flat sigma 0.05: 20/20 expected kits
+flat sigma 0.07: 20/20 expected kits
+flat sigma 0.10: 20/20 expected kits
+flat sigma 0.15: 20/20 expected kits
+outshot sigma 0.02: 20/20 expected kits
+FAIL outshot seed 0 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1639 tilt_deg=15.0 smaller_extent_m=3.109
+    plane points=3009 tilt_deg=40.1 smaller_extent_m=4.521
+    plane points=2804 tilt_deg=40.1 smaller_extent_m=4.261
+FAIL outshot seed 2 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2833 tilt_deg=40.0 smaller_extent_m=4.277
+    plane points=1645 tilt_deg=15.0 smaller_extent_m=3.085
+    plane points=2993 tilt_deg=40.1 smaller_extent_m=4.511
+FAIL outshot seed 3 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1661 tilt_deg=15.2 smaller_extent_m=3.098
+    plane points=3008 tilt_deg=40.0 smaller_extent_m=4.516
+    plane points=2810 tilt_deg=40.0 smaller_extent_m=4.248
+FAIL outshot seed 4 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1643 tilt_deg=15.2 smaller_extent_m=3.101
+    plane points=3026 tilt_deg=40.0 smaller_extent_m=4.563
+    plane points=2795 tilt_deg=40.1 smaller_extent_m=4.275
+FAIL outshot seed 5 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2976 tilt_deg=40.1 smaller_extent_m=4.505
+    plane points=2836 tilt_deg=40.2 smaller_extent_m=4.265
+    plane points=1637 tilt_deg=15.0 smaller_extent_m=3.106
+FAIL outshot seed 8 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1661 tilt_deg=15.0 smaller_extent_m=3.116
+    plane points=2816 tilt_deg=40.1 smaller_extent_m=4.288
+    plane points=2998 tilt_deg=39.9 smaller_extent_m=4.551
+FAIL outshot seed 9 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=3003 tilt_deg=40.1 smaller_extent_m=4.556
+    plane points=2822 tilt_deg=40.2 smaller_extent_m=4.290
+    plane points=1662 tilt_deg=15.2 smaller_extent_m=3.124
+FAIL outshot seed 10 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1643 tilt_deg=15.2 smaller_extent_m=3.131
+    plane points=2790 tilt_deg=40.0 smaller_extent_m=4.272
+    plane points=3008 tilt_deg=40.0 smaller_extent_m=4.544
+FAIL outshot seed 11 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2784 tilt_deg=40.1 smaller_extent_m=4.259
+    plane points=3017 tilt_deg=40.0 smaller_extent_m=4.549
+    plane points=1643 tilt_deg=15.1 smaller_extent_m=3.099
+FAIL outshot seed 15 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2815 tilt_deg=40.0 smaller_extent_m=4.295
+    plane points=2994 tilt_deg=40.1 smaller_extent_m=4.535
+    plane points=1681 tilt_deg=15.0 smaller_extent_m=3.112
+FAIL outshot seed 16 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=2997 tilt_deg=40.0 smaller_extent_m=4.519
+    plane points=1643 tilt_deg=15.1 smaller_extent_m=3.111
+    plane points=2817 tilt_deg=40.0 smaller_extent_m=4.269
+FAIL outshot seed 17 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1641 tilt_deg=15.0 smaller_extent_m=3.084
+    plane points=2795 tilt_deg=40.1 smaller_extent_m=4.258
+    plane points=3000 tilt_deg=40.0 smaller_extent_m=4.533
+FAIL outshot seed 18 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1657 tilt_deg=15.1 smaller_extent_m=3.112
+    plane points=3012 tilt_deg=40.0 smaller_extent_m=4.524
+    plane points=2803 tilt_deg=40.1 smaller_extent_m=4.277
+FAIL outshot seed 19 sigma 0.05 kits ['building.gable', 'building.outshot']
+    plane points=1665 tilt_deg=15.0 smaller_extent_m=3.128
+    plane points=2794 tilt_deg=40.2 smaller_extent_m=4.295
+    plane points=3020 tilt_deg=40.0 smaller_extent_m=4.538
+outshot sigma 0.05: 20/20 expected kits
+FAIL outshot seed 0 sigma 0.07 kits ['needs-review']
+    plane points=1158 tilt_deg=15.0 smaller_extent_m=3.155
+    plane points=3525 tilt_deg=39.9 smaller_extent_m=6.788
+    plane points=2777 tilt_deg=40.1 smaller_extent_m=4.193
+FAIL outshot seed 1 sigma 0.07 kits ['needs-review']
+    plane points=2777 tilt_deg=40.1 smaller_extent_m=4.174
+    plane points=3612 tilt_deg=40.0 smaller_extent_m=6.796
+    plane points=1155 tilt_deg=14.8 smaller_extent_m=3.131
+FAIL outshot seed 3 sigma 0.07 kits ['needs-review']
+    plane points=1136 tilt_deg=14.8 smaller_extent_m=3.141
+    plane points=3596 tilt_deg=40.0 smaller_extent_m=6.723
+    plane points=2778 tilt_deg=40.0 smaller_extent_m=4.205
+FAIL outshot seed 7 sigma 0.07 kits ['needs-review']
+    plane points=1159 tilt_deg=15.0 smaller_extent_m=3.172
+    plane points=3576 tilt_deg=39.9 smaller_extent_m=6.803
+    plane points=2756 tilt_deg=40.2 smaller_extent_m=4.204
+FAIL outshot seed 12 sigma 0.07 kits ['needs-review']
+    plane points=1150 tilt_deg=14.8 smaller_extent_m=3.149
+    plane points=3605 tilt_deg=39.9 smaller_extent_m=6.795
+    plane points=2762 tilt_deg=40.3 smaller_extent_m=4.193
+FAIL outshot seed 13 sigma 0.07 kits ['needs-review']
+    plane points=2779 tilt_deg=40.1 smaller_extent_m=4.249
+    plane points=1177 tilt_deg=14.8 smaller_extent_m=3.193
+    plane points=3598 tilt_deg=39.8 smaller_extent_m=6.827
+FAIL outshot seed 19 sigma 0.07 kits ['needs-review']
+    plane points=1108 tilt_deg=14.9 smaller_extent_m=3.155
+    plane points=2781 tilt_deg=40.2 smaller_extent_m=4.257
+    plane points=3608 tilt_deg=40.0 smaller_extent_m=6.760
+outshot sigma 0.07: 13/20 expected kits
+FAIL outshot seed 0 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=877 tilt_deg=14.2 smaller_extent_m=3.159
+    plane points=3816 tilt_deg=39.8 smaller_extent_m=7.075
+    plane points=2736 tilt_deg=40.3 smaller_extent_m=4.187
+FAIL outshot seed 1 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=3853 tilt_deg=39.5 smaller_extent_m=7.151
+    plane points=2711 tilt_deg=40.4 smaller_extent_m=4.138
+    plane points=906 tilt_deg=14.0 smaller_extent_m=3.169
+FAIL outshot seed 2 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=2716 tilt_deg=40.4 smaller_extent_m=4.132
+    plane points=3897 tilt_deg=39.7 smaller_extent_m=7.158
+    plane points=831 tilt_deg=13.7 smaller_extent_m=3.206
+FAIL outshot seed 3 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=880 tilt_deg=13.9 smaller_extent_m=3.181
+    plane points=3892 tilt_deg=39.0 smaller_extent_m=7.293
+    plane points=2676 tilt_deg=40.1 smaller_extent_m=4.136
+FAIL outshot seed 4 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=839 tilt_deg=14.2 smaller_extent_m=3.224
+    plane points=3920 tilt_deg=38.9 smaller_extent_m=7.274
+    plane points=2673 tilt_deg=40.3 smaller_extent_m=4.073
+FAIL outshot seed 6 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=907 tilt_deg=14.3 smaller_extent_m=3.195
+    plane points=3824 tilt_deg=39.4 smaller_extent_m=7.181
+    plane points=2736 tilt_deg=40.0 smaller_extent_m=4.128
+FAIL outshot seed 7 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=909 tilt_deg=14.3 smaller_extent_m=3.179
+    plane points=3835 tilt_deg=39.3 smaller_extent_m=7.183
+    plane points=2664 tilt_deg=40.1 smaller_extent_m=4.107
+FAIL outshot seed 8 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=864 tilt_deg=14.2 smaller_extent_m=3.154
+    plane points=3845 tilt_deg=40.1 smaller_extent_m=7.067
+    plane points=2714 tilt_deg=40.1 smaller_extent_m=4.127
+FAIL outshot seed 9 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=3789 tilt_deg=40.0 smaller_extent_m=6.955
+    plane points=2735 tilt_deg=40.1 smaller_extent_m=4.182
+    plane points=929 tilt_deg=14.4 smaller_extent_m=3.199
+FAIL outshot seed 10 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=2691 tilt_deg=40.2 smaller_extent_m=4.123
+    plane points=872 tilt_deg=14.1 smaller_extent_m=3.192
+    plane points=3868 tilt_deg=39.9 smaller_extent_m=7.064
+FAIL outshot seed 11 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=3815 tilt_deg=39.3 smaller_extent_m=7.138
+    plane points=2659 tilt_deg=40.1 smaller_extent_m=4.122
+    plane points=948 tilt_deg=14.0 smaller_extent_m=3.213
+FAIL outshot seed 12 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=873 tilt_deg=14.1 smaller_extent_m=3.173
+    plane points=2659 tilt_deg=40.1 smaller_extent_m=4.111
+    plane points=3912 tilt_deg=39.5 smaller_extent_m=7.219
+FAIL outshot seed 13 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=884 tilt_deg=13.8 smaller_extent_m=3.176
+    plane points=2668 tilt_deg=40.4 smaller_extent_m=4.120
+    plane points=3939 tilt_deg=39.1 smaller_extent_m=7.247
+FAIL outshot seed 14 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=879 tilt_deg=14.0 smaller_extent_m=3.176
+    plane points=2722 tilt_deg=40.0 smaller_extent_m=4.161
+    plane points=3877 tilt_deg=39.2 smaller_extent_m=7.196
+FAIL outshot seed 15 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=2686 tilt_deg=40.1 smaller_extent_m=4.114
+    plane points=3933 tilt_deg=38.9 smaller_extent_m=7.362
+    plane points=881 tilt_deg=14.2 smaller_extent_m=3.182
+FAIL outshot seed 16 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=3901 tilt_deg=39.8 smaller_extent_m=7.141
+    plane points=839 tilt_deg=13.9 smaller_extent_m=3.239
+    plane points=2695 tilt_deg=40.0 smaller_extent_m=4.117
+FAIL outshot seed 17 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=843 tilt_deg=14.0 smaller_extent_m=3.187
+    plane points=3883 tilt_deg=38.9 smaller_extent_m=7.248
+    plane points=2702 tilt_deg=40.2 smaller_extent_m=4.090
+FAIL outshot seed 18 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=912 tilt_deg=13.8 smaller_extent_m=3.219
+    plane points=3809 tilt_deg=39.6 smaller_extent_m=7.108
+    plane points=2703 tilt_deg=40.2 smaller_extent_m=4.153
+FAIL outshot seed 19 sigma 0.10 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=902 tilt_deg=14.3 smaller_extent_m=3.166
+    plane points=2707 tilt_deg=40.3 smaller_extent_m=4.171
+    plane points=3869 tilt_deg=40.0 smaller_extent_m=6.973
+outshot sigma 0.10: 1/20 expected kits
+FAIL outshot seed 0 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=241 tilt_deg=40.9 smaller_extent_m=1.133
+    plane points=4019 tilt_deg=38.8 smaller_extent_m=7.689
+    plane points=2505 tilt_deg=40.6 smaller_extent_m=4.058
+    plane points=321 tilt_deg=12.5 smaller_extent_m=1.255
+FAIL outshot seed 1 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=2505 tilt_deg=40.3 smaller_extent_m=4.028
+    plane points=318 tilt_deg=11.1 smaller_extent_m=1.110
+    plane points=4193 tilt_deg=38.7 smaller_extent_m=7.709
+    plane points=184 tilt_deg=35.4 smaller_extent_m=1.251
+FAIL outshot seed 2 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2493 tilt_deg=40.3 smaller_extent_m=4.052
+    plane points=4127 tilt_deg=38.9 smaller_extent_m=7.764
+FAIL outshot seed 3 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=4201 tilt_deg=38.5 smaller_extent_m=7.802
+    plane points=2427 tilt_deg=40.4 smaller_extent_m=4.005
+FAIL outshot seed 4 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=234 tilt_deg=34.3 smaller_extent_m=1.111
+    plane points=4274 tilt_deg=38.1 smaller_extent_m=7.866
+    plane points=227 tilt_deg=10.5 smaller_extent_m=1.140
+    plane points=2415 tilt_deg=40.3 smaller_extent_m=3.936
+FAIL outshot seed 5 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=315 tilt_deg=11.1 smaller_extent_m=1.190
+    plane points=4069 tilt_deg=38.8 smaller_extent_m=7.685
+    plane points=2467 tilt_deg=39.7 smaller_extent_m=4.005
+FAIL outshot seed 6 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=402 tilt_deg=11.4 smaller_extent_m=1.257
+    plane points=4016 tilt_deg=39.4 smaller_extent_m=7.526
+    plane points=2541 tilt_deg=40.1 smaller_extent_m=4.074
+FAIL outshot seed 7 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=4160 tilt_deg=38.3 smaller_extent_m=7.824
+    plane points=2478 tilt_deg=40.3 smaller_extent_m=4.006
+FAIL outshot seed 8 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=251 tilt_deg=35.1 smaller_extent_m=1.127
+    plane points=4098 tilt_deg=38.7 smaller_extent_m=7.707
+    plane points=2492 tilt_deg=40.5 smaller_extent_m=4.022
+    plane points=294 tilt_deg=11.4 smaller_extent_m=1.081
+FAIL outshot seed 9 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=4066 tilt_deg=39.6 smaller_extent_m=7.548
+    plane points=2483 tilt_deg=40.4 smaller_extent_m=4.046
+    plane points=357 tilt_deg=10.6 smaller_extent_m=1.126
+FAIL outshot seed 10 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=403 tilt_deg=12.4 smaller_extent_m=1.204
+    plane points=2519 tilt_deg=40.3 smaller_extent_m=4.082
+    plane points=4006 tilt_deg=39.3 smaller_extent_m=7.507
+FAIL outshot seed 11 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2369 tilt_deg=40.6 smaller_extent_m=3.995
+    plane points=4225 tilt_deg=38.3 smaller_extent_m=7.835
+FAIL outshot seed 12 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=255 tilt_deg=10.8 smaller_extent_m=1.061
+    plane points=4255 tilt_deg=37.9 smaller_extent_m=7.877
+    plane points=2383 tilt_deg=40.4 smaller_extent_m=3.943
+FAIL outshot seed 13 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=258 tilt_deg=11.3 smaller_extent_m=1.162
+    plane points=2454 tilt_deg=40.4 smaller_extent_m=4.039
+    plane points=4272 tilt_deg=38.5 smaller_extent_m=7.871
+FAIL outshot seed 14 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=210 tilt_deg=30.2 smaller_extent_m=1.121
+    plane points=2454 tilt_deg=40.1 smaller_extent_m=3.981
+    plane points=4190 tilt_deg=38.1 smaller_extent_m=7.804
+    plane points=266 tilt_deg=11.9 smaller_extent_m=1.031
+FAIL outshot seed 15 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=2466 tilt_deg=40.2 smaller_extent_m=3.948
+    plane points=4295 tilt_deg=37.9 smaller_extent_m=7.961
+FAIL outshot seed 16 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=216 tilt_deg=49.1 smaller_extent_m=1.696
+    plane points=4096 tilt_deg=38.7 smaller_extent_m=7.683
+    plane points=318 tilt_deg=12.0 smaller_extent_m=1.173
+    plane points=2504 tilt_deg=40.5 smaller_extent_m=4.066
+FAIL outshot seed 17 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=356 tilt_deg=11.4 smaller_extent_m=1.163
+    plane points=4129 tilt_deg=39.6 smaller_extent_m=7.574
+    plane points=2473 tilt_deg=40.0 smaller_extent_m=3.967
+FAIL outshot seed 18 sigma 0.15 kits ['building.shed', 'building.shed', 'building.shed']
+    plane points=218 tilt_deg=34.1 smaller_extent_m=1.053
+    plane points=239 tilt_deg=10.9 smaller_extent_m=1.146
+    plane points=4242 tilt_deg=38.1 smaller_extent_m=7.855
+    plane points=2419 tilt_deg=40.1 smaller_extent_m=3.998
+FAIL outshot seed 19 sigma 0.15 kits ['building.shed', 'building.shed']
+    plane points=4214 tilt_deg=38.5 smaller_extent_m=7.800
+    plane points=2439 tilt_deg=40.0 smaller_extent_m=4.002
+outshot sigma 0.15: 0/20 expected kits
+stepped sigma 0.02: 20/20 expected kits
+stepped sigma 0.05: 20/20 expected kits
+stepped sigma 0.07: 20/20 expected kits
+stepped sigma 0.10: 20/20 expected kits
+stepped sigma 0.15: 20/20 expected kits
+FAIL

@@ -1,0 +1,7 @@
+finder                       status           pass
+segment_plane                ran              False
+  gable 0.02:20 0.05:20 0.07:20
+  hip 0.02:20 0.05:20 0.07:20
+  flat 0.02:20 0.05:20 0.07:20
+  outshot 0.02:20 0.05:20 0.07:13
+  stepped 0.02:20 0.05:20 0.07:20
