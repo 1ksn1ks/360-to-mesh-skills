@@ -45,7 +45,9 @@ QUEUE = """# Queue
 
 def scene(tmp, b01_detail="High", tris=9000):
     """example scene + detail queue; the config's gate Blender is a fake mesh_check reporting `tris` triangles, so
-    the tests hold whether the template has mesh_check on or off."""
+    the tests hold whether the template has mesh_check on or off. b01 also gets a passing outline-fit result where
+    pf_fit writes it (work/planefit/b01/metrics.json), so the tests hold whether the template's require_fit_pass
+    is on or off (docs/research/detail-levels-systemexit.md)."""
     s = Path(tmp) / "scene"
     shutil.copytree(EXAMPLE, s)
     (s / "wiki" / "index.md").write_text(QUEUE.replace("| 3 | High |", f"| 3 | {b01_detail} |"), encoding="utf-8")
@@ -53,7 +55,15 @@ def scene(tmp, b01_detail="High", tris=9000):
     cfg_text = TEMPLATE.read_text(encoding="utf-8").replace('"blender": null', f'"blender": {exe}')
     cfg_text = cfg_text.replace('"colour_check": true', '"colour_check": false')   # no photos to measure here
     (s / "factory.config.json").write_text(cfg_text, encoding="utf-8")
+    fit = s / "work" / "planefit" / "b01"
+    fit.mkdir(parents=True, exist_ok=True)
+    frames = {f"f{i:04d}": {"edge_med": 1.5, "iou": 0.95, "pass": True} for i in (1, 2, 3)}
+    (fit / "metrics.json").write_text(json.dumps(frames, indent=1), encoding="utf-8")
     return s
+
+
+def template_requires_fit_pass():
+    return bool(json.loads(TEMPLATE.read_text(encoding="utf-8")).get("gate", {}).get("require_fit_pass"))
 
 
 def fake_blender(tmp, tris):
@@ -136,6 +146,8 @@ def test_runner_gate_check_is_level_aware():
         cfg = fr.load_config(scene(tmp, b01_detail="") / "factory.config.json")
         rep = fr.gate_check(cfg, cfg["_wiki"] / "b01")         # empty cell -> config default low -> passes
         assert rep["ok"] and rep["detail_level"] == "low", rep["missing"]
+        # the fit check ran (or is off) as the template says: the passing fixture, not a skipped check, made it pass
+        assert rep["checks"]["fit_pass"] is (True if template_requires_fit_pass() else None), rep["checks"]
         cfg["detail_level"] = "high"                           # what --detail-level high does
         assert fr.gate_check(cfg, cfg["_wiki"] / "b01")["detail_level"] == "high"
 

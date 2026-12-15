@@ -28,7 +28,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pflib import load_frames, load_model, load_params, load_points, model_world, proj  # noqa: E402
+from pflib import ModelError, load_frames, load_model, load_params, load_points, model_world, proj  # noqa: E402
 
 ZS = 4
 
@@ -154,4 +154,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ModelError as exc:   # a malformed model: the message and exit status 1 of a script error
+        sys.exit(str(exc))

@@ -45,7 +45,7 @@ RED, BLUE, BEIGE, SKY, GREY = (178, 60, 40), (60, 80, 170), (215, 200, 170), (17
 # ----------------------------------------------------------------------------- mock judge server
 class Mock:
     requests = []
-    mode = "judge"            # judge | garbage | http500
+    mode = "judge"            # judge | garbage | http500 | http503 (llama.cpp while its model loads)
     n = 0
 
 
@@ -61,6 +61,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8")
         Mock.requests.append(body)
+        if Mock.mode == "http503":
+            out = json.dumps({"error": {"message": "Loading model", "type": "unavailable_error", "code": 503}}).encode()
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if Mock.mode == "http500":
             self.send_response(500)
             self.end_headers()
@@ -356,12 +364,37 @@ def test_garbage_and_server_errors_fail_frames():
         srv.shutdown()
 
 
+def test_judge_model_not_loaded_is_infra_error():
+    """Known-bad: a judge server still loading its model (llama.cpp answers 503 "Loading model") failed every frame
+    as "judge error" and the factory sent the building to repair. A judge model that does not load is an
+    infra_error: no verdict, the gate cannot pass, the reason is printed, and the factory keeps the building's
+    status (docs/research/model-load-infra-error.md). A 500 from a loaded model stays a frame failure."""
+    assert isinstance(vj.http_failure(503, b"Loading model"), vj.ModelUnavailable)
+    assert isinstance(vj.http_failure(404, b"The model `x` does not exist."), vj.Unreachable)
+    e500 = vj.http_failure(500, b"model crashed")
+    assert type(e500) is RuntimeError and "HTTP 500" in str(e500), e500
+    srv, url = start_server()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            b = building(tmp, bad=set())
+            Mock.mode = "http503"
+            Mock.requests.clear()
+            rc, out = gate(b, *judge_args(url))
+            assert rc == 1 and "INFRA_ERROR" in out and "Loading model" in out, out
+            assert "judge error: HTTP 503" not in out, out
+            assert len(Mock.requests) == 1, f"{len(Mock.requests)} requests: the first 503 must stop the judging"
+    finally:
+        Mock.mode = "judge"
+        srv.shutdown()
+
+
 def test_unreachable_endpoint():
     with tempfile.TemporaryDirectory() as tmp:
         b = building(tmp, bad=set())
         url = f"http://127.0.0.1:{free_port()}/v1/chat/completions"
         rc, out = gate(b, *judge_args(url))
         assert rc == 1 and "visual judge unreachable at" in out and "Traceback" not in out, out
+        assert "INFRA_ERROR" in out, out                     # no server = the judge model is not loaded
 
 
 def test_factory_wiring():

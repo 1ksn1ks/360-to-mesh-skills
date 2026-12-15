@@ -14,7 +14,9 @@ A line is unexplained only when it is long, offset from the model, and not a gut
 Lines on the ground, on a model face (tile courses, siding, wall shadows), outside the
 building, or within 4 px of a projected edge are not counted. edge_gate_mode warn records
 them and does not fail the gate; block does. A missing camera, photo or overlay image is
-always "no edge overlay".
+always "no edge overlay". An outline-fit model, params or camera file that will not load is an
+infra_error (docs/research/model-load-infra-error.md): the report carries the reason, the gate cannot
+pass, and the caller must not send the building to repair or change its status.
 
     line_edges.py --building wiki/b01 [--mode warn|block] [--limap FILE]
 Exit 0 when the gate does not fail, 1 on a hard fail or a block-mode miss, 2 on usage.
@@ -30,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import load_frames, load_model, load_params, proj  # noqa: E402
 
 NO_OVERLAY = "no edge overlay"
+INFRA_ERROR = "infra_error"
 CREASE_DEG = 25.0
 FACE_TOL = 0.20          # metres: on a face, with room for a few centimetres of triangulation noise
 NEAR_M = 0.30            # gutters / fascias parallel to an edge
@@ -962,11 +965,33 @@ def scene_root(bdir):
     return parent
 
 
+def _planefit_dir(root, bid):
+    """<root>/work/planefit/<ID> for this building. <ID> is matched case-insensitively: pf_fit writes
+    the fit folders with one casing and the building folders may use another."""
+    direct = os.path.join(root, "work", "planefit", bid)
+    if os.path.isdir(direct):
+        return direct
+    pf = os.path.join(root, "work", "planefit")
+    if os.path.isdir(pf):
+        for name in sorted(os.listdir(pf)):
+            if name.lower() == bid.lower():
+                return os.path.join(pf, name)
+    return None
+
+
 def find_model(bdir):
+    """model.py lookup, one documented order: (1) <building>/scripts/planefit/model.py, the skill's
+    own layout; (2) <scene>/work/planefit/<ID>/model.py, where pf_fit.py --out-dir writes by default,
+    <ID> matched case-insensitively; (3) any model.py under <building>/scripts."""
     scripts = os.path.join(bdir, "scripts")
     prefer = os.path.join(scripts, "planefit", "model.py")
     if os.path.isfile(prefer):
         return prefer
+    pf = _planefit_dir(scene_root(bdir), os.path.basename(os.path.abspath(bdir)))
+    if pf:
+        model = os.path.join(pf, "model.py")
+        if os.path.isfile(model):
+            return model
     found = []
     if os.path.isdir(scripts):
         for root, _dirs, files in os.walk(scripts):
@@ -987,8 +1012,11 @@ def find_frames(bdir):
 def find_params(bdir, model):
     root = scene_root(bdir)
     bid = os.path.basename(os.path.abspath(bdir))
-    cands = [os.path.join(root, "work", "planefit", bid, "params.json"),
-             os.path.join(root, "work", bid, "params.json")]
+    cands = []
+    pf = _planefit_dir(root, bid)
+    if pf:
+        cands.append(os.path.join(pf, "params.json"))
+    cands.append(os.path.join(root, "work", bid, "params.json"))
     if model:
         cands.append(os.path.join(os.path.dirname(model), "params.json"))
     for path in cands:
@@ -1019,9 +1047,12 @@ def find_dem(bdir):
 def find_metrics_names(bdir):
     root = scene_root(bdir)
     bid = os.path.basename(os.path.abspath(bdir))
-    cands = [os.path.join(root, "work", "planefit", bid, "metrics.json"),
-             os.path.join(root, "work", bid, "metrics.json"),
-             os.path.join(bdir, "fit", "metrics.json")]
+    cands = []
+    pf = _planefit_dir(root, bid)
+    if pf:
+        cands.append(os.path.join(pf, "metrics.json"))
+    cands.append(os.path.join(root, "work", bid, "metrics.json"))
+    cands.append(os.path.join(bdir, "fit", "metrics.json"))
     for path in cands:
         if not os.path.isfile(path):
             continue
@@ -1089,11 +1120,14 @@ def audit_building(bdir, mode="warn", limap=None, log=print):
         P = load_params(M, find_params(bdir, model_path))
         frames = load_frames(frames_path)
     except Exception as exc:  # noqa: BLE001
+        # a model, params or camera file that will not load is infrastructure, not a defect of the building
+        reason = f"outline-fit model did not load ({exc.__class__.__name__}: {str(exc)[:300]})"
         view = {"frame": "-", "overlay": "missing", "reason": NO_OVERLAY}
         log_view(view, log)
         log(f"line_edges: {exc.__class__.__name__}")
+        log(f"line_edges: {INFRA_ERROR}: {reason}")
         return {"overlay_ok": False, "lines_ok": False, "bad": [], "messages": [NO_OVERLAY],
-                "dem": None, "views": [view], "mode": mode}
+                "dem": None, "views": [view], "mode": mode, INFRA_ERROR: reason}
     names = find_metrics_names(bdir)
     if not names:
         names = list(frames)
@@ -1201,6 +1235,13 @@ def apply_to_report(rep, bdir, mode="warn", log=print):
     rep["line_edges"] = {"mode": mode, "overlay_ok": report["overlay_ok"], "lines_ok": report.get("lines_ok"),
                          "views": report.get("views") or [], "dem": report.get("dem")}
     checks = rep.setdefault("checks", {})
+    if report.get(INFRA_ERROR):
+        # not a verdict on the building: the gate cannot pass, and the caller keeps the status (no repair)
+        rep["ok"] = False
+        rep.setdefault("infra_errors", []).append("line_edges: " + report[INFRA_ERROR])
+        rep.setdefault("missing", []).append(f"{INFRA_ERROR}: line_edges: {report[INFRA_ERROR]}")
+        checks["line_edges"] = None
+        return rep
     if not report.get("overlay_ok"):
         rep["ok"] = False
         rep.setdefault("missing", []).append(NO_OVERLAY)
@@ -1231,6 +1272,9 @@ def main(argv=None):
         print(f"line_edges: {a.building} is not a directory")
         return 2
     report = audit_building(a.building, a.mode, a.limap, log=print)
+    if report.get(INFRA_ERROR):
+        print(f"{INFRA_ERROR}: {report[INFRA_ERROR]} (not a building failure: status unchanged, retry next run)")
+        return 1
     if not report["overlay_ok"]:
         print(NO_OVERLAY)
         return 1

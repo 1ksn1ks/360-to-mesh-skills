@@ -406,6 +406,17 @@ def test_reaudit_verdict_kinds():
     _ok(reaudit.verdict_of({"ok": False, "sbs": fail2, "walk": None}, r) == "judge_fail", "real fail")
     _ok(reaudit.verdict_of({"ok": None, "skipped": True}, r) == "skip", "skip")
     _ok(reaudit.verdict_of({"ok": True}, r) == "pass", "pass")
+    # a judge model that did not load (docs/research/model-load-infra-error.md): infra_error, never a demotion;
+    # a real judge FAIL in the other judged set still counts
+    not_loaded = {"ok": False, "error": "unreachable: HTTP 503 from the judge: Loading model", "frames": [],
+                  "infra_error": "visual judge model not available (HTTP 503 from the judge: Loading model)"}
+    _ok(reaudit.set_verdict(not_loaded, r) == "infra_error", not_loaded)
+    _ok(reaudit.verdict_of({"ok": False, "sbs": not_loaded, "walk": None}, r) == "infra_error", "not loaded")
+    _ok(reaudit.verdict_of({"ok": False, "sbs": not_loaded, "walk": fail2}, r) == "judge_fail", "real fail wins")
+    with tempfile.TemporaryDirectory() as tmp:
+        q = Path(tmp) / "reaudit_queue.md"
+        reaudit.write_resend_queue(q, {"buildings": {"e01": {"verdict": "infra_error", "summary": "model did not load"}}})
+        _ok("| e01 |  | INFRA_ERROR | model did not load |" in q.read_text(encoding="utf-8"), q.read_text())
 
 
 def test_restore_unverdicted_rows():

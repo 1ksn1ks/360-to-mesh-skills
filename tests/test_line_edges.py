@@ -275,6 +275,131 @@ def test_model_lint_refuses_tilt_and_split_sides():
     assert pflib.model_lint(model(base + [("hv_front", 2, 1, 3), ("hv_back", 2, 1, 3)])) != []
 
 
+def test_model_found_in_work_planefit():
+    """The re-audit must find the model where pf_fit writes it: <scene>/work/planefit/<ID>/model.py,
+    matched case-insensitively (docs/research/outline-model-lookup.md)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bdir = root / "e02b"
+        bdir.mkdir()
+        pf = root / "work" / "planefit" / "E02B"
+        pf.mkdir(parents=True)
+        (pf / "model.py").write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(pf / "model.py"), "work/planefit model not found")
+        (pf / "params.json").write_text("{}", encoding="utf-8")
+        _must(le.find_params(str(bdir), None) == str(pf / "params.json"), "params not found case-insensitively")
+        # the skill's own layout still wins when both exist
+        own = bdir / "scripts" / "planefit" / "model.py"
+        own.parent.mkdir(parents=True)
+        own.write_text("# fit\n", encoding="utf-8")
+        _must(le.find_model(str(bdir)) == str(own), "scripts/planefit should win")
+
+
+def test_malformed_model_is_caught_by_the_guards():
+    """Known-bad: a model.py that defines none of NAMES/X0/LO/HI/build/pose. pflib.load_model raised SystemExit,
+    which flew past every `except Exception` guard (audit_building, the gate's apply_to_report, judge_gpu's
+    _edge_overlay) and silently ended the judge-gpu thread. Now it raises pflib.ModelError (a ValueError): the
+    guards report a missing overlay, the thread lives, and a script still exits 1 with the same message
+    (docs/research/detail-levels-systemexit.md)."""
+    import subprocess
+    import threading
+
+    import factory_runner as fr
+    import judge_gpu as jg
+    import pflib
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki = Path(tmp) / "wiki"
+        bdir = wiki / "e01"
+        model = bdir / "scripts" / "planefit" / "model.py"
+        model.parent.mkdir(parents=True)
+        model.write_text("# model\n", encoding="utf-8")
+        (bdir / "frames.json").write_text("{}", encoding="utf-8")
+        _must(le.find_model(str(bdir)) and le.find_frames(str(bdir)), "fixture: model and frames must be found")
+        # 1. the library raises a normal exception
+        try:
+            pflib.load_model(str(model))
+            raise AssertionError("a malformed model must not load")
+        except Exception as exc:  # noqa: BLE001  - a SystemExit would fly past this clause too
+            _must(isinstance(exc, ValueError) and "must define NAMES" in str(exc), repr(exc))
+        # 2. audit_building's own guard catches it: a missing overlay, no exception
+        lines = []
+        rep = le.audit_building(str(bdir), "warn", log=lines.append)
+        _must(rep["overlay_ok"] is False and le.NO_OVERLAY in rep["messages"], rep)
+        _must("line_edges: ModelError" in lines, lines)
+        # 3. the gate path records a missing overlay
+        gate = {}
+        le.apply_to_report(gate, str(bdir), "warn", log=lines.append)
+        _must(gate["line_edges"]["overlay_ok"] is False, gate)
+        # 4. the judge-gpu edge overlay, run on a thread as the daemon runs it: the thread returns a result
+        (wiki / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
+            encoding="utf-8")
+        cfg = {"_wiki": wiki, "_root": Path(tmp), "_logs": str(Path(tmp) / "logs"), "locked_ids": [],
+               "gate": {"edge_gate_mode": "warn"}, "judge_gpu": {"enabled": True, "reaudit": True,
+               "scout": False, "photo_tag": False, "url": "http://127.0.0.1:9/v1/chat/completions"},
+               "_workers": [{"qualities": ["sharp"]}]}
+        loop = jg.Loop(cfg, fr.Queue(wiki / "index.md"), None, None, log=lines.append)
+        out = {}
+        t = threading.Thread(target=lambda: out.update(edge=loop._edge_overlay(bdir)), daemon=True)
+        t.start()
+        t.join(60)
+        _must("edge" in out, "the judge-gpu thread ended without a result: the error escaped _edge_overlay")
+        _must(out["edge"]["overlay_ok"] is False, out)
+        # 5. a script still exits 1 with the message, not a traceback
+        r = subprocess.run([sys.executable, str(OF / "pf_critic.py"), "--model", str(model),
+                            "--frames", str(bdir / "frames.json"), "--out", str(Path(tmp) / "critic.jpg")],
+                           capture_output=True, text=True, timeout=120)
+        _must(r.returncode == 1 and "must define NAMES" in r.stderr and "Traceback" not in r.stderr,
+              (r.returncode, r.stderr[-800:]))
+
+
+def test_model_load_failure_never_changes_status():
+    """Known-bad: an outline-fit model that does not load made the re-audit record "no edge overlay" as a
+    judge_fail, which set a DONE row to NEEDS_REVIEW reaudit and queued it for repair. A model-load failure is an
+    infra_error: logged with the reason, the queue cell unchanged, not re-audited again this run, and the gate
+    and the stage checker mark it as infra, not as a failure (docs/research/model-load-infra-error.md)."""
+    import factory_runner as fr
+    import judge_gpu as jg
+    import stage_sessions as ss
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki = Path(tmp) / "wiki"
+        bdir = wiki / "e01"
+        model = bdir / "scripts" / "planefit" / "model.py"
+        model.parent.mkdir(parents=True)
+        model.write_text("# model\n", encoding="utf-8")
+        (bdir / "frames.json").write_text("{}", encoding="utf-8")
+        (bdir / "e01.blend").write_bytes(b"BLENDER")
+        lines = []
+        rep = le.audit_building(str(bdir), "warn", log=lines.append)
+        _must("ModelError" in (rep.get(le.INFRA_ERROR) or ""), rep)
+        # the gate: cannot pass, but the reason is an infra_error, not a missing overlay on the building
+        gate = {"ok": True, "missing": [], "checks": {}}
+        le.apply_to_report(gate, str(bdir), "warn", log=lines.append)
+        _must(gate["ok"] is False and gate.get("infra_errors") and gate["checks"]["line_edges"] is None, gate)
+        _must(fr.gate_infra(gate) and all(m.startswith("infra_error:") for m in gate["missing"]), gate)
+        # the per-stage checker: ok None (infra), never False (a failure that opens a repair session)
+        ok, line = ss.make_checker(bdir, None, {"gate": {"edge_gate_mode": "warn"}})("edges", {}, 0)
+        _must(ok is None and line.startswith("infra_error:"), (ok, line))
+        # the re-audit: INFRA_ERROR with the reason, DONE stays DONE, no second try in this run
+        (wiki / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
+            encoding="utf-8")
+        cfg = {"_wiki": wiki, "_root": Path(tmp), "_logs": str(Path(tmp) / "logs"), "locked_ids": [],
+               "gate": {"edge_gate_mode": "warn"}, "judge_gpu": {"enabled": True, "reaudit": True,
+               "scout": False, "photo_tag": False, "url": "http://127.0.0.1:9/v1/chat/completions"},
+               "_workers": [{"qualities": ["sharp"]}]}
+        loop = jg.Loop(cfg, fr.Queue(wiki / "index.md"), None, None, log=lines.append)
+        kinds = [loop.step() for _ in range(3)]
+        _must(kinds[0] == "reaudit" and all(k == "idle" for k in kinds[1:]), kinds)
+        status = (wiki / "index.md").read_text(encoding="utf-8")
+        _must("| DONE |" in status and "NEEDS_REVIEW" not in status, status)
+        queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
+        _must("| INFRA_ERROR |" in queue and "did not load" in queue and "| FAIL |" not in queue, queue)
+        report = json.loads((Path(tmp) / "logs" / "reaudit_report.json").read_text(encoding="utf-8"))
+        _must(report["buildings"]["e01"]["verdict"] == "infra_error" and report["buildings"]["e01"]["ok"] is None,
+              report)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0

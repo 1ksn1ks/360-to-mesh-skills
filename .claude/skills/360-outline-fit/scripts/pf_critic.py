@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pflib import load_frames, load_model, load_params, proj  # noqa: E402
+from pflib import ModelError, load_frames, load_model, load_params, proj  # noqa: E402
 import line_edges  # noqa: E402
 
 
@@ -184,4 +184,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ModelError as exc:   # a malformed model: the message and exit status 1 of a script error
+        sys.exit(str(exc))

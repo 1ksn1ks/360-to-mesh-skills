@@ -19,10 +19,13 @@ Every result is written to factory_logs/reaudit_report.json with a verdict:
   judge_fail  the judge itself answered FAIL on enough frames to reach the gate's fail ratio
   infra       no usable verdict: missing metrics, an unreachable judge, a broken reply, a render error,
               or frames that failed only the sheet sanity check (a speck or an empty render)
+  infra_error a model did not load: the outline-fit model for the edge overlay, or the judge's own model
+              (unreachable endpoint, HTTP 404/502/503/504). Logged with the reason, never demotes, retried
+              next run (docs/research/model-load-infra-error.md)
   skip        nothing to re-judge (recorded once, not retried this run)
 Only judge_fail changes the queue: the cell becomes NEEDS_REVIEW reaudit so --pass2 can resend it.
-A pass clears that cell back to DONE only when the cell was exactly the reaudit mark. infra and
-skip never touch the queue. restore_unverdicted() puts DONE back on reaudit rows whose report has
+A pass clears that cell back to DONE only when the cell was exactly the reaudit mark. infra,
+infra_error and skip never touch the queue. restore_unverdicted() puts DONE back on reaudit rows whose report has
 no judge_fail (the runner calls it before every queue or --pass2 run).
 
 Python 3.8+. Blender is used only for the renders.
@@ -81,7 +84,7 @@ def render_command(blender, blend, rig, out_dir):
             "--engine", "workbench"]
 
 
-VERDICTS = ("pass", "judge_fail", "infra", "skip")
+VERDICTS = ("pass", "judge_fail", "infra", "infra_error", "skip")
 SANITY_MARKERS = ("building covers", "model panel", "sanity", "silhouette is a single flat")
 REAUDIT_MARK = "NEEDS_REVIEW REAUDIT"
 
@@ -105,6 +108,8 @@ def set_verdict(judged, max_fail_ratio):
         return None
     if judged.get("ok") is True:
         return "pass"
+    if judged.get("infra_error"):
+        return "infra_error"
     if judged.get("error"):
         return "infra"
     frames = judged.get("frames") or []
@@ -131,6 +136,8 @@ def verdict_of(entry, max_fail_ratio):
     kinds = [k for k in kinds if k]
     if "judge_fail" in kinds:
         return "judge_fail"
+    if "infra_error" in kinds:
+        return "infra_error"
     if entry.get("ok") is None and not kinds:
         return "skip"
     return "infra"
@@ -217,6 +224,7 @@ def judge_walk_sheets(url, sheets, model, max_fail_ratio, timeout, slot_dir, see
             raise
         except visual_judge.Unreachable as exc:
             return {"ok": False, "error": f"unreachable: {exc}", "frames": frames,
+                    "infra_error": f"reaudit walk judge model not available at {url} ({exc})",
                     "fails": 0, "total": len(sheets), "ratio": 1.0, "max_fail_ratio": max_fail_ratio,
                     "summary": f"reaudit unreachable at {url} ({exc})"}
         except (RuntimeError, OSError) as exc:
@@ -292,7 +300,7 @@ def write_resend_queue(path, report, max_fail_ratio=0.34):
     lines = ["# Re-audit resend queue", "",
              "| id | audited | result | why |",
              "|----|---------|--------|-----|"]
-    labels = {"judge_fail": "FAIL", "infra": "INFRA", "skip": "SKIP"}
+    labels = {"judge_fail": "FAIL", "infra": "INFRA", "infra_error": "INFRA_ERROR", "skip": "SKIP"}
     for bid, row in sorted((report.get("buildings") or {}).items()):
         result = labels.get(verdict_of(row, max_fail_ratio))
         if not result:
