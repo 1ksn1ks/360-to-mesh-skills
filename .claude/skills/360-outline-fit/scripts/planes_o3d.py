@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
-"""planes_o3d.py - one plane finder for roofs and rooms (Open3D detect_planar_patches).
+"""planes_o3d.py - one plane finder for roofs and rooms (Open3D segment_plane).
 
-Used by structure_card.py (mode "roof") and room_planes.py (mode "room"). The detector is
-Araújo & Oliveira 2020 as shipped by Open3D (MIT). No numpy RANSAC and no silent fallback:
-if Open3D is not installed, require_open3d() exits 2 with "pip install open3d".
-
-Steps and every number are in docs/research/plane-detection-open3d.md. Inliers always come
-from the full cloud passed in; the voxel grid and the outlier filter are for detection only.
+Used by structure_card.py (mode "roof") and room_planes.py (mode "room").
+Sequential RANSAC, one plane at a time, seeded, with probability=1.0 so every
+iteration runs. Membership is by distance. Each plane keeps the connected piece
+that holds the most core points. plane-detection-rootcause.md section 3.3.
+No silent fallback: if Open3D is not installed, require_open3d() exits 2 with
+"pip install open3d".
 """
+import math
 import os
 import sys
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 # Roof: voxel 0.1 m, radius cap 1.2 m, min edge 1.0 m, DBSCAN 1.0 m, normals turned up.
 # plane-detection-open3d.md threshold table (two cells, half of min_part_m2, 8-connected reach).
 ROOF = dict(voxel=0.1, r_max=1.2, min_edge=1.0, eps=1.0, up=(0.0, 0.0, 1.0))
-# Room: voxel 0.02 m (the old merge thresh), radius cap 0.25 m, min edge 0.3 m, no split, normals left as estimated.
+# Room: voxel 0.02 m (the old merge thresh), radius cap 0.25 m, min edge 0.3 m, no DBSCAN split.
 # plane-detection-open3d.md threshold table (wall_segments min_len, half of --gap).
 ROOM = dict(voxel=0.02, r_max=0.25, min_edge=0.3, eps=None, up=None)
 
 _MODES = {"roof": ROOF, "room": ROOM}
+# structure_card DEFAULTS. w = min_explained / max_planes = 0.6 / 12 in ransac_iterations.
+MAX_PLANES = 12
+MIN_PLANE_PTS = 40
+# Gaussian 99.7% band, floored at the roof_logic ridge tolerance. Not tuned.
+BAND_FLOOR = 0.02
+CORE_DEG = 15.0
 
 
 def require_open3d():
@@ -42,10 +50,25 @@ def _cloud(o3d, X):
     return pcd
 
 
+def ransac_iterations(p=0.99, w=0.05, s=3):
+    """k = ln(1-p) / ln(1-w^s). Hartley & Zisserman 2004, section 4.7.1.
+
+    w = min_explained / max_planes = 0.6 / 12. Returns 36840.
+    """
+    k = math.log(1.0 - p) / math.log(1.0 - w ** s)
+    return int(math.ceil(k))
+
+
 def noise_sigma(X, k=20):
-    """Median of sqrt(lambda_min) of the k-NN covariance (Pauly, Gross & Kobbelt 2002), in metres."""
+    """Median of sqrt(lambda_min) of the k-NN covariance (Pauly, Gross & Kobbelt 2002), in metres.
+
+    Above 200,000 points, every ceil(N/200,000)-th point. The stride is deterministic.
+    """
     o3d = require_open3d()
     X = np.asarray(X, np.float64)
+    if len(X) > 200_000:
+        step = int(math.ceil(len(X) / 200_000.0))
+        X = np.ascontiguousarray(X[::step])
     if len(X) < max(3, k):
         return 0.0
     pcd = _cloud(o3d, X)
@@ -79,178 +102,166 @@ def _robust_sigma(residual):
     return 1.4826 * mad
 
 
-def _as3(v):
-    return np.asarray(v, dtype=np.float64).reshape(3)
+def _plane_axes(n):
+    n = np.asarray(n, float)
+    n = n / (np.linalg.norm(n) or 1.0)
+    tmp = np.array([1.0, 0.0, 0.0]) if abs(float(n[0])) < 0.9 else np.array([0.0, 1.0, 0.0])
+    ax = np.cross(n, tmp)
+    ax = ax / (np.linalg.norm(ax) or 1.0)
+    ay = np.cross(n, ax)
+    return ax, ay
 
 
-def _groups_by_normal(o3d, pts, radius, up, ang_deg):
-    """Indices of pts grouped so each group lies within ang_deg of one point normal.
-
-    Open3D accepts a symmetric gable as one patch: both slopes make the same angle
-    with the horizontal, so the normal test passes (plane-detection-open3d.md).
-    ang_deg is structure_card merge_deg. A wider fold is not one surface.
-    """
-    if ang_deg is None or len(pts) < 6:
-        return [np.arange(len(pts))]
-    pcd = _cloud(o3d, pts)
-    pcd.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=float(radius), max_nn=30))
-    if up is not None:
-        pcd.orient_normals_to_align_with_direction(np.asarray(up, dtype=np.float64))
-    normals = np.asarray(pcd.normals)
-    finite = np.isfinite(normals).all(1)
-    if int(finite.sum()) < 3:
-        return [np.arange(len(pts))]
-    cos_t = float(np.cos(np.deg2rad(float(ang_deg))))
-    unused = finite.copy()
-    groups = []
-    for i in range(len(pts)):
-        if not unused[i]:
-            continue
-        take = unused & (np.abs(normals @ normals[i]) >= cos_t)
-        if int(take.sum()) < 3:
-            unused[i] = False
-            continue
-        groups.append(np.flatnonzero(take))
-        unused[take] = False
-    return groups or [np.arange(len(pts))]
+def _smaller_extent(Q, n, lo=2.0, hi=98.0):
+    """Smaller in-plane side after the uniform 2-98 correction. plane-detection-rootcause.md 3.2."""
+    if len(Q) < 2:
+        return 0.0
+    ax, ay = _plane_axes(n)
+    u, v = Q @ ax, Q @ ay
+    scale = (hi - lo) / 100.0
+    du = (float(np.percentile(u, hi)) - float(np.percentile(u, lo))) / scale
+    dv = (float(np.percentile(v, hi)) - float(np.percentile(v, lo))) / scale
+    return float(min(du, dv))
 
 
-def detect(X, mode, split_deg=None):
-    """Planes in X. Each item is {n, d, idx, sigma, band}; idx is int64 into X.
-
-    mode "roof" orients normals up, splits a folded patch at split_deg (default 15,
-    structure_card merge_deg), then keeps each face's largest DBSCAN cluster.
-    mode "room" does neither: room_planes.orient_inward and wall_segments do that work.
-    """
-    if mode not in _MODES:
-        raise ValueError("mode is 'roof' or 'room'")
-    if mode == "roof" and split_deg is None:
-        split_deg = 15.0
-    o3d = require_open3d()
-    cfg = _MODES[mode]
-    X = np.asarray(X, np.float64)
-    if len(X) < 3:
-        return []
+def _detection_cloud(o3d, X, voxel):
     full = _cloud(o3d, X)
-    det = full.voxel_down_sample(float(cfg["voxel"]))
+    det = full.voxel_down_sample(float(voxel))
     if len(det.points) < 3:
         det = full
     if len(det.points) >= 20:
         cleaned, _ind = det.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
         if len(cleaned.points) >= 3:
             det = cleaned
+    return det
+
+
+def _best_cluster(labels, members, core):
+    """Label of the cluster that holds the most core points. Noise (-1) is not a cluster."""
+    if labels.size == 0 or not np.any(labels >= 0):
+        return None
+    core_set = set(int(i) for i in core)
+    best = None
+    for lab in sorted(set(int(v) for v in labels if int(v) >= 0)):
+        idx = members[labels == lab]
+        n_core = sum(1 for i in idx if int(i) in core_set)
+        n_pts = int(len(idx))
+        # most core points, then most points, then the smaller label
+        key = (n_core, n_pts, -lab)
+        if best is None or key > best[0]:
+            best = (key, lab)
+    return None if best is None or best[0][0] == 0 else best[1]
+
+
+def detect(X, mode, split_deg=None, seed=0):
+    """Planes in X. Each item is {n, d, idx, sigma, band}; idx is int64 into X.
+
+    mode "roof" orients normals up. split_deg is the core normal angle (default 15,
+    structure_card merge_deg). Callers that omit it are unchanged.
+    """
+    if mode not in _MODES:
+        raise ValueError("mode is 'roof' or 'room'")
+    if split_deg is None:
+        split_deg = CORE_DEG
+    o3d = require_open3d()
+    cfg = _MODES[mode]
+    X = np.asarray(X, np.float64)
+    if len(X) < 3:
+        return []
+    det = _detection_cloud(o3d, X, cfg["voxel"])
     if len(det.points) < 3:
         return []
-    sigma_hat = noise_sigma(np.asarray(det.points), k=20)
-    r = float(np.clip(10.0 * sigma_hat, 3.0 * float(cfg["voxel"]), float(cfg["r_max"])))
-    det.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=r, max_nn=30))
-    up = cfg["up"]
+    sigma_hat = noise_sigma(X, k=20)
+    band0 = max(3.0 * sigma_hat, BAND_FLOOR)
+    radius = float(np.clip(10.0 * sigma_hat, 3.0 * float(cfg["voxel"]), float(cfg["r_max"])))
+    det.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=radius, max_nn=30))
+    up = None if cfg["up"] is None else np.asarray(cfg["up"], dtype=np.float64)
     if up is not None:
-        det.orient_normals_to_align_with_direction(np.asarray(up, dtype=np.float64))
-    patches = det.detect_planar_patches(
-        60, 75, 0.75, float(cfg["min_edge"]), 0, o3d.geometry.KDTreeSearchParamKNN(30))
-
-    raw = []
-    for obb in patches:
-        R = np.asarray(obb.R, dtype=np.float64)
-        n = R[:, 2].copy()
-        n = n / (np.linalg.norm(n) or 1.0)
-        if up is not None and float(n @ np.asarray(up, float)) < 0.0:
-            n = -n
-        center = _as3(obb.center)
-        d0 = -float(n @ center)
-        # Open3D 0.18+: this method is on the box and takes the point vector.
-        idx0 = np.asarray(obb.get_point_indices_within_bounding_box(full.points), dtype=np.int64)
-        if len(idx0) < 3:
-            continue
-        sigma_p = _robust_sigma(X[idx0] @ n + d0)
-        band = 3.0 * sigma_p
-        extent = _as3(obb.extent)
-        extent = extent.copy()
-        extent[2] = max(float(extent[2]), 6.0 * sigma_p)
-        wide = o3d.geometry.OrientedBoundingBox(center, R, extent)
-        idx = np.asarray(wide.get_point_indices_within_bounding_box(full.points), dtype=np.int64)
-        if len(idx) == 0:
-            continue
-        # numerical dust only: a perfect plane has band 0 and distances of ~1e-15
-        limit = band if band > 0.0 else 1e-8
-        idx = idx[np.abs(X[idx] @ n + d0) <= limit]
-        if len(idx) < 3:
-            continue
-        n, d = _fit_svd(X[idx], up)
-        dist = np.abs(X[idx] @ n + d)
-        idx = idx[dist <= limit]
-        if len(idx) < 3:
-            continue
-        raw.append({"n": n, "d": float(d), "idx": idx, "sigma": float(sigma_p), "band": float(band),
-                    "dist": dist[dist <= limit]})
-
-    # a point claimed by two patches goes to the nearer plane
-    owner = {}
-    for i, p in enumerate(raw):
-        for j, pt in enumerate(p["idx"]):
-            dist = float(p["dist"][j])
-            pt = int(pt)
-            prev = owner.get(pt)
-            if prev is None or dist < prev[0] - 1e-15 or (abs(dist - prev[0]) <= 1e-15 and i < prev[1]):
-                owner[pt] = (dist, i)
-    grouped = [[] for _ in raw]
-    for pt, (_dist, i) in owner.items():
-        grouped[i].append(pt)
-
-    out = []
+        det.orient_normals_to_align_with_direction(up)
+    pts = np.asarray(det.points, dtype=np.float64)
+    normals = np.asarray(det.normals, dtype=np.float64)
+    if len(pts) < 3 or normals.shape[0] != len(pts):
+        return []
+    tree = cKDTree(pts)
+    _dist, nearest = tree.query(X, k=1)
+    nearest = np.asarray(nearest, dtype=np.int64)
+    remaining = np.arange(len(pts), dtype=np.int64)
+    cos_t = float(np.cos(np.deg2rad(float(split_deg))))
+    k_iter = ransac_iterations()
     eps = cfg["eps"]
-    pending = []
-    for i, p in enumerate(raw):
-        base = np.asarray(sorted(grouped[i]), dtype=np.int64)
-        if len(base) < 3:
-            continue
-        pieces = _groups_by_normal(o3d, X[base], r, up, split_deg) if eps else [np.arange(len(base))]
-        for local in pieces:
-            idx = base[np.asarray(local, np.int64)]
-            if len(idx) < 3:
-                continue
-            if not eps:
-                out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]),
-                            "idx": np.asarray(idx, np.int64), "sigma": float(p["sigma"]),
-                            "band": float(p["band"])})
-                continue
-            # The parent patch is only where the horizontal test passed. Fit the face,
-            # then take inliers from the whole cloud: the eave and the ridge lie on the
-            # face and outside that patch (plane-detection-open3d.md, run 49408202802).
-            n, d = _fit_svd(X[idx], up)
-            sigma = _robust_sigma(X[idx] @ n + d)
-            pending.append((n, float(d), 3.0 * sigma))
-    if pending:
-        limits = np.array([b if b > 0.0 else 1e-8 for _n, _d, b in pending], dtype=np.float64)
-        dist = np.column_stack([np.abs(X @ n + d) for n, d, _b in pending])
-        dist = np.where(dist <= limits, dist, np.inf)
-        nearest = dist.min(1)
-        owner = dist.argmin(1)
-        for i, (_n0, _d0, _band0) in enumerate(pending):
-            idx = np.flatnonzero((owner == i) & np.isfinite(nearest))
-            if len(idx) < 3:
-                continue
-            labels = np.asarray(_cloud(o3d, X[idx]).cluster_dbscan(
+    kept = []
+    for _ in range(MAX_PLANES):
+        if len(remaining) < 3:
+            break
+        o3d.utility.random.seed(int(seed))
+        model, inliers = _cloud(o3d, pts[remaining]).segment_plane(
+            float(band0), 3, int(k_iter), probability=1.0)
+        inliers = np.asarray(inliers, dtype=np.int64)
+        if len(inliers) < 3:
+            break
+        raw = np.asarray(model, dtype=np.float64).reshape(4)
+        scale = float(np.linalg.norm(raw[:3])) or 1.0
+        n = raw[:3] / scale
+        d = float(raw[3] / scale)
+        if up is not None and float(n @ up) < 0.0:
+            n = -n
+            d = -d
+        inl = remaining[inliers]
+        nrm = normals[inl]
+        ok = np.isfinite(nrm).all(1) & (np.abs(nrm @ n) >= cos_t)
+        core = inl[ok]
+        if len(core) < 3:
+            break
+        n, d = _fit_svd(pts[core], up)
+        b_p = max(3.0 * _robust_sigma(pts[core] @ n + d), BAND_FLOOR)
+        members = remaining[np.abs(pts[remaining] @ n + d) <= b_p]
+        if len(members) < 3:
+            break
+        if eps:
+            labels = np.asarray(_cloud(o3d, pts[members]).cluster_dbscan(
                 eps=float(eps), min_points=3, print_progress=False))
-            if labels.size == 0 or not (labels >= 0).any():
-                continue
-            counts = np.bincount(labels[labels >= 0])
-            idx = idx[labels == int(counts.argmax())]
-            if len(idx) < 3:
-                continue
-            n, d = _fit_svd(X[idx], up)
-            sigma = _robust_sigma(X[idx] @ n + d)
-            band = 3.0 * sigma
-            limit = band if band > 0.0 else 1e-8
-            idx = idx[np.abs(X[idx] @ n + d) <= limit]
-            if len(idx) < 3:
-                continue
-            n, d = _fit_svd(X[idx], up)
-            out.append({"n": np.asarray(n, float), "d": float(d), "idx": np.asarray(sorted(idx), np.int64),
-                        "sigma": float(sigma), "band": float(band)})
+            lab = _best_cluster(labels, members, core)
+            if lab is None:
+                break
+            members = members[labels == lab]
+            if len(members) < 3:
+                break
+        n_full = int(np.count_nonzero(
+            nearest_isin(nearest, members, len(pts)) & (np.abs(X @ n + d) <= b_p)))
+        if _smaller_extent(pts[members], n) < float(cfg["min_edge"]) or n_full < MIN_PLANE_PTS:
+            break
+        kept.append({"n": np.asarray(n, float), "d": float(d), "members": np.asarray(members, np.int64),
+                     "b_p": float(b_p)})
+        drop = np.zeros(len(pts), dtype=bool)
+        drop[members] = True
+        remaining = remaining[~drop[remaining]]
+
+    owner = np.full(len(pts), -1, dtype=np.int64)
+    for i, p in enumerate(kept):
+        owner[p["members"]] = i
+    out = []
+    for i, p in enumerate(kept):
+        take = (owner[nearest] == i) & (np.abs(X @ p["n"] + p["d"]) <= p["b_p"])
+        idx = np.flatnonzero(take).astype(np.int64)
+        if len(idx) < 3:
+            continue
+        sigma = _robust_sigma(X[idx] @ p["n"] + p["d"])
+        out.append({"n": np.asarray(p["n"], float), "d": float(p["d"]), "idx": idx,
+                    "sigma": float(sigma), "band": float(p["b_p"])})
     out.sort(key=lambda p: (round(float(X[p["idx"]].mean(0)[0]), 4),
                             round(float(X[p["idx"]].mean(0)[1]), 4),
                             round(float(X[p["idx"]].mean(0)[2]), 4),
                             -int(len(p["idx"]))))
     return out
+
+
+def nearest_isin(nearest, members, n_det):
+    """True where nearest is one of members. nearest is an index per full point.
+
+    n_det is the detection-cloud length. A detection point that is nobody's nearest
+    neighbour is still a valid member index, so the mark array is that long.
+    """
+    mark = np.zeros(int(n_det), dtype=bool)
+    if len(members):
+        mark[np.asarray(members, np.int64)] = True
+    return mark[nearest] if len(nearest) else np.zeros(0, dtype=bool)

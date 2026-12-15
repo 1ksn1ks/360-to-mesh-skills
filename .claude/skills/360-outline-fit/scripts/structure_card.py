@@ -12,12 +12,13 @@ What it does (domain "building")
   2. ground: the densest low level in the box (the outline-fit ground rule), unless --ground-z is given.
   3. roof surface: per --cell the top points (within --top-band of the cell's high percentile) above ground +
      --min-roof-h; facade points stay for step 6.
-  4. planes: Open3D detect_planar_patches (Araújo & Oliveira 2020; planes_o3d.py) on the roof skin.
-     A voxel grid and a statistical outlier filter are used only to find the patches. Normals use a
-     radius that grows with the measured noise. Inliers are taken from the full roof cloud, inside
-     each patch box, within 3 robust-sigma of the plane. A point on two patches goes to the nearer
-     one. Each plane keeps its largest DBSCAN cluster. A plane steeper than --max-slope-deg is
-     dropped. Patches merge when each lies on the other's plane. There is no numpy fallback.
+  4. planes: Open3D segment_plane, sequential, seeded (planes_o3d.py) on the roof skin.
+     A voxel grid and a statistical outlier filter are used only to find the planes. Each plane is
+     one seeded RANSAC call with probability 1, so every iteration runs. The core is the inliers
+     whose normals lie within --merge-deg of the plane; other points join by distance. Each plane
+     keeps the connected piece that holds the most core points. A plane steeper than
+     --max-slope-deg is dropped. Planes merge when each lies on the other's plane. There is no
+     numpy fallback.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -166,7 +167,7 @@ def roof_planes(R, o):
     band is 3 * robust sigma of that plane (planes_o3d.detect). idx indexes R.
     """
     planes = []
-    for p in planes_o3d.detect(R, "roof", split_deg=o["merge_deg"]):
+    for p in planes_o3d.detect(R, "roof", split_deg=o["merge_deg"], seed=o["seed"]):
         n = np.asarray(p["n"], float)
         if tilt_deg(n) > o["max_slope_deg"]:                    # a facade strip: not roof
             continue
@@ -583,7 +584,7 @@ def symmetric_params(parts, tol=1.5):
 
 
 def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
-    _ = rng  # accepted so callers keep working; Open3D does not sample. --seed still parses.
+    _ = rng  # the caller samples the cloud. o["seed"] is passed to planes_o3d.detect.
     t0 = time.perf_counter()
     ground = ground_level(P) if ground is None else float(ground)
     R = top_points(P, ground, o)

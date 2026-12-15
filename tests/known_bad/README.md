@@ -40,3 +40,7 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 | A level eave ring is never a flat volume | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B2 | `test_hip_and_flat` |
 | One slope split in two is never a third shed | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B3 | `test_opposed_sheds_are_flagged` |
 | The eave stays part of its slope | [plane-detection-open3d.md](../../docs/research/plane-detection-open3d.md) B4 | `test_gable_numbers` |
+| A fixture built without its own generator raises TypeError | [plane-detection-rootcause.md](../../docs/research/plane-detection-rootcause.md) B5 | `test_known_bad_fixture_without_generator` |
+| A symmetric fold is two sloped planes and one ridge, never a flat | [plane-detection-rootcause.md](../../docs/research/plane-detection-rootcause.md) B6 | `test_known_bad_fold_is_not_one_plane` |
+| No plane is thinner than min_edge; a gable has one ridge; a hip has one ridge and four hips | [plane-detection-rootcause.md](../../docs/research/plane-detection-rootcause.md) B7 | `test_known_bad_no_ridge_strip` |
+| A chimney lid of at most 1.5 m² stays a minor patch and the gable kit stays | [plane-detection-rootcause.md](../../docs/research/plane-detection-rootcause.md) B8 | `test_known_bad_chimney_is_not_a_part` |
