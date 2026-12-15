@@ -518,18 +518,24 @@ class Loop:
         if not line_edges.find_frames(str(bdir)):
             return {"overlay_ok": False, "infra": "no edge overlay: no solved cameras", "mode": mode}
         try:
-            return line_edges.audit_building(bdir, mode, log=self.log)
+            report = line_edges.audit_building(bdir, mode, log=self.log)
         except Exception as exc:  # noqa: BLE001
             self.log(f"line_edges: {exc.__class__.__name__}")
             return {"overlay_ok": False, "infra": f"no edge overlay: line_edges {exc.__class__.__name__}",
                     "mode": mode}
+        if report.get(line_edges.INFRA_ERROR):
+            # the outline-fit model did not load: infrastructure, never a verdict on the building
+            return {"overlay_ok": False, "infra_error": report[line_edges.INFRA_ERROR], "mode": mode}
+        return report
 
     def _record_reaudit(self, row, verdict, summary):
         """pass and judge_fail update the queue. skip is recorded and leaves the cell alone.
 
         A missing edge overlay on a building that has an outline-fit model and cameras is a
         judge_fail: the building goes back for repair. No model, no cameras or a line_edges crash
-        is infra: recorded, never a demotion.
+        is infra: recorded, never a demotion. A model that does not load (the outline-fit model or the
+        judge's own) is infra_error: recorded with the reason, never a demotion, never repair, and the
+        building is not re-audited again this run (docs/research/model-load-infra-error.md).
         """
         self._skip["reaudit"].add(row["id"])
         import factory_runner
@@ -579,6 +585,12 @@ class Loop:
             if _claimed(bdir):
                 continue
             edge = self._edge_overlay(bdir)
+            if edge.get("infra_error"):
+                self._record_reaudit(row, "infra_error", edge["infra_error"])
+                self._say(f"reaudit:{row['id']}:infra_error:{edge['infra_error']}",
+                          f"judge gpu: reaudit {row['id']} -> infra_error: {edge['infra_error']} "
+                          "(status unchanged, retried next run)")
+                return "reaudit"
             if edge.get("infra"):
                 self._record_reaudit(row, "infra", edge["infra"])
                 self._say(f"reaudit:{row['id']}:{edge['infra']}",
@@ -635,6 +647,8 @@ class Loop:
             reaudit.write_resend_queue(Path(self.cfg["_wiki"]) / "reaudit_queue.md", report, ratio)
             self._mark_queue(row, verdict)
             self._reaudit_at[row["id"]] = time.time()
+            if verdict == "infra_error":                    # the judge model did not load: retry next run
+                self._skip["reaudit"].add(row["id"])
             self._say(f"reaudit:{row['id']}:{result['summary']}",
                       f"judge gpu: reaudit {row['id']} -> {result['summary']}")
             return "reaudit"
@@ -702,7 +716,7 @@ class Loop:
         return judged, "reused" if reused else "rendered"
 
     def _mark_queue(self, row, verdict):
-        """Only a judge_fail demotes, and only a pass promotes back. infra and skip leave the cell alone."""
+        """Only a judge_fail demotes, and only a pass promotes back. infra, infra_error and skip leave the cell alone."""
         if verdict not in ("pass", "judge_fail") or _claimed(self._bdir(row)):
             return
         status = row.get("status") or ""

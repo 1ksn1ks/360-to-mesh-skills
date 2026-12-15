@@ -222,7 +222,8 @@ malformed model. In fact `audit_building`'s own guard (`line_edges.py`, `except 
 `load_model`) catches the error first and returns a missing-overlay report, so `_edge_overlay` returns that
 report and the re-audit records `no edge overlay` (judge_fail, the row goes back for repair). That is the
 existing path for every model that fails to load (an import error, a bad params file), and this fix keeps it.
-Whether a model that cannot load should count as infra instead is a policy question, left open here.
+Whether a model that cannot load should count as infra instead was a policy question; the owner decided it
+on 2026-12-15: it is an `infra_error` everywhere ([model-load-infra-error.md](model-load-infra-error.md)).
 
 Tests: `tests/test_line_edges.py` `test_malformed_model_is_caught_by_the_guards` (known-bad: on the old code
 steps 1-4 fail because `SystemExit` escapes, and the thread ends without a result): load_model raises a

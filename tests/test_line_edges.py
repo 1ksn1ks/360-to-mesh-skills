@@ -353,6 +353,53 @@ def test_malformed_model_is_caught_by_the_guards():
               (r.returncode, r.stderr[-800:]))
 
 
+def test_model_load_failure_never_changes_status():
+    """Known-bad: an outline-fit model that does not load made the re-audit record "no edge overlay" as a
+    judge_fail, which set a DONE row to NEEDS_REVIEW reaudit and queued it for repair. A model-load failure is an
+    infra_error: logged with the reason, the queue cell unchanged, not re-audited again this run, and the gate
+    and the stage checker mark it as infra, not as a failure (docs/research/model-load-infra-error.md)."""
+    import factory_runner as fr
+    import judge_gpu as jg
+    import stage_sessions as ss
+    with tempfile.TemporaryDirectory() as tmp:
+        wiki = Path(tmp) / "wiki"
+        bdir = wiki / "e01"
+        model = bdir / "scripts" / "planefit" / "model.py"
+        model.parent.mkdir(parents=True)
+        model.write_text("# model\n", encoding="utf-8")
+        (bdir / "frames.json").write_text("{}", encoding="utf-8")
+        (bdir / "e01.blend").write_bytes(b"BLENDER")
+        lines = []
+        rep = le.audit_building(str(bdir), "warn", log=lines.append)
+        _must("ModelError" in (rep.get(le.INFRA_ERROR) or ""), rep)
+        # the gate: cannot pass, but the reason is an infra_error, not a missing overlay on the building
+        gate = {"ok": True, "missing": [], "checks": {}}
+        le.apply_to_report(gate, str(bdir), "warn", log=lines.append)
+        _must(gate["ok"] is False and gate.get("infra_errors") and gate["checks"]["line_edges"] is None, gate)
+        _must(fr.gate_infra(gate) and all(m.startswith("infra_error:") for m in gate["missing"]), gate)
+        # the per-stage checker: ok None (infra), never False (a failure that opens a repair session)
+        ok, line = ss.make_checker(bdir, None, {"gate": {"edge_gate_mode": "warn"}})("edges", {}, 0)
+        _must(ok is None and line.startswith("infra_error:"), (ok, line))
+        # the re-audit: INFRA_ERROR with the reason, DONE stays DONE, no second try in this run
+        (wiki / "index.md").write_text(
+            "| id | quality | photos | status |\n|----|---------|--------|--------|\n| e01 | sharp | 2 | DONE |\n",
+            encoding="utf-8")
+        cfg = {"_wiki": wiki, "_root": Path(tmp), "_logs": str(Path(tmp) / "logs"), "locked_ids": [],
+               "gate": {"edge_gate_mode": "warn"}, "judge_gpu": {"enabled": True, "reaudit": True,
+               "scout": False, "photo_tag": False, "url": "http://127.0.0.1:9/v1/chat/completions"},
+               "_workers": [{"qualities": ["sharp"]}]}
+        loop = jg.Loop(cfg, fr.Queue(wiki / "index.md"), None, None, log=lines.append)
+        kinds = [loop.step() for _ in range(3)]
+        _must(kinds[0] == "reaudit" and all(k == "idle" for k in kinds[1:]), kinds)
+        status = (wiki / "index.md").read_text(encoding="utf-8")
+        _must("| DONE |" in status and "NEEDS_REVIEW" not in status, status)
+        queue = (wiki / "reaudit_queue.md").read_text(encoding="utf-8")
+        _must("| INFRA_ERROR |" in queue and "did not load" in queue and "| FAIL |" not in queue, queue)
+        report = json.loads((Path(tmp) / "logs" / "reaudit_report.json").read_text(encoding="utf-8"))
+        _must(report["buildings"]["e01"]["verdict"] == "infra_error" and report["buildings"]["e01"]["ok"] is None,
+              report)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0

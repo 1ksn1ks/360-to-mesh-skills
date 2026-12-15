@@ -800,6 +800,9 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
                 cands.append(r)
                 continue
             gate = gate_check(cfg, bdir)
+            if gate_infra(gate):                            # a model did not load: not a rebuild reason
+                record_infra_error(cfg, r["id"], "pass2 candidate", gate_infra(gate))
+                continue
             if not gate["ok"]:
                 r["gate_before"] = gate
                 cands.append(r)
@@ -1327,6 +1330,8 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
             result = build_one(cfg, queue, worker, row, lease, timeout_sec, pass2)
         finally:
             lease.release()
+        if result == "infra_error":                     # a model did not load: kept in skip, retried next run
+            continue
         if result == "llm_down":
             skip.discard(bid)                               # not built: it may be taken again once the server is back
             trips += 1
@@ -1352,6 +1357,41 @@ def give_back(cfg, queue, worker, row, lease, attempt):
         RECORDS[bid].update(state="LLM DOWN", minutes=0.0)
     write_report(cfg, queue)
     return "llm_down"
+
+
+def gate_infra(rep):
+    """infra_error reasons in a gate report: a model did not load (the outline-fit model, or the judge's own).
+    Never a verdict on the building (docs/research/model-load-infra-error.md)."""
+    return [str(x) for x in ((rep or {}).get("infra_errors") or [])]
+
+
+def record_infra_error(cfg, bid, where, reasons):
+    """log the infra_error and append it to <logs>/infra_errors.jsonl (status infra_error, the reasons, when)."""
+    log(f"{bid}: infra_error at {where}: {'; '.join(reasons)} (status unchanged, no repair, retried next run)")
+    try:
+        logs = Path(cfg["_logs"])
+        logs.mkdir(parents=True, exist_ok=True)
+        with open(logs / "infra_errors.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"id": bid, "status": "infra_error", "where": where, "reasons": reasons,
+                                 "at": now_iso()}) + "\n")
+    except (OSError, KeyError, TypeError):
+        pass
+
+
+def infra_back(cfg, queue, worker, row, lease, attempt, reasons):
+    """A model did not load during this build: not a build failure. No gate verdict, no failure note, no repair,
+    no attempt counted; the row gets its old status back and the worker leaves it until the next run."""
+    wid, bid = worker["id"], row["id"]
+    before = row.get("status") or "todo"
+    if before.upper().startswith(("RUNNING", "PASS2")):
+        before = "todo"
+    record_infra_error(cfg, bid, f"W{wid} attempt {attempt}", reasons)
+    if not lease.lost:
+        queue.set_status(bid, before)
+    with STATE_LOCK:
+        RECORDS[bid].update(state="INFRA_ERROR", minutes=0.0)
+    write_report(cfg, queue)
+    return "infra_error"
 
 
 def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
@@ -1443,6 +1483,8 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             log(f"[W{wid}] {bid} attempt {attempt} changed a locked part "
                 f"({', '.join(c['name'] for c in observed['changed'])}); reverted")
         gate = gate_check(cfg, bdir)
+        if gate_infra(gate):                                # a model did not load: never a repair reason
+            return infra_back(cfg, queue, worker, row, lease, attempt, gate_infra(gate))
         extra = repair_loop.lock_failures(observed)
         if extra:
             gate = dict(gate)
@@ -1521,6 +1563,8 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
                                       log=lambda m: log(f"[W{wid}] {bid} {m}"), hold=lambda: card_hold(cfg, bdir))
     if res["status"] == "llm_down":
         return give_back(cfg, queue, worker, row, lease, res["attempts"])
+    if res["status"] == "infra_error":
+        return infra_back(cfg, queue, worker, row, lease, res["attempts"], res["failures"])
     mins = (time.time() - t0) / 60.0
     state, status = {
         "done": ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)"),

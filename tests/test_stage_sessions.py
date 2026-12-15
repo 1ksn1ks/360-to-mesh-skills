@@ -145,6 +145,35 @@ def test_gate_require_fit_pass_and_config():
     assert ss.stages_of(tpl) == ss.DEFAULT_STAGES
 
 
+def test_model_load_failure_stops_the_stage_without_repair():
+    """Known-bad: a check that could not run because a model did not load came back False, so the stage opened a
+    repair session and counted an attempt against the building. ok None is an infra_error: the stage stops at once,
+    no repair session, no attempt counted (docs/research/model-load-infra-error.md)."""
+    with tempfile.TemporaryDirectory() as d:
+        calls = []
+
+        def start(stage, i, failures):
+            calls.append((stage["name"], tuple(failures or ())))
+            return "ok"
+
+        def check(kind, stage, since):
+            if stage["name"] == "shell":
+                return None, "infra_error: line_edges: outline-fit model did not load (ModelError: x)"
+            return True, "ok"
+        res = ss.run_building(d, STAGES, start, check, 3, log=lambda m: None)
+        assert res["status"] == "infra_error" and res["stage"] == "shell" and res["attempts"] == 0, res
+        assert [c[0] for c in calls] == ["card", "shell"] and calls[1][1] == (), calls      # no repair session
+        st = json.loads((Path(d) / ss.STATE_FILE).read_text())["stages"]
+        assert st["shell"]["result"] == "infra_error" and not st["shell"]["passed"], st
+    with tempfile.TemporaryDirectory() as d:                     # the gate kind reads the report's infra_errors
+        rep = {"ok": False, "missing": ["infra_error: visual judge unreachable"], "infra_errors": ["judge model"]}
+        run = ss.make_checker(d, None, {"gate": {}, "_gate_check": lambda b: rep})
+        ok, line = run("gate", {}, 0)
+        assert ok is None and line.startswith("infra_error:"), (ok, line)
+        rep.pop("infra_errors")
+        assert run("gate", {}, 0)[0] is False
+
+
 def test_checker_kinds():
     import artifact_gate as ag
     with tempfile.TemporaryDirectory() as d:

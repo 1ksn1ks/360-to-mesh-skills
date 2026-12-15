@@ -584,7 +584,11 @@ def main(argv=None):
             print("  invalid:", m)
         for m in rep["warnings"]:
             print("  warn:", m)
-        print("result:", "PASS" if rep["ok"] else "FAIL")
+        for m in rep.get("infra_errors") or []:
+            print("  INFRA_ERROR:", m)
+        print("result:", "PASS" if rep["ok"] else ("INFRA_ERROR (a model did not load; not a building failure, "
+                                                    "status unchanged, retry next run)"
+                                                    if rep.get("infra_errors") else "FAIL"))
     return 0 if rep["ok"] else 1
 
 

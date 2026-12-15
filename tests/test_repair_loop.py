@@ -82,7 +82,7 @@ def run_build(cfg, row, worker, gate_fn, agent_fn):
     fr.gate_check = gate_fn
     fr.run_agent = agent_fn
     try:
-        fr.build_one(cfg, fr.Queue(cfg["_queue"]), worker, row, Lease(), 30, False)
+        return fr.build_one(cfg, fr.Queue(cfg["_queue"]), worker, row, Lease(), 30, False)
     finally:
         fr.gate_check = old_gate
         fr.run_agent = old_agent
@@ -320,6 +320,53 @@ def test_runner_writes_the_note_and_stops_on_repeat():
         assert "needs-human" in q and "repeat" in q, q
         report = cfg["_report"].read_text(encoding="utf-8")
         assert "NEEDS_HUMAN" in report and "EXPECTED" in report
+
+
+def _infra_gate(*_a):
+    why = "line_edges: outline-fit model did not load (ModelError: the model must define NAMES)"
+    return {"ok": False, "missing": ["infra_error: " + why], "infra_errors": [why], "warnings": [],
+            "checks": dict(CHECKS)}
+
+
+def test_model_load_failure_is_not_a_build_failure():
+    """Known-bad: a gate that could not run because a model did not load (the outline-fit model or the judge's)
+    wrote FAILURE.md, opened repair attempts and set the row to NEEDS_REVIEW. An infra_error is logged with the
+    reason; no failure note, no repair attempt, the row keeps its status, and the worker leaves it until the next
+    run (docs/research/model-load-infra-error.md)."""
+    prompts = []
+
+    def agent(cfg, worker, prompt, log_file, timeout_sec, append, row, lease=None):
+        prompts.append(prompt)
+        Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+        return 0, False
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg, row, worker, bdir = scene(tmp)
+        result = run_build(cfg, row, worker, _infra_gate, agent)
+        assert result == "infra_error", result
+        assert len(prompts) == 1, f"{len(prompts)} agent calls: an infra_error must not open a repair attempt"
+        assert not (bdir / rl.NOTE_FILE).exists(), "an infra_error must not write a failure note"
+        q = cfg["_queue"].read_text(encoding="utf-8")
+        assert "| b01 | house | 3 | todo |" in q and "NEEDS_REVIEW" not in q, q
+        assert fr.RECORDS["b01"]["state"] == "INFRA_ERROR", fr.RECORDS["b01"]
+        logged = [json.loads(x) for x in (cfg["_logs"] / "infra_errors.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert logged[-1]["id"] == "b01" and logged[-1]["status"] == "infra_error", logged
+        assert "did not load" in logged[-1]["reasons"][0], logged
+    with tempfile.TemporaryDirectory() as tmp:                   # pass 2 never resends a building for it
+        cfg, row, worker, bdir = scene(tmp)
+        cfg["_queue"].write_text(cfg["_queue"].read_text(encoding="utf-8").replace("| todo |", "| DONE |"),
+                                 encoding="utf-8")
+        old = fr.gate_check
+        try:
+            fr.gate_check = lambda *_a: judge_fail()
+            picked, _lease = fr.Queue(cfg["_queue"]).claim(worker, cfg, None, set(), True, dry=True)
+            assert picked and picked["id"] == "b01", "fixture: a real gate failure is a pass-2 candidate"
+            fr.gate_check = _infra_gate
+            picked, _lease = fr.Queue(cfg["_queue"]).claim(worker, cfg, None, set(), True, dry=True)
+            assert picked is None, picked
+        finally:
+            fr.gate_check = old
+        assert "| b01 | house | 3 | DONE |" in cfg["_queue"].read_text(encoding="utf-8")
 
 
 def test_runner_stops_at_the_attempt_budget_when_the_saw_changes():

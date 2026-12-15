@@ -207,7 +207,9 @@ def check_lines(stage, rel, bid, gate_cmd="", skills=SKILLS):
 def run_building(bdir, stages, start_session, run_check, max_attempts, log=print, hold=None, clock=time.time):
     """Run every stage without a pass, in order. start_session(stage, index, failures) -> "ok" | "timeout" |
     "llm_down" (the agent call); run_check(kind, stage, since) -> (ok, line); hold() -> reason or None (asked after
-    the card stage). Returns {"status": done|held|failed|timeout|llm_down, "stage", "failures", "attempts"}."""
+    the card stage). Returns {"status": done|held|failed|timeout|llm_down|infra_error, "stage", "failures",
+    "attempts"}. A check that returns ok None is an infra_error (a model did not load): the stage stops at once,
+    with no repair session and no attempt counted against the building (docs/research/model-load-infra-error.md)."""
     state = load_state(bdir)
     st = state.setdefault("stages", {})
     for i, stage in enumerate(stages, 1):
@@ -229,6 +231,13 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
                 save_state(bdir, state)
                 return {"status": out, "stage": name, "failures": failures or [], "attempts": attempt}
             results = [(k, *run_check(k, stage, t0)) for k in stage.get("checks") or []]
+            infra = [line for _k, ok, line in results if ok is None]
+            if infra:
+                st[name] = {"passed": False, "attempts": attempt - 1, "result": "infra_error", "at": clock(),
+                            "infra_errors": infra}
+                save_state(bdir, state)
+                log(f"stage {name}: infra_error {'; '.join(infra)[:300]} (no repair; status unchanged)")
+                return {"status": "infra_error", "stage": name, "failures": infra, "attempts": attempt - 1}
             failures = [line for _k, ok, line in results if not ok]
             st[name] = {"passed": not failures, "attempts": attempt, "at": clock(),
                         "checks": {k: {"ok": ok, "line": line} for k, ok, line in results}}
@@ -260,7 +269,8 @@ def check_card_file(bdir):
 
 
 def make_checker(bdir, gate, cfg):
-    """kind -> (ok, line) using the artifact gate's own runners. gate = the imported artifact_gate module."""
+    """kind -> (ok, line) using the artifact gate's own runners. gate = the imported artifact_gate module.
+    ok is None when a model did not load (the report's infra_errors): an infra_error, not a failure."""
     g = cfg.get("gate") or {}
     blender = g.get("blender")
     coll = g.get("collection")
@@ -289,9 +299,13 @@ def make_checker(bdir, gate, cfg):
             rep = {"ok": True, "missing": [], "warnings": [], "checks": {}}
             mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode") or "warn"
             line_edges.apply_to_report(rep, Path(bdir), mode, log=lambda *a: None)
+            if rep.get("infra_errors"):
+                return None, "infra_error: " + "; ".join(rep["infra_errors"])
             return bool(rep["ok"]), "; ".join(rep["missing"]) or "edges: overlay drawn"
         if kind == "gate":
             rep = cfg["_gate_check"](Path(bdir))
+            if rep.get("infra_errors"):
+                return None, "infra_error: " + "; ".join(rep["infra_errors"])
             return bool(rep.get("ok")), "; ".join(rep.get("missing") or []) or "gate: PASS"
         return False, f"unknown check kind '{kind}' (stage_sessions.make_checker)"
     return run

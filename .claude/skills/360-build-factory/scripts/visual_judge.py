@@ -25,7 +25,9 @@ frames / all frames >= --visual-judge-max-fail-ratio (0.34, so 3/7 fails does no
 printed with its reason, plus a deterministic colour check: mean RGB and R-B (warm/cool) of the MIDDLE model
 panel's non-background pixels against the same pixels of the LEFT photo panel (needs Pillow; a debugging aid, it
 never decides on its own).
-An unreachable endpoint fails the gate with a clear message (the check was asked for and could not run).
+An unreachable endpoint, or one whose model is not loaded (HTTP 404, 502, 503, 504), is an infra_error
+(docs/research/model-load-infra-error.md): the gate cannot pass, prints a clear message, and the factory keeps
+the building's status and retries next run instead of sending it to repair.
 Optional env VISUAL_JUDGE_API_KEY is sent as a Bearer token (never printed). Python 3.8+, stdlib (+ Pillow optional).
 """
 import argparse
@@ -115,6 +117,22 @@ class Unreachable(Exception):
     pass
 
 
+class ModelUnavailable(Unreachable):
+    """The endpoint answered, but its model is not loaded or not served (llama.cpp: 503 "Loading model";
+    an OpenAI-compatible server: 404 for a model it does not serve; a proxy: 502/504). Infrastructure, not a
+    verdict (docs/research/model-load-infra-error.md)."""
+
+
+MODEL_UNAVAILABLE_HTTP = (404, 502, 503, 504)
+
+
+def http_failure(code, body):
+    """the exception for a non-2xx judge answer: ModelUnavailable for the codes above, else RuntimeError."""
+    text = (body or b"")[:200]
+    msg = f"HTTP {code} from the judge: {text.decode('utf-8', errors='replace') if isinstance(text, (bytes, bytearray)) else text}"
+    return ModelUnavailable(msg) if int(code) in MODEL_UNAVAILABLE_HTTP else RuntimeError(msg)
+
+
 def image_data_url(path):
     path = Path(path)
     raw = path.read_bytes()
@@ -157,7 +175,7 @@ def _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, prior
             body = dict(body)
             body.pop("seed", None)
             return _ask_slotted(url, body, headers, timeout, None, False, slot_dir, priority, model, path)
-        raise RuntimeError(f"HTTP {exc.code} from the judge: {exc.body[:200].decode('utf-8', errors='replace')}")
+        raise http_failure(exc.code, exc.body)
     except vlm_slot.Gone as exc:
         raise Unreachable(str(exc))
     except TimeoutError:
@@ -231,7 +249,7 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir
         detail = exc.read()
         if _retry_seed and seed is not None and exc.code in (400, 422) and b"seed" in detail.lower():
             return ask(url, model, path, timeout, seed=None, _retry_seed=False)
-        raise RuntimeError(f"HTTP {exc.code} from the judge: {detail[:200].decode('utf-8', errors='replace')}")
+        raise http_failure(exc.code, detail)
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, (socket.timeout, TimeoutError)):
             raise RuntimeError(f"no answer within {timeout} s")
@@ -269,7 +287,7 @@ def complete(url, model, path, system, prompt, timeout, slot_dir="", priority=1,
         if seed is not None and exc.code in (400, 422) and b"seed" in detail.lower():
             return complete(url, model, path, system, prompt, timeout, slot_dir="", priority=priority,
                             max_tokens=max_tokens, seed=None)
-        raise RuntimeError(f"HTTP {exc.code} from the judge: {detail[:200].decode('utf-8', errors='replace')}")
+        raise http_failure(exc.code, detail)
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, (socket.timeout, TimeoutError)):
             raise RuntimeError(f"no answer within {timeout} s")
@@ -383,7 +401,7 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
         except Unreachable as exc:
             res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
             res["total"] = len(sheets)
-            res.update(ok=False, error=f"unreachable: {exc}",
+            res.update(ok=False, error=f"unreachable: {exc}", infra_error=f"visual judge model not available at {url} ({exc})",
                        summary=f"visual judge unreachable at {url} ({exc}): start the judge server, fix "
                                f"--visual-judge-url, or leave the flag out to skip the visual judge")
             return res
@@ -443,6 +461,13 @@ def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAI
             write_note(bdir, res)
         except OSError:
             pass
+        return rep
+    if res.get("infra_error"):
+        # the judge model did not load: no verdict on the building; the gate cannot pass, the status stays
+        rep["ok"] = False
+        rep.setdefault("checks", {})["visual_judge"] = None
+        rep.setdefault("infra_errors", []).append(res["infra_error"])
+        rep.setdefault("missing", []).append("infra_error: " + res["summary"])
         return rep
     rep.setdefault("checks", {})["visual_judge"] = res["ok"]
     if not res["ok"]:
