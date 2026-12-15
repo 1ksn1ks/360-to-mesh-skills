@@ -1,0 +1,216 @@
+[23:44:38] scene=/home/iksniks/scene_strata queue=QUEUE.md workers=1 mode=QUEUE
+[23:44:38] toolkit: /home/iksniks/sst/.claude/skills/360-metric-grid/scripts (5 files OK)
+[23:44:38] learn: lessons=True parts_library=True training_log=True
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+WARNING: unattended agents with permission checks switched off: worker 0: --yolo
+  (NO container detected.) These agents run shell commands for hours without asking anyone. Run the factory only
+  * inside a container or VM that mounts just the scene folder (and this repo read-only), or
+  * as a dedicated OS user that can write only the scene folder,
+  with no SSH keys, cloud credentials, browser profiles or tokens in its environment or home folder.
+  See .claude/skills/360-build-factory/references/execution-modes.md -> 'Unattended runs: sandbox first'.
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+[23:44:38] [W0] LLM endpoint healthy: http://127.0.0.1:8090
+[23:44:38] [W0] Blender bridge already on :9877
+[23:44:38] QA report: file:///home/iksniks/scene_strata/factory_logs/strata_scene/qa_report.html
+[23:44:38] [W0] S17: detail level low (<= 15000 tris, timeout 90 min)
+[23:44:38] [W0] starting P1 S17 (toolkit copied: none) -> W0_P1_S17_20261215_234438.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:44:38] [W0] Blender :9877 reset to an empty scene
+[23:44:38] [W0] Blender :9877 claimed for S17
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:49:54] [W0] S17 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:49:54] [W0] finished S17 -> CARD REVIEW at stage card in 5.3 min
+[23:49:54] [W0] S18: detail level low (<= 15000 tris, timeout 90 min)
+[23:49:54] [W0] starting P1 S18 (toolkit copied: none) -> W0_P1_S18_20261215_234954.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:49:54] [W0] Blender :9877 reset to an empty scene
+[23:49:54] [W0] Blender :9877 claimed for S18
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:54:12] [W0] S18 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:54:12] [W0] finished S18 -> CARD REVIEW at stage card in 4.3 min
+[23:54:12] [W0] X03: detail level low (<= 15000 tris, timeout 90 min)
+[23:54:12] [W0] starting P1 X03 (toolkit copied: none) -> W0_P1_X03_20261215_235412.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:54:12] [W0] Blender :9877 reset to an empty scene
+[23:54:12] [W0] Blender :9877 claimed for X03
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:59:43] [W0] X03 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:59:43] [W0] finished X03 -> CARD REVIEW at stage card in 5.5 min
+[23:59:43] [W0] X06: detail level low (<= 15000 tris, timeout 90 min)
+[23:59:43] [W0] starting P1 X06 (toolkit copied: none) -> W0_P1_X06_20261215_235943.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[23:59:43] [W0] Blender :9877 reset to an empty scene
+[23:59:43] [W0] Blender :9877 claimed for X06
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:05:22] [W0] X06 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:05:22] [W0] finished X06 -> CARD REVIEW at stage card in 5.7 min
+[00:05:22] [W0] X08: detail level low (<= 15000 tris, timeout 90 min)
+[00:05:22] [W0] starting P1 X08 (toolkit copied: none) -> W0_P1_X08_20261216_000522.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:05:22] [W0] Blender :9877 reset to an empty scene
+[00:05:22] [W0] Blender :9877 claimed for X08
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:13:12] [W0] X08 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:13:13] [W0] finished X08 -> CARD REVIEW at stage card in 7.8 min
+[00:13:13] [W0] X10: detail level low (<= 15000 tris, timeout 90 min)
+[00:13:13] [W0] starting P1 X10 (toolkit copied: none) -> W0_P1_X10_20261216_001313.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:13:13] [W0] Blender :9877 reset to an empty scene
+[00:13:13] [W0] Blender :9877 claimed for X10
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:19:29] [W0] X10 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:19:29] [W0] finished X10 -> CARD REVIEW at stage card in 6.3 min
+[00:19:29] [W0] X11: detail level low (<= 15000 tris, timeout 90 min)
+[00:19:29] [W0] starting P1 X11 (toolkit copied: none) -> W0_P1_X11_20261216_001929.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:19:29] [W0] Blender :9877 reset to an empty scene
+[00:19:30] [W0] Blender :9877 claimed for X11
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:24:02] [W0] X11 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:24:02] [W0] finished X11 -> CARD REVIEW at stage card in 4.5 min
+[00:24:02] [W0] X13: detail level low (<= 15000 tris, timeout 90 min)
+[00:24:02] [W0] starting P1 X13 (toolkit copied: none) -> W0_P1_X13_20261216_002402.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:24:02] [W0] Blender :9877 reset to an empty scene
+[00:24:02] [W0] Blender :9877 claimed for X13
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:30:27] [W0] X13 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:30:27] [W0] finished X13 -> CARD REVIEW at stage card in 6.4 min
+[00:30:27] [W0] X18: detail level low (<= 15000 tris, timeout 90 min)
+[00:30:27] [W0] starting P1 X18 (toolkit copied: none) -> W0_P1_X18_20261216_003027.log
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:30:28] [W0] Blender :9877 reset to an empty scene
+[00:30:28] [W0] Blender :9877 claimed for X18
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:35:49] [W0] X18 stage card attempt 1: PASS
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:35:49] [W0] finished X18 -> CARD REVIEW at stage card in 5.4 min
+[00:35:49] [W0] no more matching buildings; exiting
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+line_edges: - overlay=missing model=0 photo=0 unmatched=0 no edge overlay
+[00:35:49] all workers finished; report: file:///home/iksniks/scene_strata/factory_logs/strata_scene/qa_report.html

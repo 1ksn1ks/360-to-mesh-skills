@@ -1,0 +1,162 @@
+{
+  "_comment": "Paths are relative to this file (scene_root) or absolute. toolkit_dir: leave empty to use the toolkit that ships with this runner (.claude/skills/360-metric-grid/scripts); a relative path is looked up in the scene root, next to this file, then in the skills repo, and the runner refuses to start if it is missing. Placeholders in 'command': {prompt} {prompt_file} {building_id} {building_dir} {scene_root} {worker_id} {llm_endpoint} {llm_base_url} {model} {blender_port} {skills_dir}. blender_command (also {skills_dir}) starts the bridge that ships with the skills; it is only launched when nothing listens on the worker's blender_port. Set llm_endpoint to null for cloud agents (no health check) and blender_port to null if the agent does not use a Blender socket. Commands with --yolo / --dangerously-skip-permissions run UNATTENDED: only inside a container/VM or as a dedicated OS user (see execution-modes.md). gate.mesh_check runs mesh_check.py in Blender (gate.blender, else $BLENDER, else blender on PATH): geometry, scene bleed (another building's meshes), outliers beyond gate.outlier_m metres, floating parts, gutters on the wrong roof edge, missing textures; set it to false only on a machine without Blender. reset_blender wipes each worker's Blender to an empty, unsaved scene before every building.",
+  "scene_root": ".",
+  "wiki_dir": ".",
+  "queue_path": "QUEUE.md",
+  "report_path": "factory_logs/strata_scene/qa_report.html",
+  "log_dir": "factory_logs/strata_scene",
+  "toolkit_dir": "",
+  "toolkit_files": [
+    "frame.py",
+    "grid.py",
+    "sbs.py",
+    "views.py",
+    "pick_sides.py"
+  ],
+  "locked_ids": [],
+  "qualities": [
+    "soft",
+    "fringe"
+  ],
+  "timeout_sec": 5400,
+  "repair_timeout_sec": 2400,
+  "_max_attempts": "build + repair attempts for one building (the first build counts). The same part + SAW twice in a row stops earlier, as needs-human. From @m4lkxx, Harness, Loops, Graphs.",
+  "max_attempts": 3,
+  "_repair": "Repair locks: an object is frozen only when a check in lock_checks names it as passing (gate report passed_objects) and no blocking failure implicates it. card_check = the structure card, splat_check = surface vs the dense cloud. mesh_check also names passing objects, but it is hygiene, not evidence, so it is not listed by default. Advisory results never touch locks.",
+  "repair": {
+    "lock_checks": [
+      "card_check",
+      "splat_check"
+    ]
+  },
+  "_structure": "Structure card review pause: with review_pause true a building whose structure.json is not approved is held before modelling (queue status NEEDS_REVIEW card). A person reads the card (and its needs_review flags), fixes or accepts it, then runs structure_card.py --approve. false = model on an unreviewed card (card_check still fails it unless the card is approved).",
+  "structure": {
+    "review_pause": true
+  },
+  "_sessions": "Per-stage sessions (stage_sessions.py): per_stage true runs one fresh one-shot agent call for inventory + structure card, then one per build stage (shell, infill, roof, ends, attachments, final). Only HANDOFF.md, structure.json and the latest critic log carry over; each prompt holds only the skill sections that stage needs and opens on the tight sbs crop and the critic log. After each stage the factory itself runs that stage's checks (fit = newest pf_fit metrics written during the stage with every frame PASS, mesh = mesh_check + roof_logic, card:shell / card:roof = card_check, edges = line overlay, gate = artifact gate) and does not start the next stage until they pass. max_attempts counts per stage. Results: stage_state.json in the building folder; a rerun resumes at the first stage without a pass. stages: [] = the built-in list; give your own list of {name, goal, skills ['skill#Section heading'], checks [...]} to change it. stage_timeout_sec 0 = repair_timeout_sec.",
+  "sessions": {
+    "per_stage": true,
+    "stage_timeout_sec": 0,
+    "stages": []
+  },
+  "_detail_levels": "detail_level: low (default, game-ready village building: the min_blends / min_qa_images / gate / timeout values below, <= 15k triangles) or high (hero / close-up building). The queue's 'detail' column wins per building; factory_runner.py --detail-level fills empty cells. detail_levels.high overrides the built-in high preset (min_blends / min_qa_images are floors unless set here). Both levels: clean PBR materials only, never photo-projected or baked textures.",
+  "detail_level": "low",
+  "detail_levels": {
+    "high": {
+      "max_tris": 60000,
+      "min_blends": 6,
+      "min_qa_images": 24,
+      "strict": true,
+      "mesh_check": true,
+      "time_factor": 4,
+      "repair_timeout_sec": 5400,
+      "warn_below_tris": 15000,
+      "photo_reads_per_part": 16
+    }
+  },
+  "min_blends": 3,
+  "min_qa_images": 12,
+  "gate": {
+    "min_dim": 200,
+    "strict": false,
+    "fresh_slack": 5,
+    "mesh_check": true,
+    "blender": null,
+    "outlier_m": 15,
+    "max_tris": 15000,
+    "collection": null,
+    "_colour_check": "Deterministic colour check (CPU): each material's shader Base Color vs the colour 360-visual-qa/scripts/sample_materials.py measured into qa/materials_<id>.json (median of the 5 best close photos). FAIL above colour_max_de (CIEDE2000, 13 from the test set: settings log 73); materials measured with fewer than 5 frames or MAD > 12 are listed as unconfirmed, never failed. A missing materials JSON fails when this is on.",
+    "colour_check": true,
+    "colour_max_de": 13,
+    "_card_check": "Structure card check (Blender): the newest .blend against the building's structure.json (360-outline-fit/scripts/structure_card.py): walls, roof type, pitch, ridge direction and heights per part. auto = run when structure.json exists, require = fail without one, off. card_stage: shell | roof | all. Objects it names as passing may be locked (repair.lock_checks).",
+    "_require_fit_pass": "The newest outline-fit metrics.json (pf_fit.py) must exist with every frame PASS. A critic image that exists and is newer is not proof that the fit passed.",
+    "require_fit_pass": true,
+    "card_check": "auto",
+    "card_stage": "all",
+    "_visual_judge": "Optional blind VLM judge, OFF by default. visual_judge_mode: off (no call) | advisory (writes JUDGE_NOTE.md next to HANDOFF.md and a warning; never FAILURE.md, the queue or the locks) | block (fails the gate as before). visual_judge_url = any OpenAI-compatible /v1/chat/completions endpoint; visual_judge_prompt = optional prompt file (JSON {system, prompt} or plain text). The gate (not the agent) picks the best-aligned outline-fit frames, renders gate_judge/ itself and sends one sheet per request with temperature 0 and visual_judge_seed. In block mode the gate fails when failing frames / all frames >= visual_judge_max_fail_ratio, or when fewer than visual_judge_min_frames can be judged. A small local GPU is better spent on the desktop and Blender than on a judge: colour is checked in code (gate.colour_check).",
+    "visual_judge_mode": "off",
+    "visual_judge_url": "",
+    "visual_judge_prompt": "",
+    "visual_judge_model": "qa-judge",
+    "visual_judge_max_fail_ratio": 0.34,
+    "visual_judge_frames": 4,
+    "visual_judge_min_frames": 3,
+    "visual_judge_seed": 0,
+    "_edge_gate": "warn records unexplained long lines and an optional DEM roof step without failing. block fails the gate on them. A missing camera, photo or overlay image is always a hard fail: no edge overlay. Photo lines are LIMAP 3D tracks when raw/reconstruction/limap_lines.json or .txt exists, else OpenCV LSD/FLD segments triangulated across cameras. survey/dem.npz is optional.",
+    "edge_gate_mode": "warn"
+  },
+  "_judge_gpu": "Same loaded vision model as the gate, a different prompt, only while the gate is not calling. Priority: (1) judge gate calls, (2) facade scout of the whole remaining queue in worker order, (3) photo-index tagging in that same order, (4) rolling re-audit of saved buildings, oldest .blend first. Lower tiers yield as soon as a judge call is waiting. enabled false = the card is used only by the gate. url empty = gate.visual_judge_url. Each tier can be turned off. reaudit is off by default (a vision model re-judging saved buildings is advisory at best).",
+  "judge_gpu": {
+    "enabled": false,
+    "scout": true,
+    "photo_tag": true,
+    "reaudit": false,
+    "url": "",
+    "model": "",
+    "timeout": 120,
+    "slot_dir": "",
+    "frames_path": "raw/frames.json",
+    "photo_index_path": "raw/photo_index.json"
+  },
+  "_learn": "Plain-text memory for any agent. lessons: a judge miss that a later attempt clears, deduped, retired when shown often and never helpful. parts_library: local only; parts_library.py --export strips site strings and image metadata and does not upload. training_log: accepted steps as JSONL for a later LoRA; nothing is trained. A judge FAIL still fails.",
+  "learn": {
+    "lessons": true,
+    "parts_library": true,
+    "training_log": true,
+    "lesson_budget_tokens": 400,
+    "library_budget_tokens": 500,
+    "retire_after_shown": 4,
+    "lessons_file": "wiki/lessons.jsonl",
+    "parts_lib_dir": "wiki/parts_lib",
+    "training_log_file": "wiki/training_examples.jsonl"
+  },
+  "command": [
+    "claude",
+    "-p",
+    "{prompt}",
+    "--dangerously-skip-permissions"
+  ],
+  "prompt_via_stdin": false,
+  "reset_blender": true,
+  "llm_health_path": "/health",
+  "llm_watch_sec": 30,
+  "llm_down_grace_sec": 90,
+  "llm_wait_max_sec": 1800,
+  "llm_breaker_trips": 2,
+  "blender_command": [
+    "blender",
+    "--python",
+    "{skills_dir}/360-staged-modelling/scripts/blender_bridge_startup.py",
+    "--",
+    "{blender_port}"
+  ],
+  "workers": [
+    {
+      "id": 0,
+      "command": [
+        "qwen",
+        "--auth-type",
+        "openai",
+        "-m",
+        "{model}",
+        "--yolo",
+        "-p",
+        "{prompt}"
+      ],
+      "model": "qwen4-35b-a3b-ukisai-gsq-rco-iq3_s",
+      "llm_endpoint": "http://127.0.0.1:8090",
+      "blender_port": 9877,
+      "render_gpu": "1",
+      "timeout_sec": 5400,
+      "qualities": [
+        "soft",
+        "fringe"
+      ],
+      "tmp_dir": "/tmp/strata_scene_w0",
+      "env": {
+        "OPENAI_BASE_URL": "http://127.0.0.1:8090/v1",
+        "OPENAI_API_KEY": "none"
+      }
+    }
+  ]
+}
