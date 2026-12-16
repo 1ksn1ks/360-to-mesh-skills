@@ -1,6 +1,6 @@
 # Georeference the sparse model from the drone's own GPS telemetry
 
-Status: method chosen
+Status: implemented on branch `georef-sparse` (CI green at `712f983`); not yet run on a real model
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 ## 1. Root cause
