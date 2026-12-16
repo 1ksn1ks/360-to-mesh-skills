@@ -157,3 +157,9 @@ X06: 4 + agent view, X08: 4 + agent view, per `results.json`).
   all three buildings; all MCP check fields are FAIL (no saved .blend); both routes have 1 failed
   call; MCP has 3 tracebacks and 2 route violations, bridge has 0 tracebacks and 1 route
   violation. Both `dirty_*.txt` files are empty (no route changed the worktree).
+
+## Summary
+
+- bridge (port 9877): 12/12 checks pass (card shell 3/3, card roof 3/3, mesh 3/3, cross-card negatives 3/3), wall 106 s, 33 tool calls, 1 failed call, 1 missing operation.
+- mcp (official Blender Lab server): 0/9 checks pass (all three buildings FAIL, no saved .blend; cross-card n/a), wall 191 s, 40 tool calls, 1 failed call, 5 missing operations.
+- Branch `blender-mcp-test`, report commit `c95797d`.
