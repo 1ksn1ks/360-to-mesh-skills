@@ -13,6 +13,7 @@ import argparse
 import importlib.util
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -34,10 +35,18 @@ CUE_HZ, GPS_HZ = 30.0, 10.0      # one SRT cue per video frame; the receiver upd
 CUT_FPS = 2.0                    # frames cut from the video at 2 per second
 
 
+def annotate(level, msg):
+    """GitHub Actions annotation (readable from the public check-runs API) when running in CI."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        enc = str(msg)[-3000:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::{level} title=test_georef_sparse::{enc}", flush=True)
+
+
 def check(cond, msg):
     print(f"  {'ok  ' if cond else 'FAIL'}  {msg}", flush=True)
     if not cond:
         FAILS.append(msg)
+        annotate("error", msg)
 
 
 def refused(fn):
@@ -138,7 +147,11 @@ def run_script(tmp, colmap, *extra):
     p = subprocess.run(cmd, capture_output=True, text=True)
     rep_path = out / "georef_report.json"
     rep = json.loads(rep_path.read_text()) if rep_path.is_file() else {}
-    return p.returncode, rep, p.stdout + p.stderr
+    text = p.stdout + p.stderr
+    al = out / "model_aligner.log"
+    if al.is_file():
+        text += "\n--- model_aligner.log (tail) ---\n" + al.read_text(errors="replace")[-1200:]
+    return p.returncode, rep, text
 
 
 def failed_checks(rep):
@@ -258,10 +271,10 @@ def test_known_bad(tmp, colmap):
     perm = rng.permutation(len(names))
     (tmp / "shuffled.csv").write_text("".join(f"{n},{times[perm[i]]}\n" for i, n in enumerate(names)),
                                       encoding="utf-8")
-    rc, rep, _ = run_script(tmp, colmap, "--time-map", str(tmp / "shuffled.csv"))
-    check(rc == 1 and not rep.get("pass"), f"shuffled GPS: rc={rc} {failed_checks(rep)}")
-    rc, rep, _ = run_script(tmp, colmap, "--fps", str(CUT_FPS * 1.25), "--images", str(tmp / "images"))
-    check(rc == 1 and not rep.get("pass"), f"rate 25 % too high: rc={rc} {failed_checks(rep)}")
+    rc, rep, log = run_script(tmp, colmap, "--time-map", str(tmp / "shuffled.csv"))
+    check(rc == 1 and not rep.get("pass"), f"shuffled GPS: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    rc, rep, log = run_script(tmp, colmap, "--fps", str(CUT_FPS * 1.25), "--images", str(tmp / "images"))
+    check(rc == 1 and not rep.get("pass"), f"rate 25 % too high: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
     rc, rep, _ = run_script(tmp, colmap, "--fps", str(CUT_FPS / 1.25), "--images", str(tmp / "images"))
     check(rc == 1 and "refused" in rep, f"rate 25 % too low runs past the track: rc={rc} {failed_checks(rep)}")
 
@@ -269,14 +282,14 @@ def test_known_bad(tmp, colmap):
     few.mkdir()
     make_case(few, orbit, 240, seed=12)
     write_model(few / "model", ["cut_00000.jpg", "cut_00060.jpg"], [orbit(0.0), orbit(30.0)])
-    rc, rep, _ = run_script(few, colmap, "--fps", str(CUT_FPS), "--first-index", "0")
-    check(rc == 1 and "reference images in the model" in failed_checks(rep), f"2 images: rc={rc} {failed_checks(rep)}")
+    rc, rep, log = run_script(few, colmap, "--fps", str(CUT_FPS), "--first-index", "0")
+    check(rc == 1 and "reference images in the model" in failed_checks(rep), f"2 images: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
 
     lin = tmp / "line"
     lin.mkdir()
     make_case(lin, line, 240, seed=13)
-    rc, rep, _ = run_script(lin, colmap, "--fps", str(CUT_FPS), "--images", str(lin / "images"))
-    check(rc == 1 and "track is not a line" in failed_checks(rep), f"straight track: rc={rc} {failed_checks(rep)}")
+    rc, rep, log = run_script(lin, colmap, "--fps", str(CUT_FPS), "--images", str(lin / "images"))
+    check(rc == 1 and "track is not a line" in failed_checks(rep), f"straight track: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
 
 
 def main():
@@ -294,6 +307,8 @@ def main():
             exe = shutil.which(a.colmap)
             check(exe is not None, f"COLMAP found: {a.colmap}")
             if exe:
+                ver = subprocess.run([exe, "help"], capture_output=True, text=True)
+                annotate("notice", "COLMAP: " + " | ".join((ver.stdout + ver.stderr).strip().splitlines()[:2]))
                 for sub, fn in (("good", test_known_good), ("bad", test_known_bad)):
                     d = tmp / sub
                     d.mkdir()
