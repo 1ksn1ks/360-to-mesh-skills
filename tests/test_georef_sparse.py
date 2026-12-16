@@ -227,6 +227,12 @@ def test_line_and_gate():
     check(not rep["pass"] and "reference images in the model" in failed_checks(rep), f"2 images fail: {failed_checks(rep)}")
     rep = gs.evaluate(ref, {}, float("nan"), aligner_ok=False)
     check(not rep["pass"] and "model_aligner succeeded" in failed_checks(rep), "a failed model_aligner fails")
+    # Known-bad (real, CI 2026-12-16, COLMAP 3.9.1): model_aligner reported "Alignment succeeded" and wrote the
+    # input model unchanged (scale 1, centres in model units). docs/research/georef-sparse.md, section 4.
+    model_units = {n: S_TRUE * R_TRUE @ p + T_TRUE for n, p in ref.items()}
+    rep = gs.evaluate(ref, model_units, 1.0)
+    check(not rep["pass"] and "median 3D error of the inliers (m)" in failed_checks(rep),
+          f"an unaligned model reported as aligned fails: {failed_checks(rep)}")
 
 
 def test_images_txt(tmp):

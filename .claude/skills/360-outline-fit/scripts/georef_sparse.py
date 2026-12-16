@@ -17,7 +17,9 @@ Method and every bound: docs/research/georef-sparse.md.
 3. Interpolate the fix at each frame time, convert to a local ENU frame (WGS84, pymap3d.geodetic2enu)
    around the mean fix, write <out>/refs_enu.txt ("name E N U") and <out>/enu_origin.json.
 4. colmap model_aligner --ref_is_gps 0 --alignment_type custom --alignment_max_error 3.0 (robust,
-   RANSAC). The aligned model <out>/sparse is in metres: x east, y north, z up, origin in enu_origin.json.
+   RANSAC) writes the similarity to --transform_path; colmap model_transformer applies it to the input
+   (COLMAP 3.9.1 model_aligner leaves its own output unaligned). The aligned model <out>/sparse is in
+   metres: x east, y north, z up, origin in enu_origin.json.
 5. Read camera centres back (colmap model_converter --output_type TXT), compute the scale, inliers and
    residuals in metres, write <out>/georef_report.json and exit 1 if any check fails.
 
@@ -396,17 +398,28 @@ def main(argv=None):
             "frame": "local ENU (x east, y north, z up), metres, WGS84",
             "lat0": origin[0], "lon0": origin[1], "h0": origin[2], "altitude_field": track["alt_field"],
             "note": "h is the telemetry altitude field, not an ellipsoidal height; horizontal ENU is unaffected"})
-        aligned_dir = out / "sparse"
-        aligned_dir.mkdir(parents=True, exist_ok=True)
-        rc, log = run([colmap, "model_aligner", "--input_path", str(a.model), "--output_path", str(aligned_dir),
+        # model_aligner estimates the similarity and writes it to --transform_path; model_transformer applies
+        # it to the input model. COLMAP 3.9.1 model_aligner writes its output model without applying the
+        # transform and always reports success (research note, section 4); main applies it. Applying the
+        # written transform ourselves gives the same model on both, and the gate below checks the result.
+        raw_dir, aligned_dir, tform = out / "aligner_raw", out / "sparse", out / "sim3_enu_from_model.txt"
+        for d in (raw_dir, aligned_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        if tform.exists():
+            tform.unlink()
+        rc, log = run([colmap, "model_aligner", "--input_path", str(a.model), "--output_path", str(raw_dir),
                        "--ref_images_path", str(out / "refs_enu.txt"), "--ref_is_gps", "0",
                        "--alignment_type", "custom", "--min_common_images", str(MIN_COMMON_IMAGES),
-                       "--alignment_max_error", str(a.alignment_max_error)])
+                       "--alignment_max_error", str(a.alignment_max_error), "--transform_path", str(tform)])
         (out / "model_aligner.log").write_text(log, encoding="utf-8")
         aligned, aligner_ok = {}, False
-        if rc == 0 and any(aligned_dir.glob("images.*")):
-            aligned = model_centres(colmap, aligned_dir, out / "aligned_txt")
-            aligner_ok = bool(aligned)
+        if rc == 0 and tform.is_file():
+            rc2, log2 = run([colmap, "model_transformer", "--input_path", str(a.model),
+                             "--output_path", str(aligned_dir), "--transform_path", str(tform)])
+            (out / "model_transformer.log").write_text(log2, encoding="utf-8")
+            if rc2 == 0 and any(aligned_dir.glob("images.*")):
+                aligned = model_centres(colmap, aligned_dir, out / "aligned_txt")
+                aligner_ok = bool(aligned)
         common = [n for n in names if n in aligned]
         scale = similarity_scale([centres[n] for n in common], [aligned[n] for n in common]) \
             if len(common) >= 2 else float("nan")
