@@ -10,7 +10,10 @@ a known similarity: single cut frames (docs/research/georef-sparse.md) and a pan
 panorama_sfm, 12 zero-baseline views per frame (docs/research/georef-pano.md; needs COLMAP >= 4). Known-good:
 the scale, rotation and translation come back. Known-bad: shuffled GPS, a wrong extraction rate, too few
 images or panoramas, a straight-line track, a video longer than its telemetry and a model smaller than its
-sibling must all exit 1.
+sibling must all exit 1. Time sync (docs/research/georef-sync.md): a fast level flight whose frames were spread
+over the video (linspace) but read in count mode, or carry a constant offset, is recovered by --sync auto;
+with --sync off the same input fails like the first real run; an offset beyond the window, shuffled GPS and a
+straight line still fail.
 """
 import argparse
 import importlib.util
@@ -70,6 +73,23 @@ def orbit(t):
 
 def line(t):
     return np.array([1.5 * t - 90.0, 0.4 * t, 25.0])
+
+
+def fig8(t):
+    """Fast, nearly level figure-of-eight (about 8 m/s horizontal, like the real flight): a time error shows
+    up horizontally, as on the first real run (docs/research/georef-sync.md, section 1)."""
+    a = 2 * math.pi * t / 120.0
+    return np.array([150 * math.sin(a), 90 * math.sin(2 * a), 20 + 3 * math.sin(2 * math.pi * t / 97.0)])
+
+
+def straight(t):
+    return np.array([8.0 * t - 600.0, 2.0 * t, 25.0])
+
+
+def linspace_times(n, duration):
+    """n frames spread from the first to the last video frame (one SRT cue per video frame)."""
+    last = int(round(duration * CUE_HZ)) - 1
+    return [round(k * last / (n - 1)) / CUE_HZ for k in range(n)]
 
 
 def cue_text(i, t, lat, lon, alt, lon_key="longitude"):
@@ -374,7 +394,7 @@ def write_rig_model(folder, panos, enu_true):
     (folder / "points3D.txt").write_text("# 3D point list\n", encoding="utf-8")
 
 
-def make_pano_run(run_dir, path_fn, n_panos, seed, duration=None, stray=True):
+def make_pano_run(run_dir, path_fn, n_panos, seed, duration=None, stray=True, times=None):
     """<run>/sparse/0 (rig), <run>/sparse/1 (2-panorama stray), <run>/sparse_equirectangular/0,
     <run>/images/pano_camera<k>/<pano> (empty files), and the telemetry."""
     duration = n_panos / PANO_FPS if duration is None else duration
@@ -382,7 +402,8 @@ def make_pano_run(run_dir, path_fn, n_panos, seed, duration=None, stray=True):
     run_dir.mkdir(parents=True, exist_ok=True)
     write_srt(run_dir / "flight.SRT", path_fn, duration, rng)
     panos = pano_names(n_panos)
-    enu_true = [path_fn(i / PANO_FPS) for i in range(n_panos)]
+    times = [i / PANO_FPS for i in range(n_panos)] if times is None else times
+    enu_true = [path_fn(t) for t in times]
     write_rig_model(run_dir / "sparse" / "0", panos, enu_true)
     if stray:
         write_rig_model(run_dir / "sparse" / "1", panos[:2], enu_true[:2])
@@ -530,6 +551,91 @@ def test_rig_known_bad(tmp, colmap):
     bad_notice("rig straight track", rc, rep)
 
 
+def sync_case(tmp, path_fn, n, times_true, seed, shuffle=False, duration=None):
+    """Model centres at the true times (known similarity, 5 cm SfM noise), nominal times in count mode."""
+    duration = float(n) if duration is None else duration
+    rng = np.random.default_rng(seed)
+    srt_path = tmp / f"sync_{seed}.SRT"
+    write_srt(srt_path, path_fn, duration, rng)
+    tr = gs.read_srt(srt_path)
+    pts = np.array([path_fn(t) for t in times_true]) + rng.normal(0, 0.05, (n, 3))
+    if shuffle:
+        pts = pts[rng.permutation(n)]
+    x = (S_TRUE * (R_TRUE @ pts.T)).T + T_TRUE
+    return gs.sync_search(x, [k * duration / n for k in range(n)], tr, n, math.hypot(1.5, 0.5))
+
+
+def test_sync_pure(tmp):
+    print("11. Time sync search (pure): fence-post and offset recovered; edge, shuffle, straight line fail")
+    gps_dt = 1.0 / GPS_HZ   # the telemetry cannot resolve time finer than its position update
+    n = 368
+    s = sync_case(tmp, fig8, n, linspace_times(n, n), seed=51)
+    fine_fp = 2 * s["steps"]["fine_offset_s"] * (n - 1) / (0.5 * (n - 1))
+    check(s["ok"] and abs(s["rate_in_fenceposts"] - 1) <= fine_fp and abs(s["offset_first_frame_s"]) <= gps_dt,
+          f"linspace frames read as count: rate {s.get('rate_in_fenceposts')}/(m-1) (truth 1), first-frame offset "
+          f"{s.get('offset_first_frame_s')} s (truth 0)")
+    check(not s["at_window_edge"] and s["determined"] and s["score_nominal_m"] > 1.58 >= s["score_m"],
+          f"inside the window, determined, residual {s['score_nominal_m']} -> {s['score_m']} m: {s['uncertainty']}")
+    annotate("notice", f"sync fence-post: rate {s['rate_in_fenceposts']}/(m-1) (truth 1), offset "
+                       f"{s['offset_first_frame_s']} s (truth 0), median {s['score_nominal_m']} -> {s['score_m']} m")
+    s = sync_case(tmp, fig8, n, [k + 0.6 for k in range(n)], seed=52)
+    check(s["ok"] and abs(s["offset_first_frame_s"] - 0.6) <= gps_dt and not s["at_window_edge"] and s["determined"],
+          f"injected offset 0.6 s recovered: {s.get('offset_first_frame_s')} s, rate {s.get('rate_in_fenceposts')}/(m-1)")
+    annotate("notice", f"sync offset: {s['offset_first_frame_s']} s (truth 0.6), median {s['score_nominal_m']} -> "
+                       f"{s['score_m']} m")
+    s = sync_case(tmp, fig8, n, [float(k) for k in range(n)], seed=53)
+    check(s["ok"] and abs(s["offset_first_frame_s"]) <= gps_dt and abs(s["rate_in_fenceposts"]) <= fine_fp
+          and s["determined"], f"right model: no sync needed: {s.get('offset_first_frame_s')} s, "
+                               f"{s.get('rate_in_fenceposts')}/(m-1)")
+    s = sync_case(tmp, fig8, n, [k + 5.0 for k in range(n)], seed=54, duration=n + 6.0)
+    check(s["ok"] and s["at_window_edge"], f"offset 5 s (window 2 s): minimum on the edge: {s.get('offset_mid_s')}")
+    s = sync_case(tmp, fig8, n, linspace_times(n, n), seed=55, shuffle=True)
+    check(s["ok"] and s["score_m"] > 1.58, f"shuffled GPS: residual stays {s.get('score_m')} m")
+    s = sync_case(tmp, straight, 150, [float(k) for k in range(150)], seed=56)
+    check(s["ok"] and not s["determined"], f"straight line at constant speed: not determined: {s.get('uncertainty')}")
+    s = sync_case(tmp, orbit, 150, [float(k) for k in range(150)], seed=57)
+    check(s["ok"] and s["determined"] and not s["at_window_edge"], f"slow orbit: determined: {s.get('uncertainty')}")
+    s = sync_case(tmp, fig8, 5, [float(k) for k in range(5)], seed=58, duration=10.0)
+    check(not s["ok"], f"5 frames: the search does not run: {s.get('reason')}")
+
+
+def test_rig_sync(tmp, colmap):
+    print("12. Rig time sync: fence-post and offset recovered; --sync off fails like the first real run")
+    n, dur = 150, 150.0
+    run_dir = tmp / "lin"
+    make_pano_run(run_dir, fig8, n, seed=61, duration=dur, stray=False, times=linspace_times(n, dur))
+    common = ["--frames-from", str(run_dir / "images"), "--video-duration", str(dur)]
+    rc, rep, log = run_pano(run_dir, colmap, *common)
+    sy = rep.get("time", {}).get("sync", {})
+    check(rc == 0 and rep.get("pass"), f"linspace frames, count mode, sync on: pass: rc={rc} {failed_checks(rep)} "
+                                       f"sync {sy}\n{log[-1500:]}")
+    s = rep.get("scale_m_per_unit")
+    if rep.get("aligned_model"):
+        check(abs(s * S_TRUE - 1) <= 0.01, f"scale {s:.5f} m/unit within 1 % of {1 / S_TRUE:.5f}")
+        check(str(sy.get("nearest_model", "")).startswith("span"), f"nearest model reported as span: {sy.get('nearest_model')}")
+        annotate("notice", f"rig sync fence-post: scale {s:.5f} (truth {1 / S_TRUE:.5f}), inliers {rep['n_inliers']}/"
+                           f"{rep['n_in_model']}, median {rep['error_3d_m']['inliers']['median']} m, rate "
+                           f"{sy.get('rate_in_fenceposts')}/(m-1), offset {sy.get('offset_first_frame_s')} s")
+    # Known-bad, recorded from the first real run (tests/known_bad/README.md): the same input without sync.
+    rc, rep, log = run_pano(run_dir, colmap, *common, "--sync", "off")
+    eh, ev = rep.get("error_horizontal_m", {}).get("all", {}), rep.get("error_vertical_m", {}).get("all", {})
+    check(rc == 1 and not rep.get("pass") and (eh.get("median") or 0) > 3 * (ev.get("median") or 1e9),
+          f"--sync off: fails with horizontal >> vertical error: rc={rc} {failed_checks(rep)} H {eh} V {ev}")
+    bad_notice("rig linspace frames read as count, sync off (first real run)", rc, rep)
+    off_dir = tmp / "off"
+    make_pano_run(off_dir, fig8, n, seed=62, duration=dur, stray=False, times=[k + 0.6 for k in range(n)])
+    rc, rep, log = run_pano(off_dir, colmap, "--frames-from", str(off_dir / "images"), "--video-duration", str(dur))
+    sy = rep.get("time", {}).get("sync", {})
+    check(rc == 0 and rep.get("pass") and abs(sy.get("offset_first_frame_s", 9) - 0.6) <= 1.0 / GPS_HZ,
+          f"offset 0.6 s: recovered and pass: rc={rc} {failed_checks(rep)} offset {sy.get('offset_first_frame_s')}")
+    far = tmp / "far"
+    make_pano_run(far, fig8, n, seed=63, duration=dur + 6.0, stray=False, times=[k + 5.0 for k in range(n)])
+    rc, rep, log = run_pano(far, colmap, "--fps", "1")
+    check(rc == 1 and "time sync minimum inside the search window" in failed_checks(rep),
+          f"offset 5 s: minimum on the window edge: rc={rc} {failed_checks(rep)}")
+    bad_notice("rig offset beyond the sync window", rc, rep)
+
+
 def colmap_major(exe):
     ver = subprocess.run([exe, "help"], capture_output=True, text=True)
     text = (ver.stdout + ver.stderr).strip()
@@ -550,6 +656,7 @@ def main():
         test_line_and_gate()
         test_images_txt(tmp)
         test_rig_pure(tmp)
+        test_sync_pure(tmp)
         if a.colmap:
             exe = shutil.which(a.colmap)
             check(exe is not None, f"COLMAP found: {a.colmap}")
@@ -558,7 +665,8 @@ def main():
                 annotate("notice", "COLMAP: " + ver)
                 cases = [("good", test_known_good), ("bad", test_known_bad)]
                 if major >= 4:
-                    cases += [("rig_good", test_rig_known_good), ("rig_bad", test_rig_known_bad)]
+                    cases += [("rig_good", test_rig_known_good), ("rig_bad", test_rig_known_bad),
+                              ("rig_sync", test_rig_sync)]
                 else:
                     print(f"(rig cases skipped: COLMAP {major} has no rigs/frames)")
                     check(not a.require_rig, f"--require-rig: COLMAP >= 4 needed, found {ver}")

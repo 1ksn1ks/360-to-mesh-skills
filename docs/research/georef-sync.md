@@ -1,6 +1,6 @@
 # Time sync between the extracted frames and the drone's GPS track
 
-Status: research; the diagnostic on the real model is pending
+Status: implemented on branch `georef-sync` (`--sync auto`, default); CI pending. Not yet confirmed on the real model: the owner's read-only diagnostic and the rerun decide
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Extends [georef-sparse.md](georef-sparse.md) and [georef-pano.md](georef-pano.md). Those notes made two choices that this note revisits: how each panorama gets its video time, and the 1.58 m bound.
@@ -129,9 +129,10 @@ A and B both say the script trusts one fixed frame-time model and never checks i
   - Search a coarse grid first, with steps that move the end frames by h/10. Then search a fine grid around the best point, with the track's cue interval as the step.
 - New gates in the report:
   - The minimum is not on the window edge. An edge minimum means the truth may lie outside, so the run is refused, not extended.
-  - The sync is determined. The trials whose score is within one standard error of the median (√(π/2)·σ/√k, with σ = the GNSS radius 1.58 m and k the frame count) span:
-    - a rate range of at most 1 % (a rate error passes one-to-one into the scale; this is the scale tolerance already used);
-    - an offset range that the track's top speed turns into at most 1.58 m.
+  - The sync is determined. Take every trial whose score is within one standard error of the median of the best (√(π/2)·σ/√k, with σ = the GNSS radius 1.58 m and k the frame count). Those time alignments fit equally well, so the georeference must not depend on which one is right. Applied to the model centres, their similarities must:
+    - move the centres by at most 1.58 m (median over the frames, largest over the trials), the GNSS radius;
+    - change the scale by at most 1 %, the scale tolerance already used.
+  - First design, replaced before any real run: bound the offset range times the track's top speed by 1.58 m, and the rate range by 1 %. On a circling flight that rejected a good input: the existing orbit test, 150 s at 2 m/s, gave an offset range of 0.8 s times 3.4 m/s, which is 2.7 m. On a circle a time shift is mostly absorbed by a rotation about the circle's axis, so the speed bound overstates what the shift does to the georeference. Measuring the effect directly gives 0.86–1.29 m on the orbit (determined) and 18–31 m on a straight line flown at constant speed (not determined).
 - The chosen times feed `refs_enu.txt`. `model_aligner` and every existing check run unchanged on them. A frame whose synced time falls outside the track is dropped and counted, not clamped.
 - `--sync auto|off`, default `auto`. `off` keeps the old behaviour, and the report says which was used. The report gains `time.sync`:
   - τ at the middle and at the first frame;
@@ -152,10 +153,27 @@ Known-good (must pass):
 - No offset and the right model: the sync stays at about 0 and 1, and the results match `--sync off`.
 
 Known-bad (must fail):
-- The recorded real failure, rebuilt from generated data: linspace extraction, count mode, `--sync off`, fast level flight. It must fail with a low inlier ratio and a large horizontal error but a small vertical one. Indexed in `tests/known_bad/README.md`.
+- The recorded real failure, rebuilt from generated data: linspace extraction, count mode, `--sync off`, fast level flight. It must fail, with an all-frame horizontal median more than 3 times the vertical one. Indexed in `tests/known_bad/README.md`.
 - Shuffled GPS fails even with sync.
-- A rate 25 % off fails: the minimum sits on the edge of the window.
+- A rate 25 % off fails, as before: the residuals are far above the bound, and the window cannot reach the true rate.
 - An offset of 5 s (outside ±2h) fails: the minimum sits on the edge.
-- A straight line flown at constant speed fails, through the line check and because the rate is not determined.
+- A straight line flown at constant speed fails, through the line check and because the sync is not determined.
+- Too few frames (fewer than 6 inside the track): the search does not run, and the "time sync" check fails.
+
+Tolerances in the tests:
+- An offset is recovered to within one GPS update interval (0.1 s). Positions change only every 0.1 s, so the telemetry cannot resolve time more finely.
+- A rate is recovered to within two fine steps.
+
+**Local evidence before CI.** Pure search on the synthetic cases:
+
+| Case | Rate | Offset at first frame | Median before → after | Edge | Determined |
+|---|---|---|---|---|---|
+| Figure-of-eight, 368 frames, linspace read as count | +0.93/(m−1) (truth 1) | 0.066 s (truth 0) | 3.72 → 0.40 m | no | yes |
+| Figure-of-eight, 368 frames, offset +0.6 s | −0.07/(m−1) | 0.666 s | 4.41 → 0.41 m | no | yes |
+| Figure-of-eight, 368 frames, offset +5 s | — | — | 35.0 → 21.5 m | yes | — |
+| Figure-of-eight, shuffled | — | — | 132 → 128 m | yes | — |
+| Straight line, constant speed | — | — | — | — | no |
+
+The diagnostic was run on a model rebuilt from this flight's own SRT at linspace times. It found the span model (+0.9/(m−1), first-frame offset 0.05 s), with the residual per tenth of the flight growing from 0.9 to 8.7 m without sync and flat at 0.1 m with sync.
 
 Heavy run: the real panorama model is aligned on Ubuntu with the command given to the owner. The pass rule is exit 0. The result goes into the settings log.

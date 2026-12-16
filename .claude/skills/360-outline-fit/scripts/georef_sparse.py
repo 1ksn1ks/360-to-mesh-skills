@@ -8,11 +8,12 @@ rig). Second mode: single cut frames (one image per position). --mode auto picks
                      [--video <video> | --video-duration S] [--frames-from <frame dir | database.db>]
                      [--fps <F|count|span> | --time-map <name,seconds.csv>] [--mode auto|rig|single]
                      [--first-index N] [--t0 S] [--name-regex R] [--alt rel_alt|abs_alt|altitude]
-                     [--colmap colmap] [--no-extras]
+                     [--sync auto|off] [--colmap colmap] [--no-extras]
                      [--alignment-max-error 3.0] [--gps-h-acc 1.5] [--gps-v-acc 0.5]
 
 Method and every bound: docs/research/georef-sparse.md (single frames, bounds) and
-docs/research/georef-pano.md (rig, frame count rate, video/telemetry match, several models).
+docs/research/georef-pano.md (rig, frame count rate, video/telemetry match, several models),
+docs/research/georef-sync.md (time offset and rate between the frames and the telemetry).
 1. Model: read cameras, images, rigs and frames (colmap model_converter --output_type TXT). In rig mode
    the reference is the rig's reference-sensor image of every frame (one per panorama); in single mode
    every image. With a parent sparse/ folder the model with the most frames is used; siblings are reported.
@@ -22,6 +23,10 @@ docs/research/georef-pano.md (rig, frame count rate, video/telemetry match, seve
    only with >= 100 frames) or --fps span (assumption; the gate checks it). Without --fps and --time-map,
    count is used when the video length and the frame list are known. The video length must match the
    telemetry span within one extraction interval. A time outside the track is refused, never clamped.
+   --sync auto (default) then estimates a time offset (within 2 frame intervals) and a rate factor (within
+   2/(m-1), the count-versus-spread ambiguity of m extracted frames) jointly with a similarity between the
+   model centres and the track, and uses the best times; the minimum must lie inside that window and be
+   determined. A synced time outside the track drops that frame (counted), never clamps it.
 4. Interpolate the fixes, convert to local ENU (WGS84, pymap3d.geodetic2enu) around the mean fix, write
    <out>/refs_enu.txt and <out>/enu_origin.json.
 5. colmap model_aligner --ref_is_gps 0 --alignment_type custom --alignment_max_error 3.0 (robust) writes
@@ -31,7 +36,7 @@ docs/research/georef-pano.md (rig, frame count rate, video/telemetry match, seve
 6. Scale, inliers and residuals in metres -> <out>/georef_report.json; exit 1 if any check fails.
 
 Exit codes: 0 pass, 1 a check failed or the input was refused, 2 usage.
-Dependencies: numpy, srt (MIT), pymap3d (BSD-2-Clause); COLMAP (BSD-3-Clause) and optionally ffprobe
+Dependencies: numpy, scipy (BSD-3-Clause, --sync), srt (MIT), pymap3d (BSD-2-Clause); COLMAP (BSD-3-Clause) and optionally ffprobe
 (FFmpeg) called as programs.
 """
 import argparse
@@ -39,6 +44,7 @@ import csv
 import json
 import math
 import re
+import warnings
 import shutil
 import sqlite3
 import subprocess
@@ -64,6 +70,14 @@ MIN_INLIER_RATIO = 0.5
 MAX_SCALE_REL_SIGMA = 0.01
 # --fps count: the rate error from counting is at most 1/n, which must stay inside the 1 % tolerance.
 MIN_FRAMES_FOR_COUNT = 100
+# --sync windows (docs/research/georef-sync.md, section 3): the offset reaches 2 frame intervals (an index
+# off-by-one plus the trim the duration match admits); the rate factor reaches 2/(m-1), twice the fence-post
+# ambiguity 1/(m-1) between "m frames at D/m" (ffmpeg fps) and "m frames spread over the video" (linspace),
+# so that value lies inside with room to see an edge minimum.
+SYNC_OFFSET_INTERVALS = 2
+SYNC_RATE_FENCEPOSTS = 2
+# Coarse steps move the end frames by a tenth of a frame interval; the fine pass steps one telemetry cue.
+SYNC_COARSE_DIV = 10
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp")
 
 
@@ -198,6 +212,112 @@ def to_enu(lat, lon, alt, origin=None):
         origin = (float(np.mean(lat)), float(np.mean(lon)), float(np.mean(alt)))
     e, n, u = pymap3d.geodetic2enu(lat, lon, alt, origin[0], origin[1], origin[2], deg=True)
     return np.column_stack([np.asarray(e, float), np.asarray(n, float), np.asarray(u, float)]), origin
+
+
+# --- 3b. Time sync (docs/research/georef-sync.md) ----------------------------------------------------
+def similarity_fit(src, dst):
+    """Least-squares similarity dst ~ s R src + t. The rotation is SciPy's Kabsch (Rotation.align_vectors,
+    BSD-3-Clause); scale and translation are the closed form of Umeyama (1991). -> (s, R, t)."""
+    from scipy.spatial.transform import Rotation
+
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    ms, md = src.mean(axis=0), dst.mean(axis=0)
+    a, b = src - ms, dst - md
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # degenerate (collinear) trials: the score shows it
+        rot = Rotation.align_vectors(b, a)[0]
+    r = rot.as_matrix()
+    den = float(np.sum(a * a))
+    s = float(np.sum(b * (a @ r.T)) / den) if den > 0 else 0.0
+    return s, r, md - s * r @ ms
+
+
+def trial_score(src, dst):
+    """Median 3D residual of a similarity fit after one concentration step (refit on the half with the
+    smallest residuals; Rousseeuw and Van Driessen, FAST-LTS). -> (median residual, (s, R, t))."""
+    s, r, t = similarity_fit(src, dst)
+    res = np.linalg.norm(src @ (s * r).T + t - dst, axis=1)
+    keep = res <= np.median(res)
+    if keep.sum() >= MIN_COMMON_IMAGES:
+        s, r, t = similarity_fit(src[keep], dst[keep])
+        res = np.linalg.norm(src @ (s * r).T + t - dst, axis=1)
+    return float(np.median(res)), (s, r, t)
+
+
+def apply_sync(t, sync):
+    return sync["t_mid"] + sync["offset_mid_s"] + sync["rate_factor"] * (np.asarray(t, float) - sync["t_mid"])
+
+
+def sync_search(centres, t_nom, track, n_frames, acc3d):
+    """Offset tau and rate factor rho of t' = t_mid + tau + rho (t - t_mid), found jointly with a similarity
+    from the model centres to the track (grid, robust score). -> info dict; info["ok"] False when the
+    search cannot run (too few frames inside the track)."""
+    x, t_nom = np.asarray(centres, float), np.asarray(t_nom, float)
+    u = np.unique(t_nom)
+    if len(u) < 2 * MIN_COMMON_IMAGES:
+        return {"ok": False, "reason": f"{len(u)} distinct frame times; the search needs >= {2 * MIN_COMMON_IMAGES}"}
+    h = float(np.median(np.diff(u)))
+    t_mid, half = 0.5 * float(u[0] + u[-1]), 0.5 * float(u[-1] - u[0])
+    m = max(int(n_frames or 0), len(u))
+    w_tau, w_rho = SYNC_OFFSET_INTERVALS * h, SYNC_RATE_FENCEPOSTS / (m - 1)
+    d_tau = h / SYNC_COARSE_DIV
+    d_rho = d_tau / half
+    n_tau, n_rho = int(round(w_tau / d_tau)), int(math.floor(w_rho / d_rho + 1e-9))
+    ts = track["t_start"]
+    reach = w_tau + w_rho * half                 # the largest shift any frame can get inside the window
+    use = (t_nom - reach >= ts[0]) & (t_nom + reach <= ts[-1])
+    base = {"window": {"offset_s": round(w_tau, 6), "rate_factor": round(w_rho, 8), "frames_m": m},
+            "frames_used": int(use.sum())}
+    if use.sum() < 2 * MIN_COMMON_IMAGES:
+        return dict(base, ok=False, reason=f"{int(use.sum())} frames lie {reach:.3f} s inside the track; "
+                                           f"the search needs >= {2 * MIN_COMMON_IMAGES}")
+    enu_tr, _ = to_enu(track["lat"], track["lon"], track["alt"])
+    a, tn = x[use], t_nom[use]
+
+    def at(t):
+        return np.column_stack([np.interp(t, ts, enu_tr[:, k]) for k in range(3)])
+
+    trials = {}
+
+    def ev(i_tau, i_rho, tau, rho):
+        sc, sim = trial_score(a, at(t_mid + tau + rho * (tn - t_mid)))
+        trials[(round(tau, 9), round(rho, 12))] = (sc, tau, rho, i_tau, i_rho, sim)
+
+    for i in range(-n_tau, n_tau + 1):
+        for j in range(-n_rho, n_rho + 1):
+            ev(i, j, i * d_tau, 1.0 + j * d_rho)
+    coarse = min(trials.values(), key=lambda v: v[0])
+    edge = abs(coarse[3]) == n_tau or (n_rho > 0 and abs(coarse[4]) == n_rho)
+    d_t = float(np.median(np.diff(ts)))
+    k = max(1, int(math.ceil(d_tau / d_t)))
+    for i in range(-k, k + 1):
+        for j in range(-k, k + 1):
+            tau, rho = coarse[1] + i * d_t, coarse[2] + j * d_t / half
+            if abs(tau) <= w_tau + 1e-12 and abs(rho - 1) <= w_rho + 1e-12 and (n_rho > 0 or j == 0):
+                ev(None, None, tau, rho)
+    best = min(trials.values(), key=lambda v: v[0])
+    # Trials that fit as well as the best (within the standard error of a median, sqrt(pi/2) sigma / sqrt(k),
+    # sigma = the GNSS radius) are equally plausible; the georeference must not depend on which is right.
+    band = math.sqrt(math.pi / 2) * acc3d / math.sqrt(len(tn))
+    near = [v for v in trials.values() if v[0] <= best[0] + band]
+    s0, r0, t0 = best[5]
+    y0 = a @ (s0 * r0).T + t0
+    shift = max(float(np.median(np.linalg.norm(a @ (s * r).T + t - y0, axis=1))) for _, _, _, _, _, (s, r, t) in near)
+    dscale = max(abs(v[5][0] / s0 - 1) for v in near)
+    tau_rng = max(v[1] for v in near) - min(v[1] for v in near)
+    rho_rng = max(v[2] for v in near) - min(v[2] for v in near)
+    nominal = trials[(0.0, 1.0)][0]
+    determined = shift <= acc3d and dscale <= MAX_SCALE_REL_SIGMA
+    first = float(u[0])
+    return dict(base, ok=True, t_mid=t_mid, offset_mid_s=round(best[1], 6), rate_factor=round(best[2], 9),
+                offset_first_frame_s=round(best[1] + (best[2] - 1) * (first - t_mid), 6),
+                rate_in_fenceposts=round((best[2] - 1) * (m - 1), 4),
+                score_m=round(best[0], 4), score_nominal_m=round(nominal, 4), trials=len(trials),
+                steps={"offset_s": round(d_tau, 6), "rate_factor": round(d_rho, 9), "fine_offset_s": round(d_t, 6)},
+                uncertainty={"score_band_m": round(band, 4), "trials_in_band": len(near),
+                             "offset_range_s": round(tau_rng, 4), "rate_range": round(rho_rng, 6),
+                             "max_position_shift_m": round(shift, 4), "max_scale_change_rel": round(dscale, 6)},
+                at_window_edge=bool(edge), determined=bool(determined))
 
 
 def line_check(p, acc3d):
@@ -524,6 +644,12 @@ def print_report(rep):
           else "georef_sparse: scale n/a")
     print(f"  references ({unit}) {rep['n_reference_images']}, in aligned model {rep['n_in_model']}, "
           f"inliers {rep.get('n_inliers', 'n/a')} (ratio {rep.get('inlier_ratio', 'n/a')})")
+    sy = (rep.get("time") or {}).get("sync")
+    if isinstance(sy, dict) and sy.get("ok"):
+        print(f"  time sync: offset {sy['offset_first_frame_s']:+.3f} s at the first frame, rate factor "
+              f"{sy['rate_factor']:.6f} ({sy['rate_in_fenceposts']:+.2f}/(m-1)), median residual "
+              f"{sy['score_nominal_m']} -> {sy['score_m']} m" + (f"; nearest {sy['nearest_model']}"
+                                                                if sy.get("nearest_model") else ""))
     for key in ("error_3d_m", "error_horizontal_m", "error_vertical_m"):
         if key in rep:
             e = rep[key]
@@ -588,6 +714,8 @@ def main(argv=None):
     ap.add_argument("--t0", type=float, help="video time of the first frame, s (default: track start)")
     ap.add_argument("--name-regex", help="regex with one group that captures the frame index")
     ap.add_argument("--alt", default="rel_alt", help="altitude field of the telemetry (default rel_alt)")
+    ap.add_argument("--sync", default="auto", choices=("auto", "off"),
+                    help="estimate a time offset and rate factor against the track (default auto)")
     ap.add_argument("--colmap", default="colmap", help="COLMAP executable")
     ap.add_argument("--no-extras", action="store_true", help="skip the equirectangular export and the PLY")
     ap.add_argument("--alignment-max-error", type=float, default=ALIGNMENT_MAX_ERROR_M)
@@ -659,6 +787,37 @@ def main(argv=None):
             tinfo["time_source"] = "count (extracted frames / video duration)"
         tinfo.update(textra)
         rep["time"] = tinfo
+        acc3d = math.hypot(a.gps_h_acc, a.gps_v_acc)
+        sync_checks = []
+        if a.sync == "auto":
+            sync = sync_search([refs_model[n] for n in names], [times[n] for n in names], track,
+                               textra.get("extracted_frames"), acc3d)
+            if sync["ok"]:
+                t_lo, t_hi = float(track["t_start"][0]), float(track["t_end"][-1])
+                times = {n: float(apply_sync(times[n], sync)) for n in names}
+                inside = [n for n in names if t_lo <= times[n] <= t_hi]
+                sync["dropped_outside_track"] = len(names) - len(inside)
+                names = inside
+                if fps == "count":
+                    sync["nearest_model"] = ("span: frames spread from the first to the last video frame"
+                                             if abs(sync["rate_in_fenceposts"] - 1) < abs(sync["rate_in_fenceposts"])
+                                             else "count: one frame every D/n")
+                w = sync["window"]
+                sync_checks = [
+                    {"check": "time sync minimum inside the search window", "ok": not sync["at_window_edge"],
+                     "value": {"offset_mid_s": sync["offset_mid_s"], "rate_factor": sync["rate_factor"]},
+                     "bound": f"|offset| < {w['offset_s']} s, |rate - 1| < {w['rate_factor']:.6f}",
+                     "source": "docs/research/georef-sync.md section 3: 2 frame intervals, 2/(m-1)"},
+                    {"check": "time sync determined", "ok": sync["determined"], "value": sync["uncertainty"],
+                     "bound": f"max_position_shift_m <= {acc3d:.2f}, max_scale_change_rel <= {MAX_SCALE_REL_SIGMA}",
+                     "source": "equally good time alignments (within the standard error of the median) must "
+                               "move the georeference less than the GNSS radius and the scale tolerance"}]
+            else:
+                sync_checks = [{"check": "time sync", "ok": False, "value": sync.get("reason"), "bound": "search ran",
+                                "source": "docs/research/georef-sync.md section 3"}]
+            tinfo["sync"] = sync
+        else:
+            tinfo["sync"] = "off"
 
         lat, lon, alt = fixes_at(track, [times[n] for n in names])
         enu, origin = to_enu(lat, lon, alt)
@@ -700,7 +859,7 @@ def main(argv=None):
             if len(common) >= 2 else float("nan")
         n_chosen = frame_count(model, mode)
         bigger = [o for o in others if o["frames"] > n_chosen]
-        extra = [{"check": "model is the largest of its siblings", "ok": not bigger,
+        extra = sync_checks + [{"check": "model is the largest of its siblings", "ok": not bigger,
                   "value": {"chosen_frames": n_chosen, "larger": bigger}, "bound": "no sibling with more frames",
                   "source": "docs/research/georef-pano.md Q5: the largest model carries the flight"}]
         if aligner_ok and not a.no_extras:

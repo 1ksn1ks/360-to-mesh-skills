@@ -2,7 +2,7 @@
 # wiki_lint.py, artifact_gate.py, factory_runner.py: stdlib only (Pillow makes the gate's image check stricter).
 numpy>=1.21
 Pillow>=9.0                    # metric-grid toolkit, contact sheets, gate image decode, sections
-scipy>=1.8                     # outline fit (least squares, distance transforms)
+scipy>=1.8                     # outline fit (least squares, distance transforms); georef_sparse --sync (Kabsch)
 opencv-python-headless>=4.6    # outline fit (gradients, Canny), critic sheets
 srt>=3.5                       # georef_sparse: SubRip parser for the drone telemetry track (MIT)
 pymap3d>=3.0                   # georef_sparse: WGS84 to local ENU (BSD-2-Clause)
