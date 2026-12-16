@@ -75,7 +75,14 @@ Expected: `wrote examples/synthetic_scene/scene/work/grid_south_f0001.jpg` (960Ã
 
 ### Your own clip
 
-This repo does not cut a 360 mp4 into frames, and it does not run COLMAP or GLOMAP. Scaffold the scene, then copy your video into `my_scene/raw/footage/`. After you have aligned frames (`raw/frames.json`) and a cloud (`raw/reconstruction/`) scaled from the drone's GPS, the skills take over. Camera JSON shape: [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md). Scene layout: [SCHEMA.md](SCHEMA.md).
+**Default path: 360 panorama rig.**
+1. Cut the equirectangular video at a known rate and keep the rate: `ffmpeg -i <video> -vf fps=1 -frame_pts 1 raw/frames/%06d.jpg`.
+2. Align with COLMAP's own `python/examples/panorama_sfm.py`, which renders 12 virtual views per panorama as a rig.
+3. Georeference from the drone's telemetry with [`georef_sparse.py`](.claude/skills/360-outline-fit/scripts/georef_sparse.py) (one reference per panorama; the rate from `--fps` or from the frame count and the video length; see [georef-pano.md](docs/research/georef-pano.md)).
+
+The alternative is single cut frames (one perspective image per position), aligned with COLMAP or GLOMAP. The same script georeferences them (`--mode single`, chosen by itself; [georef-sparse.md](docs/research/georef-sparse.md)).
+
+This repo does not cut a 360 mp4 into frames, and it does not run the alignment. Scaffold the scene, then copy your video into `my_scene/raw/footage/`. After you have aligned frames (`raw/frames.json`) and a cloud (`raw/reconstruction/`) scaled from the drone's GPS, the skills take over. Camera JSON shape: [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md). Scene layout: [SCHEMA.md](SCHEMA.md).
 
 Scaffold a wiki and lint it:
 
@@ -104,7 +111,8 @@ Then point any agent at [AGENTS.md](AGENTS.md) and [SCHEMA.md](SCHEMA.md) and te
 flowchart LR
   video["Drone 360 video and GPS"] --> inspect["inspect input"]
   inspect --> align["Frames and cloud"]
-  align --> wiki["scene wiki"]
+  align --> georef["GPS georeference"]
+  georef --> wiki["scene wiki"]
   wiki --> fit["outline fit"]
   fit --> grid["metric grid"]
   grid --> model["staged modelling"]
@@ -114,6 +122,8 @@ flowchart LR
 ```
 
 **Step 0: inspect the input (before any alignment).** Look at what was given and set the camera setup from it; never run COLMAP or GLOMAP on their defaults. Record in `raw/input_profile.json`: image size; cut FOV or focal and where it came from (cutter metadata > EXIF > known-tool export such as an existing `cameras.txt` > asked/declared, never a silent guess); 360 equirectangular or already-cut perspective views; rig (several views per position) or a single view per position; file-name order (sequential video frames or unordered); EXIF present or not. Then derive the flags: camera model (PINHOLE for rectilinear cuts), one shared camera when one camera made all frames, the known `camera_params`, sequential matching with loop detection for ordered frames, rig flags only for a rig, and `GlobalMapper.ba_refine_focal_length 0` when the focal is known. After alignment, check that one physical camera did not get many focal lengths and that a fixed focal did not drift; registration count and reprojection error alone do not prove a correct model. Why, prior art and tests: [docs/research/input-camera-setup.md](docs/research/input-camera-setup.md).
+
+**Step 1: frames, alignment, GPS georeference.** By default, cut the 360 video into equirectangular panoramas at a recorded rate, align them with COLMAP `panorama_sfm.py` (a 12-view rig per panorama), and georeference with `360-outline-fit/scripts/georef_sparse.py`, which exits 1 unless the GPS fit passes. Single cut frames aligned with COLMAP or GLOMAP are the alternative, and the same script handles them.
 
 Frames and the cloud come from COLMAP or GLOMAP, after the inspect-input step. Everything after that is a skill in [`.claude/skills/`](.claude/skills).
 

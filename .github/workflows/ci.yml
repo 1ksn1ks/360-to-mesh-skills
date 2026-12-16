@@ -102,7 +102,7 @@ jobs:
         run: python tests/test_learn.py
       - name: Scene classify and interior routing (cues, mock VLM, queue, scale, planes)
         run: python tests/test_scene_classify.py
-      - name: Georeference from drone GPS, pure parts (SRT, time map, ENU, gate)
+      - name: Georeference from drone GPS, pure parts (SRT, time map, ENU, gate, rig readers, frame count, siblings)
         run: python tests/test_georef_sparse.py
       - name: Factory dry-run on the example
         run: |
@@ -130,6 +130,27 @@ jobs:
           colmap help | head -3
       - name: Known-good recovers scale, rotation, translation; shuffled GPS, wrong rate, 2 images, line fail
         run: python tests/test_georef_sparse.py --colmap colmap
+
+  georef-colmap4:
+    name: georeference, 360 panorama rig and cut frames (COLMAP 4.2.1, conda-forge CPU build)
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install requirements, FFmpeg, and COLMAP 4.2.1 (conda-forge via micromamba)
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C "$RUNNER_TEMP" bin/micromamba
+          "$RUNNER_TEMP/bin/micromamba" create -y -q -r "$RUNNER_TEMP/mamba" -n colmap4 -c conda-forge "colmap=4.2.1=cpu_*"
+          "$RUNNER_TEMP/mamba/envs/colmap4/bin/colmap" help | head -2
+      - name: Rig known-good (150 panoramas x 12 views, rate from count, ffprobe), rig and single known-bad
+        run: python tests/test_georef_sparse.py --colmap "$RUNNER_TEMP/mamba/envs/colmap4/bin/colmap" --require-rig
 
   claims-windows:
     name: swarm safety on Windows (leases, races, two runners, crash recovery)

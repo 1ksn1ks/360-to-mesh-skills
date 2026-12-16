@@ -5,16 +5,21 @@
     python tests/test_georef_sparse.py --colmap colmap    # also the model_aligner cases (exit 1 if COLMAP missing)
 
 Synthetic data only: a made-up telemetry track at a made-up place, written as a DJI-style SRT with GPS noise
-and the SRT's 1e-6 deg quantisation, and a COLMAP text model whose camera centres are the true positions under
-a known similarity. Known-good: the scale, rotation and translation come back. Known-bad: shuffled GPS, a wrong
-extraction rate, 2 images and a straight-line track must all exit 1.
+and the SRT's 1e-6 deg quantisation, and COLMAP text models whose camera centres are the true positions under
+a known similarity: single cut frames (docs/research/georef-sparse.md) and a panorama rig laid out like COLMAP's
+panorama_sfm, 12 zero-baseline views per frame (docs/research/georef-pano.md; needs COLMAP >= 4). Known-good:
+the scale, rotation and translation come back. Known-bad: shuffled GPS, a wrong extraction rate, too few
+images or panoramas, a straight-line track, a video longer than its telemetry and a model smaller than its
+sibling must all exit 1.
 """
 import argparse
 import importlib.util
 import json
 import math
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -99,8 +104,22 @@ def rot(ax, deg):
 
 
 def rot_to_q(r):
-    w = math.sqrt(max(1e-12, 1 + r[0, 0] + r[1, 1] + r[2, 2])) / 2
-    return w, (r[2, 1] - r[1, 2]) / (4 * w), (r[0, 2] - r[2, 0]) / (4 * w), (r[1, 0] - r[0, 1]) / (4 * w)
+    """Rotation matrix -> (w, x, y, z), robust for any angle (largest-component branch)."""
+    m = np.asarray(r, float)
+    tr = m[0, 0] + m[1, 1] + m[2, 2]
+    if tr > 0:
+        k = math.sqrt(tr + 1.0) * 2
+        q = (0.25 * k, (m[2, 1] - m[1, 2]) / k, (m[0, 2] - m[2, 0]) / k, (m[1, 0] - m[0, 1]) / k)
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        k = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
+        q = ((m[2, 1] - m[1, 2]) / k, 0.25 * k, (m[0, 1] + m[1, 0]) / k, (m[0, 2] + m[2, 0]) / k)
+    elif m[1, 1] > m[2, 2]:
+        k = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
+        q = ((m[0, 2] - m[2, 0]) / k, (m[0, 1] + m[1, 0]) / k, 0.25 * k, (m[1, 2] + m[2, 1]) / k)
+    else:
+        k = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
+        q = ((m[1, 0] - m[0, 1]) / k, (m[0, 2] + m[2, 0]) / k, (m[1, 2] + m[2, 1]) / k, 0.25 * k)
+    return q
 
 
 # Known similarity from ENU metres to model units: c_model = S * R @ p + T.
@@ -310,9 +329,218 @@ def test_known_bad(tmp, colmap):
     bad_notice("straight track", rc, rep)
 
 
+# --- panorama rig (COLMAP panorama_sfm layout, COLMAP 4 text model) ------------------------------------
+N_VIEWS = 12                     # panorama_sfm: 4 yaws x 3 pitches, camera 0 is the reference sensor
+PANO_FPS = 1.0                   # frames cut at 1 per second, like the real workflow
+
+
+def pano_names(n):
+    return [f"frame_{i + 1:05d}.jpg" for i in range(n)]       # ffmpeg %05d numbering starts at 1
+
+
+def view_rot(k):
+    yaw, pitch = (k % 4) * 90.0 + (45.0 if k >= 8 else 0.0), (-35.0, 0.0, 35.0)[k // 4]
+    return rot([1.0, 0.0, 0.0], -pitch) @ rot([0.0, 1.0, 0.0], -yaw)
+
+
+def q_line(r):
+    q = rot_to_q(r)
+    return " ".join(f"{v:.12f}" for v in q)
+
+
+def write_rig_model(folder, panos, enu_true):
+    """COLMAP 4 text model: one rig of N_VIEWS zero-baseline cameras, one frame per panorama, images named
+    pano_camera<k>/<pano> (python/pycolmap/panorama.py)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    cams = "".join(f"{k + 1} SIMPLE_PINHOLE 640 640 320 320 320\n" for k in range(N_VIEWS))
+    (folder / "cameras.txt").write_text("# Camera list\n" + cams, encoding="utf-8")
+    sensors = " ".join(f"CAMERA {k + 1} 1 {q_line(view_rot(k) @ view_rot(0).T)} 0 0 0" for k in range(1, N_VIEWS))
+    (folder / "rigs.txt").write_text(f"# Rig list\n1 {N_VIEWS} CAMERA 1 {sensors}\n", encoding="utf-8")
+    frames, images = ["# Frame list\n"], ["# Image list\n"]
+    for f, (pano, p) in enumerate(zip(panos, enu_true)):
+        c = S_TRUE * R_TRUE @ p + T_TRUE
+        r_rig = rot([0.1, 1.0, 0.2], 7.0 * f) @ view_rot(0)
+        t_rig = -r_rig @ c
+        ids = [f * N_VIEWS + k + 1 for k in range(N_VIEWS)]
+        frames.append(f"{f + 1} 1 {q_line(r_rig)} {' '.join(f'{v:.12f}' for v in t_rig)} {N_VIEWS} "
+                      + " ".join(f"CAMERA {k + 1} {ids[k]}" for k in range(N_VIEWS)) + "\n")
+        for k in range(N_VIEWS):
+            r_cam = (view_rot(k) @ view_rot(0).T) @ r_rig
+            t_cam = (view_rot(k) @ view_rot(0).T) @ t_rig
+            images.append(f"{ids[k]} {q_line(r_cam)} {' '.join(f'{v:.12f}' for v in t_cam)} {k + 1} "
+                          f"pano_camera{k}/{pano}\n\n")
+    (folder / "frames.txt").write_text("".join(frames), encoding="utf-8")
+    (folder / "images.txt").write_text("".join(images), encoding="utf-8")
+    (folder / "points3D.txt").write_text("# 3D point list\n", encoding="utf-8")
+
+
+def make_pano_run(run_dir, path_fn, n_panos, seed, duration=None, stray=True):
+    """<run>/sparse/0 (rig), <run>/sparse/1 (2-panorama stray), <run>/sparse_equirectangular/0,
+    <run>/images/pano_camera<k>/<pano> (empty files), and the telemetry."""
+    duration = n_panos / PANO_FPS if duration is None else duration
+    rng = np.random.default_rng(seed)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    write_srt(run_dir / "flight.SRT", path_fn, duration, rng)
+    panos = pano_names(n_panos)
+    enu_true = [path_fn(i / PANO_FPS) for i in range(n_panos)]
+    write_rig_model(run_dir / "sparse" / "0", panos, enu_true)
+    if stray:
+        write_rig_model(run_dir / "sparse" / "1", panos[:2], enu_true[:2])
+    write_model(run_dir / "sparse_equirectangular" / "0", panos, enu_true)
+    for k in range(N_VIEWS):
+        d = run_dir / "images" / f"pano_camera{k}"
+        d.mkdir(parents=True, exist_ok=True)
+        for n in panos:
+            (d / n).write_bytes(b"")
+    return panos, enu_true
+
+
+def run_pano(run_dir, colmap, *extra, model=None):
+    out = run_dir / "georef"
+    if out.exists():
+        shutil.rmtree(out)
+    cmd = [sys.executable, str(SCRIPT), "--model", str(model or run_dir / "sparse" / "0"),
+           "--srt", str(run_dir / "flight.SRT"), "--out", str(out), "--colmap", colmap, *extra]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    rep_path = out / "georef_report.json"
+    rep = json.loads(rep_path.read_text()) if rep_path.is_file() else {}
+    text = p.stdout + p.stderr
+    al = out / "model_aligner.log"
+    if al.is_file():
+        text += "\n--- model_aligner.log (tail) ---\n" + al.read_text(errors="replace")[-1200:]
+    return p.returncode, rep, text
+
+
+def test_rig_pure(tmp):
+    print("8. Panorama rig: readers, mode, one reference per frame, frame list, telemetry choice, siblings")
+    run_dir = tmp / "rigpure"
+    panos, enu_true = make_pano_run(run_dir, orbit, 5, seed=21, duration=10.0)
+    m = gs.read_model_txt(run_dir / "sparse" / "0")
+    check(len(m["frames"]) == 5 and len(m["images"]) == 5 * N_VIEWS, f"5 frames, 60 views: {len(m['frames'])}, {len(m['images'])}")
+    check(m["rigs"][1] == {"n_sensors": N_VIEWS, "ref_camera": 1}, f"rig: 12 sensors, reference camera 1: {m['rigs']}")
+    check(gs.detect_mode(m) == "rig", "auto mode: rig")
+    refs, info = gs.references(m, "rig")
+    check(sorted(refs) == [f"pano_camera0/{p}" for p in panos], f"one reference per panorama: {sorted(refs)[:2]}")
+    want = S_TRUE * R_TRUE @ enu_true[3] + T_TRUE
+    check(np.allclose(refs[f"pano_camera0/{panos[3]}"], want, atol=1e-8), "reference centre = rig centre")
+    check(info["n_views"] == 60 and info["max_view_offset_model_units"] < 1e-8, f"zero baseline: {info}")
+    single = gs.read_model_txt(run_dir / "sparse_equirectangular" / "0")
+    check(gs.detect_mode(single) == "single", "a model without rigs is single mode")
+    names = gs.list_frame_names(run_dir / "images")
+    check(len(names) == 60 and gs.frame_span(names) == (1, 5, 5, 5), f"views folder: span {gs.frame_span(names)}")
+    db = run_dir / "database.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE images (image_id INTEGER PRIMARY KEY, name TEXT, camera_id INTEGER)")
+    con.executemany("INSERT INTO images (name, camera_id) VALUES (?, 1)", [(n,) for n in names])
+    con.commit()
+    con.close()
+    check(gs.frame_span(gs.list_frame_names(db)) == (1, 5, 5, 5), "database.db lists every frame")
+    other = run_dir / "other.SRT"
+    write_srt(other, orbit, 25.0, np.random.default_rng(5))
+    tr, used, cands = gs.choose_track([other, run_dir / "flight.SRT"], "rel_alt", duration=10.0, tol=1.0)
+    check(used.endswith("flight.SRT") and len(cands) == 2, f"telemetry chosen by span: {used}")
+    check(refused(lambda: gs.choose_track([other], "rel_alt", duration=10.0, tol=1.0)),
+          "a telemetry span that does not match the video is refused")
+    check(refused(lambda: gs.choose_track([other, run_dir / "flight.SRT"], "rel_alt")),
+          "two telemetry files and no video length are refused")
+    chosen, model, others = gs.resolve_model(run_dir / "sparse", "colmap-not-needed", tmp / "rw")
+    check(chosen.name == "0" and others == [{"path": str(run_dir / "sparse" / "1"), "frames": 2, "views": 24}],
+          f"parent folder: the largest model, the stray reported: {chosen.name} {others}")
+    out = tmp / "rigpure_out"
+    rc = gs.main(["--model", str(run_dir / "sparse" / "0"), "--srt", str(run_dir / "flight.SRT"), "--out", str(out),
+                  "--frames-from", str(run_dir / "images"), "--video-duration", "10", "--colmap", "colmap-not-needed"])
+    rep = json.loads((out / "georef_report.json").read_text())
+    check(rc == 1 and "fps count" in rep.get("refused", ""), f"rate from 5 frames is refused (< 100): {rep.get('refused')}")
+
+
+def test_rig_known_good(tmp, colmap):
+    import pymap3d
+    print("9. Rig known-good: orbit, 150 panoramas x 12 views, rate from frame count and video length")
+    run_dir = tmp / "run"
+    panos, enu_true = make_pano_run(run_dir, orbit, 150, seed=31)
+    length = ["--video-duration", "150"]
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg and shutil.which("ffprobe"):
+        video = run_dir / "clip with spaces.mp4"      # a 150 s video, so the duration comes from ffprobe
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x32:r=1:d=150",
+                        "-pix_fmt", "yuv420p", str(video)], check=True)
+        length = ["--video", str(video)]
+    rc, rep, log = run_pano(run_dir, colmap, "--frames-from", str(run_dir / "images"), *length)
+    check(rc == 0 and rep.get("pass"), f"exit 0 and pass ({length[0]}): rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    if not rep.get("aligned_model"):
+        return
+    s = rep["scale_m_per_unit"]
+    check(abs(s * S_TRUE - 1) <= 0.01, f"scale {s:.5f} m/unit within 1 % of {1 / S_TRUE:.5f}")
+    out = run_dir / "georef"
+    refs_lines = (out / "refs_enu.txt").read_text().strip().splitlines()
+    check(len(refs_lines) == 150 and all(ln.startswith("pano_camera0/") for ln in refs_lines),
+          f"one reference per panorama: {len(refs_lines)} lines")
+    check(rep["mode"] == "rig" and rep["n_reference_images"] == 150 and rep["model_info"]["n_views"] == 1800,
+          f"report counts panoramas: mode {rep['mode']}, refs {rep['n_reference_images']}, views {rep['model_info']['n_views']}")
+    check(rep["time"]["time_source"].startswith("count") and abs(rep["time"]["rate_from_count"] - 1.0) < 1e-3,
+          f"rate from count: {rep['time']}")
+    check(rep["other_models"] and rep["other_models"][0]["frames"] == 2, f"stray model reported: {rep['other_models']}")
+    al = gs.read_model_txt(out / "aligned_txt")
+    refs, _ = gs.references(al, "rig")
+    o = json.loads((out / "enu_origin.json").read_text())
+    q = np.array([refs[f"pano_camera0/{p}"] for p in panos])
+    lat, lon, h = pymap3d.enu2geodetic(q[:, 0], q[:, 1], q[:, 2], o["lat0"], o["lon0"], o["h0"])
+    back = np.column_stack(pymap3d.geodetic2enu(lat, lon, h, LAT0, LON0, 0.0))
+    err = np.linalg.norm(back - np.array(enu_true), axis=1)
+    check(float(np.median(err)) < 0.5, f"panorama centres back at the truth: median {np.median(err):.3f} m")
+    views = [v["centre"] for v in al["images"].values() if v["name"].endswith(panos[40])]
+    check(len(views) == N_VIEWS and max(np.linalg.norm(v - views[0]) for v in views) < 1e-6,
+          "all 12 views of a panorama moved with it")
+    eq = rep.get("outputs", {}).get("sparse_equirectangular", {})
+    check(eq.get("matched") == 150 and eq.get("median_offset_to_rig_m", 1) < 1e-3,
+          f"equirectangular export transformed into the same frame: {eq}")
+    check((out / "sparse_points.ply").is_file(), "sparse_points.ply written")
+    annotate("notice", f"rig known-good: scale {s:.5f} m/unit (truth {1 / S_TRUE:.5f}, error {abs(s * S_TRUE - 1) * 100:.3f} %), "
+                       f"inliers {rep['n_inliers']}/{rep['n_in_model']} panoramas, median 3D error "
+                       f"{rep['error_3d_m']['inliers']['median']} m, max {rep['error_3d_m']['inliers']['max']} m, "
+                       f"centres vs truth median {np.median(err):.3f} m, video length from {length[0]}")
+
+
+def test_rig_known_bad(tmp, colmap):
+    print("10. Rig known-bad: each must exit 1")
+    run_dir = tmp / "run"
+    panos, _ = make_pano_run(run_dir, orbit, 150, seed=41)
+    common = ["--frames-from", str(run_dir / "images"), "--video-duration", "150"]
+    perm = np.random.default_rng(4).permutation(len(panos))
+    (run_dir / "shuffled.csv").write_text("".join(f"{p},{perm[i] / PANO_FPS}\n" for i, p in enumerate(panos)),
+                                          encoding="utf-8")
+    rc, rep, log = run_pano(run_dir, colmap, "--time-map", str(run_dir / "shuffled.csv"))
+    check(rc == 1 and not rep.get("pass"), f"rig shuffled GPS: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("rig shuffled GPS", rc, rep)
+    rc, rep, log = run_pano(run_dir, colmap, *common, "--fps", str(PANO_FPS * 1.25))
+    check(rc == 1 and not rep.get("pass"), f"rig rate 25 % too high: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("rig rate 25 % too high", rc, rep)
+    rc, rep, log = run_pano(run_dir, colmap, "--frames-from", str(run_dir / "images"), "--video-duration", "187.5")
+    check(rc == 1 and "refused" in rep, f"rig video 25 % longer than the telemetry: rc={rc} {failed_checks(rep)}")
+    bad_notice("rig video longer than telemetry", rc, rep)
+    rc, rep, log = run_pano(run_dir, colmap, *common, model=run_dir / "sparse" / "1")
+    check(rc == 1 and "model is the largest of its siblings" in failed_checks(rep)
+          and "reference images in the model" in failed_checks(rep),
+          f"rig 2 panoramas (24 views), smaller than its sibling: rc={rc} {failed_checks(rep)}\n{log[-800:]}")
+    bad_notice("rig 2 panoramas / smaller sibling", rc, rep)
+    lin = tmp / "line"
+    make_pano_run(lin, line, 150, seed=43)
+    rc, rep, log = run_pano(lin, colmap, "--frames-from", str(lin / "images"), "--video-duration", "150")
+    check(rc == 1 and "track is not a line" in failed_checks(rep), f"rig straight track: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("rig straight track", rc, rep)
+
+
+def colmap_major(exe):
+    ver = subprocess.run([exe, "help"], capture_output=True, text=True)
+    text = (ver.stdout + ver.stderr).strip()
+    m = re.search(r"COLMAP\s+(\d+)\.", text)
+    return (int(m.group(1)) if m else 0), " | ".join(text.splitlines()[:2])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--colmap", help="COLMAP executable; runs the model_aligner cases and fails if missing")
+    ap.add_argument("--require-rig", action="store_true", help="fail when COLMAP is older than 4 (no rigs)")
     a = ap.parse_args()
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -321,13 +549,20 @@ def main():
         test_enu()
         test_line_and_gate()
         test_images_txt(tmp)
+        test_rig_pure(tmp)
         if a.colmap:
             exe = shutil.which(a.colmap)
             check(exe is not None, f"COLMAP found: {a.colmap}")
             if exe:
-                ver = subprocess.run([exe, "help"], capture_output=True, text=True)
-                annotate("notice", "COLMAP: " + " | ".join((ver.stdout + ver.stderr).strip().splitlines()[:2]))
-                for sub, fn in (("good", test_known_good), ("bad", test_known_bad)):
+                major, ver = colmap_major(exe)
+                annotate("notice", "COLMAP: " + ver)
+                cases = [("good", test_known_good), ("bad", test_known_bad)]
+                if major >= 4:
+                    cases += [("rig_good", test_rig_known_good), ("rig_bad", test_rig_known_bad)]
+                else:
+                    print(f"(rig cases skipped: COLMAP {major} has no rigs/frames)")
+                    check(not a.require_rig, f"--require-rig: COLMAP >= 4 needed, found {ver}")
+                for sub, fn in cases:
                     d = tmp / sub
                     d.mkdir()
                     fn(d, exe)
