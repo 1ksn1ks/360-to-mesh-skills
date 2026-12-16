@@ -1,6 +1,6 @@
 # Time sync between the extracted frames and the drone's GPS track
 
-Status: implemented on branch `georef-sync` (`--sync auto`, default). CI green at `4d5b66e` (run 205, all 6 jobs). Not yet confirmed on the real model: the owner's read-only diagnostic and the rerun decide
+Status: implemented on branch `georef-sync` (`--sync auto`, default). CI green at `4d5b66e` (run 205) and `09ae47e` (run 206), all 6 jobs. Not yet confirmed on the real model: the owner's read-only diagnostic and the rerun decide
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Extends [georef-sparse.md](georef-sparse.md) and [georef-pano.md](georef-pano.md). Those notes made two choices that this note revisits: how each panorama gets its video time, and the 1.58 m bound.
@@ -185,7 +185,12 @@ Tolerances in the tests:
   - shuffled GPS and a straight track: also "time sync determined";
   - 2 images: also "time sync".
 
-GitHub keeps 10 notices per step, so the rig time-sync notices were cut off. The job still passing shows that their checks held. From the next commit on, the known-bad outcomes go into one notice.
+GitHub keeps 10 notices per step, so the rig time-sync notices were cut off in run 205; the job still passing showed that their checks held. From `09ae47e` the known-bad outcomes go into one notice. Run 206, COLMAP 4.2.1:
+- Rig, linspace frames read as count, sync on: scale 7.29920 m/unit (truth 7.29927, error 0.001 %), 149/149 inliers (one end frame dropped outside the track), median 0.40 m, rate 1.0/(m−1), offset 0.033 s.
+- The same input with `--sync off` (the recorded real failure): exit 1, failing "median 3D error of the inliers (m)".
+- Offset 5 s: exit 1, failing "time sync minimum inside the search window", the inlier ratio and the median error.
+- Rig shuffled GPS: exit 1, failing the edge and determination checks as well as the old ones.
+- Rig rate 25 % too high, straight track, 2 panoramas, video longer than the telemetry: exit 1, as before.
 
 The diagnostic was run on a model rebuilt from this flight's own SRT at linspace times. It found the span model (+0.9/(m−1), first-frame offset 0.05 s), with the residual per tenth of the flight growing from 0.9 to 8.7 m without sync and flat at 0.1 m with sync.
 
