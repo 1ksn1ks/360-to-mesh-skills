@@ -193,8 +193,15 @@ def run_script(tmp, colmap, *extra):
     return p.returncode, rep, text
 
 
+BAD = []
+
+
 def bad_notice(label, rc, rep):
-    annotate("notice", f"known-bad {label}: exit {rc}, failed: {failed_checks(rep)}")
+    """Known-bad outcomes are printed now and annotated together at the end: GitHub keeps only 10 notices
+    per step, and the numbers of the known-good cases must stay visible."""
+    line = f"{label}: exit {rc}, failed: {failed_checks(rep)}"
+    print(f"  known-bad {line}", flush=True)
+    BAD.append(line)
 
 
 def failed_checks(rep):
@@ -676,6 +683,8 @@ def main():
                     fn(d, exe)
         else:
             print("(model_aligner cases skipped: no --colmap)")
+    if BAD:
+        annotate("notice", "known-bad (" + str(len(BAD)) + "): " + " | ".join(BAD))
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'ALL PASSED'}")
     return 1 if FAILS else 0
 

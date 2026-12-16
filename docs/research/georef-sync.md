@@ -1,6 +1,6 @@
 # Time sync between the extracted frames and the drone's GPS track
 
-Status: implemented on branch `georef-sync` (`--sync auto`, default); CI pending. Not yet confirmed on the real model: the owner's read-only diagnostic and the rerun decide
+Status: implemented on branch `georef-sync` (`--sync auto`, default). CI green at `4d5b66e` (run 205, all 6 jobs). Not yet confirmed on the real model: the owner's read-only diagnostic and the rerun decide
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Extends [georef-sparse.md](georef-sparse.md) and [georef-pano.md](georef-pano.md). Those notes made two choices that this note revisits: how each panorama gets its video time, and the 1.58 m bound.
@@ -173,6 +173,19 @@ Tolerances in the tests:
 | Figure-of-eight, 368 frames, offset +5 s | — | — | 35.0 → 21.5 m | yes | — |
 | Figure-of-eight, shuffled | — | — | 132 → 128 m | yes | — |
 | Straight line, constant speed | — | — | — | — | no |
+
+**CI at `4d5b66e`, run 205.** All six jobs green. Notices:
+- Pure, fence-post: rate 0.934/(m−1) (truth 1), offset 0.066 s (truth 0), median 3.90 → 0.43 m.
+- Pure, offset: 0.666 s (truth 0.6), median 4.45 → 0.41 m.
+- Unchanged known-good cases with sync on:
+  - single frames (COLMAP 3.9.1): scale error 0.011 %, 239/239 inliers, median 0.36 m;
+  - rig (COLMAP 4.2.1): scale error 0.108 %, 150/150, median 0.37 m.
+- Known-bad cases now also fail the new checks where they apply:
+  - a rate 25 % too high: also "time sync minimum inside the search window";
+  - shuffled GPS and a straight track: also "time sync determined";
+  - 2 images: also "time sync".
+
+GitHub keeps 10 notices per step, so the rig time-sync notices were cut off. The job still passing shows that their checks held. From the next commit on, the known-bad outcomes go into one notice.
 
 The diagnostic was run on a model rebuilt from this flight's own SRT at linspace times. It found the span model (+0.9/(m−1), first-frame offset 0.05 s), with the residual per tenth of the flight growing from 0.9 to 8.7 m without sync and flat at 0.1 m with sync.
 
