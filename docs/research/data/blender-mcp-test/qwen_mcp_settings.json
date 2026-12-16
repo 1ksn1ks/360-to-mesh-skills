@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "blender": {
+      "command": "/home/iksniks/tools/prior-art/blender_mcp/.venv/bin/blender-mcp",
+      "args": [],
+      "env": {"BLENDER_MCP_PORT": "9878", "BLENDER_PATH": "/home/iksniks/.local/bin/blender"},
+      "timeout": 600000,
+      "discoveryTimeoutMs": 60000,
+      "trust": true
+    }
+  }
+}

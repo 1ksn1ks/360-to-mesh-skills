@@ -1,0 +1,7 @@
+00:00.189  blend            | Read blend: "/home/iksniks/bmt-runs/bridge/x08/X08_v1.blend"
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17)
+mesh_check: whole file, 2 meshes, triangles=24 (max 15000, after modifiers)
+mesh_check passed objects: X08_v1_roof, X08_v1_walls
+mesh_check: PASS
+
+--- stderr ---

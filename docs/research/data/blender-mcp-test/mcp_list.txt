@@ -1,0 +1,2 @@
+Configured MCP servers:
+[33m●[0m blender: /home/iksniks/tools/prior-art/blender_mcp/.venv/bin/blender-mcp  (stdio) - Pending approval

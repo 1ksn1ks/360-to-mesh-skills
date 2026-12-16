@@ -1,0 +1,6 @@
+[neg] zero-byte blend: gate exit 1 -> ok (FAIL as expected)
+[neg] text as jpg: gate exit 1 -> ok (FAIL as expected)
+[neg] no walk sheet: gate exit 1 -> ok (FAIL as expected)
+[neg] stale QA (blend newer): gate exit 1 -> ok (FAIL as expected)
+[neg] HANDOFF missing: gate exit 1 -> ok (FAIL as expected)
+rc=0
