@@ -1,0 +1,45 @@
+{
+ "scope": "whole file",
+ "triangles": 24,
+ "max_tris": 15000,
+ "failures": [],
+ "scene_bleed": [],
+ "outliers": [],
+ "logic": {
+  "floating": [],
+  "gutters": [],
+  "missing_images": [],
+  "roof_logic": [],
+  "exempted": [],
+  "roof_info": {
+   "ridges": [],
+   "gables": [],
+   "flat_roofs": []
+  }
+ },
+ "helpers": [],
+ "objects": {
+  "X06_v1_roof": {
+   "tris": 12,
+   "open_card": false,
+   "stray": 0,
+   "over2": 0,
+   "boundary": 0,
+   "loose": 0,
+   "inward_faces": 0
+  },
+  "X06_v1_walls": {
+   "tris": 12,
+   "open_card": false,
+   "stray": 0,
+   "over2": 0,
+   "boundary": 0,
+   "loose": 0,
+   "inward_faces": 0
+  }
+ },
+ "passed_objects": [
+  "X06_v1_roof",
+  "X06_v1_walls"
+ ]
+}

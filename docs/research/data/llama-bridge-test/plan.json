@@ -1,0 +1,54 @@
+{
+ "scene": "/home/iksniks/church_test/brezovica",
+ "source_set": "S17 S18 X03 X06 X08 X10 X11 X13 X18",
+ "rule": "first 3 of the baseline-scene buildings (bfcd125), in queue order, whose structure.json has at least one part with a kit; cards copied unchanged",
+ "buildings": [
+  {
+   "queue_id": "X03",
+   "id": "X03",
+   "card_src": "/home/iksniks/church_test/brezovica/x03/structure.json",
+   "review": "pending",
+   "kits": [
+    "building.shed",
+    "building.shed"
+   ]
+  },
+  {
+   "queue_id": "X06",
+   "id": "X06",
+   "card_src": "/home/iksniks/church_test/brezovica/x06/structure.json",
+   "review": "pending",
+   "kits": [
+    "building.shed"
+   ]
+  },
+  {
+   "queue_id": "X08",
+   "id": "X08",
+   "card_src": "/home/iksniks/church_test/brezovica/x08/structure.json",
+   "review": "pending",
+   "kits": [
+    "building.shed"
+   ]
+  }
+ ],
+ "routes": {
+  "bridge": [
+   {
+    "id": "X03",
+    "dir": "/home/iksniks/blt-runs/bridge/x03",
+    "card": "/home/iksniks/blt-runs/bridge/x03/structure.json"
+   },
+   {
+    "id": "X06",
+    "dir": "/home/iksniks/blt-runs/bridge/x06",
+    "card": "/home/iksniks/blt-runs/bridge/x06/structure.json"
+   },
+   {
+    "id": "X08",
+    "dir": "/home/iksniks/blt-runs/bridge/x08",
+    "card": "/home/iksniks/blt-runs/bridge/x08/structure.json"
+   }
+  ]
+ }
+}

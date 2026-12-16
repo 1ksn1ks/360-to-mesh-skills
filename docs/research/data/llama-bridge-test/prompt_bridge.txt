@@ -1,0 +1,28 @@
+RULES FIRST. You are one of two route sessions of the report-only test "official Blender MCP vs our bridge" (branch llama-bridge-test). Rules for this session:
+- Work only in the worktree ~/blt, and there READ ONLY: do not edit, create or delete any file inside ~/blt. Write only inside the building folders listed for your route in ~/blt-runs/plan.json and in ~/blt-runs/<route>/.
+- Never touch the branches step-c-card, step-d-stages or step-e-rules. Do not commit and do not push in this session (only the report session pushes, and only with: git push git@github.com:1ksn1ks/360-to-mesh-skills.git HEAD:llama-bridge-test).
+- Never start or stop any llama-server or Strata. Never start, stop, quit or restart any Blender, bridge or MCP server; they are already running for you.
+- No Hugging Face login, tokens or gated repos. No prompt or threshold tuning. Never edit a structure.json: a card that looks wrong is reported, not changed.
+- Universal rules only: the buildings are only a test set. Never name a building as a fix target and never write building-specific code or settings.
+- Use the documented tools, not your own builders: roof_kit.from_card, save_new.save and session_guard from /home/iksniks/blt/.claude/skills/360-staged-modelling/scripts (read .claude/skills/360-staged-modelling/SKILL.md, section "Structure card", and references/blender-bridge.md first).
+- GPL tools stay outside the repo, which is MIT. Do not copy any code from ~/tools/prior-art into ~/blt.
+- Use ONLY the Blender route described under ROUTE below for everything that happens inside Blender. Never use the other route. The only exception, the same for both routes: you may run the repo's read-only checks on a SAVED file with blender -b, exactly as documented (card_check.py with --allow-pending, mesh_check.py). The job re-runs those checks itself afterwards, and only the job's results count.
+
+TASK (identical for both routes). Read ~/blt-runs/plan.json. For EACH building listed under routes.<your route>, in order (fields id, dir, card):
+1. Start from an empty, unsaved scene in your route's Blender and confirm it holds 0 objects and has no file path.
+2. Claim the session for this building inside Blender, as the factory does after a reset: put /home/iksniks/blt/.claude/skills/360-staged-modelling/scripts on sys.path, then session_guard.install(<id>, <dir>).
+3. Build the shell and roof from the card in code: roof_kit.from_card(<card>). Print the built part ids and the skipped part ids. Parts with kit null are skipped by design: do NOT model them by hand, just record them.
+4. Look at the result at eye level through your route (the ROUTE section says how) and write one image to <dir>/agent_view.png. Note anything visibly wrong (walls through walls, floating or missing roof, wrong orientation) in plain words. Do not fix the card.
+5. Save a NEW version with save_new.save(<dir>, <id>) and print the saved path. If the save is refused, record the exact refusal text and move on. Never work around the guard or save with another method.
+6. Record every Blender call that failed or that you had to repeat, with its error text, and every operation your route could not do directly (so our own code or a workaround was needed), with what you did instead.
+Do not retry one step more than 3 times. If a building cannot be finished, record why and continue with the next one.
+
+ROUTE = bridge (our own Blender bridge).
+A Blender with our bridge is already running on 127.0.0.1:9876 (BL_PORT=9876 is set in your environment). Talk to it ONLY with:
+  python3 /home/iksniks/blt/.claude/skills/360-staged-modelling/scripts/blender_client.py --port 9876 (--ping | --reset | --code 'PYTHON' | SCRIPT.py -- ARGS)
+as documented in .claude/skills/360-staged-modelling/references/blender-bridge.md. Step 1 is blender_client.py --reset. Never send --quit.
+For step 4 use the repo's own QA tools through the bridge: .claude/skills/360-metric-grid/scripts/views.py --mode closeup (eye level, z = the card's ground_z + 1.6) to write a rig into your route folder, then blender_client.py .claude/skills/360-visual-qa/scripts/render_cams.py -- --rig RIG --out-dir DIR, and copy one image to <dir>/agent_view.png.
+Do not use any MCP tool. Do not use port 9877 or 9878. Your route folder is ~/blt-runs/bridge.
+
+
+HANDOFF (route session): write ~/blt-runs/<route>/agent_notes.md with one section per building (built part ids, skipped part ids, saved path or refusal text, what looked wrong in agent_view.png, failed or repeated Blender calls with their error text), then a section "Missing operations" (each operation the route could not do directly, what you used instead, and whether our own code was still needed). Print that file as your final answer.

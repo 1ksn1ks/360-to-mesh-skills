@@ -1,0 +1,118 @@
+{
+ "plan": {
+  "scene": "/home/iksniks/church_test/brezovica",
+  "source_set": "S17 S18 X03 X06 X08 X10 X11 X13 X18",
+  "rule": "first 3 of the baseline-scene buildings (bfcd125), in queue order, whose structure.json has at least one part with a kit; cards copied unchanged",
+  "buildings": [
+   {
+    "queue_id": "X03",
+    "id": "X03",
+    "card_src": "/home/iksniks/church_test/brezovica/x03/structure.json",
+    "review": "pending",
+    "kits": [
+     "building.shed",
+     "building.shed"
+    ]
+   },
+   {
+    "queue_id": "X06",
+    "id": "X06",
+    "card_src": "/home/iksniks/church_test/brezovica/x06/structure.json",
+    "review": "pending",
+    "kits": [
+     "building.shed"
+    ]
+   },
+   {
+    "queue_id": "X08",
+    "id": "X08",
+    "card_src": "/home/iksniks/church_test/brezovica/x08/structure.json",
+    "review": "pending",
+    "kits": [
+     "building.shed"
+    ]
+   }
+  ],
+  "routes": {
+   "bridge": [
+    {
+     "id": "X03",
+     "dir": "/home/iksniks/blt-runs/bridge/x03",
+     "card": "/home/iksniks/blt-runs/bridge/x03/structure.json"
+    },
+    {
+     "id": "X06",
+     "dir": "/home/iksniks/blt-runs/bridge/x06",
+     "card": "/home/iksniks/blt-runs/bridge/x06/structure.json"
+    },
+    {
+     "id": "X08",
+     "dir": "/home/iksniks/blt-runs/bridge/x08",
+     "card": "/home/iksniks/blt-runs/bridge/x08/structure.json"
+    }
+   ]
+  }
+ },
+ "routes": {
+  "bridge": {
+   "session": "rc=0 wall_s=283",
+   "tools": {
+    "tool_calls": 34,
+    "blender_calls": 14,
+    "failed_calls": 2,
+    "repeated_exact": 0,
+    "repeated_after_fail": 1,
+    "tracebacks": 1,
+    "route_violations": 0,
+    "by_tool": {
+     "read_file": 14,
+     "grep_search": 3,
+     "run_shell_command": 14,
+     "write_file": 1,
+     "tool_search": 1,
+     "tool_call": 1
+    },
+    "cli_stats": null
+   },
+   "worktree_changes": [],
+   "buildings": [
+    {
+     "id": "X03",
+     "blend": "/home/iksniks/blt-runs/bridge/x03/X03_v1.blend",
+     "card_shell": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X03_v1_walls, X03_v2_walls | card_check: PASS",
+     "card_roof": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X03_v1_roof, X03_v2_roof | card_check: PASS",
+     "mesh_check": "PASS (rc 0) mesh_check: whole file, 4 meshes, triangles=48 (max 15000, after modifiers) | mesh_check passed objects: X03_v1_roof, X03_v1_walls, X03_v2_roof, X03_v2_walls | mesh_check: PASS",
+     "cross_card_negative": "ok (FAIL as expected) vs card of X06",
+     "closeups": "8 images (render rc 0)"
+    },
+    {
+     "id": "X06",
+     "blend": "/home/iksniks/blt-runs/bridge/x06/X06_v1.blend",
+     "card_shell": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X06_v1_walls | card_check: PASS",
+     "card_roof": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X06_v1_roof | card_check: PASS",
+     "mesh_check": "PASS (rc 0) mesh_check: whole file, 2 meshes, triangles=24 (max 15000, after modifiers) | mesh_check passed objects: X06_v1_roof, X06_v1_walls | mesh_check: PASS",
+     "cross_card_negative": "ok (FAIL as expected) vs card of X08",
+     "closeups": "4 images (render rc 0)"
+    },
+    {
+     "id": "X08",
+     "blend": "/home/iksniks/blt-runs/bridge/x08/X08_v1.blend",
+     "card_shell": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X08_v1_walls | card_check: PASS",
+     "card_roof": "PASS (rc 0) Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17) | card_check passed objects: X08_v1_roof | card_check: PASS",
+     "mesh_check": "PASS (rc 0) mesh_check: whole file, 2 meshes, triangles=24 (max 15000, after modifiers) | mesh_check passed objects: X08_v1_roof, X08_v1_walls | mesh_check: PASS",
+     "cross_card_negative": "ok (FAIL as expected) vs card of X03",
+     "closeups": "4 images (render rc 0)"
+    }
+   ]
+  }
+ },
+ "gate_negatives": {
+  "start": "rc=0",
+  "after_bridge": "rc=0"
+ },
+ "notes": [
+  "failed_calls = tool results flagged is_error in the stream-json log; a shell command that exits non-zero may not be flagged, so tracebacks are counted separately",
+  "repeated_exact = a call identical to an earlier failed call; repeated_after_fail = the next call to a tool that just failed",
+  "card_check ran with --allow-pending because the cards are still pending review; the same flags for both routes"
+ ]
+}

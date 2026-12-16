@@ -1,0 +1,6 @@
+00:00.303  blend            | Read blend: "/home/iksniks/blt-runs/bridge/x03/X03_v1.blend"
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17)
+card_check passed objects: X03_v1_walls, X03_v2_walls
+card_check: PASS
+
+--- stderr ---

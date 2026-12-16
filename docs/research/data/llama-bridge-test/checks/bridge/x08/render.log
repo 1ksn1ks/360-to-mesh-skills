@@ -1,0 +1,14 @@
+00:00.178  blend            | Read blend: "/home/iksniks/blt-runs/bridge/x08/X08_v1.blend"
+Blender 5.3.1 (hash 6dba84d904e6 built 2026-12-08 01:31:17)
+00:00.903  render           | Saved: '/home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_end1.png'
+00:00.947  render           | Saved: '/home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_end2.png'
+00:00.985  render           | Saved: '/home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_side1.png'
+00:01.022  render           | Saved: '/home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_side2.png'
+render_cams: /home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_end1.png (960x600)
+render_cams: /home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_end2.png (960x600)
+render_cams: /home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_side1.png (960x600)
+render_cams: /home/iksniks/blt-runs/bridge/x08/closeup/closeup_v1_side2.png (960x600)
+
+Blender quit
+
+--- stderr ---
