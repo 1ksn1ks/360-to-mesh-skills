@@ -154,6 +154,10 @@ def run_script(tmp, colmap, *extra):
     return p.returncode, rep, text
 
 
+def bad_notice(label, rc, rep):
+    annotate("notice", f"known-bad {label}: exit {rc}, failed: {failed_checks(rep)}")
+
+
 def failed_checks(rep):
     return [c["check"] for c in rep.get("checks", []) if not c["ok"]] or ([rep["refused"]] if "refused" in rep else [])
 
@@ -267,6 +271,9 @@ def test_known_good(tmp, colmap):
     check(float(np.median(err)) < 0.5, f"centres back at the true positions: median {np.median(err):.3f} m")
     shape = np.linalg.norm((q - q.mean(0)) - (np.array(enu_true) - np.mean(enu_true, 0)), axis=1)
     check(float(np.median(shape)) < 0.5, f"rotation recovered (centred shapes agree): median {np.median(shape):.3f} m")
+    annotate("notice", f"known-good: scale {s:.5f} m/unit (truth {1 / S_TRUE:.5f}, error {abs(s * S_TRUE - 1) * 100:.3f} %), "
+                       f"inliers {rep['n_inliers']}/{rep['n_in_model']}, median 3D error {rep['error_3d_m']['inliers']['median']} m, "
+                       f"max {rep['error_3d_m']['inliers']['max']} m, position vs truth median {np.median(err):.3f} m")
 
 
 def test_known_bad(tmp, colmap):
@@ -279,10 +286,13 @@ def test_known_bad(tmp, colmap):
                                       encoding="utf-8")
     rc, rep, log = run_script(tmp, colmap, "--time-map", str(tmp / "shuffled.csv"))
     check(rc == 1 and not rep.get("pass"), f"shuffled GPS: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("shuffled GPS", rc, rep)
     rc, rep, log = run_script(tmp, colmap, "--fps", str(CUT_FPS * 1.25), "--images", str(tmp / "images"))
     check(rc == 1 and not rep.get("pass"), f"rate 25 % too high: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("rate 25 % too high", rc, rep)
     rc, rep, _ = run_script(tmp, colmap, "--fps", str(CUT_FPS / 1.25), "--images", str(tmp / "images"))
     check(rc == 1 and "refused" in rep, f"rate 25 % too low runs past the track: rc={rc} {failed_checks(rep)}")
+    bad_notice("rate 25 % too low", rc, rep)
 
     few = tmp / "few"
     few.mkdir()
@@ -290,12 +300,14 @@ def test_known_bad(tmp, colmap):
     write_model(few / "model", ["cut_00000.jpg", "cut_00060.jpg"], [orbit(0.0), orbit(30.0)])
     rc, rep, log = run_script(few, colmap, "--fps", str(CUT_FPS), "--first-index", "0")
     check(rc == 1 and "reference images in the model" in failed_checks(rep), f"2 images: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("2 images", rc, rep)
 
     lin = tmp / "line"
     lin.mkdir()
     make_case(lin, line, 240, seed=13)
     rc, rep, log = run_script(lin, colmap, "--fps", str(CUT_FPS), "--images", str(lin / "images"))
     check(rc == 1 and "track is not a line" in failed_checks(rep), f"straight track: rc={rc} {failed_checks(rep)}\n{log[-1500:]}")
+    bad_notice("straight track", rc, rep)
 
 
 def main():
