@@ -1,6 +1,6 @@
 # Input camera setup: inspect the input before alignment
 
-Status: method chosen. Docs only for now (rule and pipeline step written into AGENTS.md, README.md and the skill guides); the code is listed under "Implementation tasks" for a later coding agent.
+Status: implemented. `.claude/skills/360-scene-classify/scripts/inspect_input.py` (inspect_input, derive_colmap_flags, check_cameras) and `tests/test_inspect_input.py` (generated frames only) exist; the rule and pipeline step are in AGENTS.md, README.md and the skill guides. Local run of the test passed; GitHub CI is the check. The heavy alignment run stays with the operator.
 Fix attempts: 0
 
 ## 1. Root cause
@@ -105,6 +105,8 @@ Known-bad (real failures, must fail; each one also goes in \`tests/known_bad/\`)
 - A profile whose focal has no source (no cutter metadata, no EXIF, no known-tool export, nothing declared): alignment must not start.
 
 Where the heavy runs go: \`HANDOFF.md\`, "Run on Ubuntu", with the pass rule.
+
+Tests (\`tests/test_inspect_input.py\`, generated frames only): known-good — \`test_known_good_cut_frames_with_cameras_export\`, \`test_known_good_exif_focal\`, \`test_known_good_equirect_asks_for_cutting\`, \`test_known_good_rig_and_cutter_focal\`, \`test_declared_fov_and_focal\`; known-bad — \`test_known_bad_default_run_fails_camera_check\` (the default run and the many-cameras case), \`test_known_bad_moved_focal_fails\`, \`test_known_bad_missing_focal_asks\`; plus \`test_sharing_detection_and_mixed_sizes\`, \`test_ordering_asks_when_names_carry_no_order\`, \`test_cameras_bin_and_images_bin_readers\`, \`test_derive_flags_matcher_and_refine\`, \`test_cli_check_exit_codes\`.
 
 ## Implementation tasks
 
