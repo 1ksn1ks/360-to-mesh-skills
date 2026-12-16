@@ -193,4 +193,4 @@ resulting rmse (1.15–10.46 m) is far outside the repo tolerance; X13 is refuse
 | X13 | success(skip) | 0.1 | 0 | 0 | pointcloud_unusable, no model |
 | X18 | success | 0.1 | 9 | 0 | ground found, h_ground −6.25, rmse 3.15 |
 
-Branch `roofer-drone-test`, pushed commit HASH_PLACEHOLDER.
+Branch `roofer-drone-test`, pushed commit 93ca7d9 (README hash update in the follow-up commit).
