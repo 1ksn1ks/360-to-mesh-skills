@@ -84,4 +84,6 @@ Known-bad (must fail):
 
 None of these is a real failure yet, so `tests/known_bad/README.md` gets no row (its rule: a case made up to exercise the code is a unit test). The first real failure of this step becomes one.
 
+CI note (measured 2026-12-16): the archive COLMAP on `ubuntu-latest` fails to start (`libPoseLib.so: cannot open shared object file`), so `model_aligner` never ran and the script failed with "model_aligner succeeded: False", which is the intended loud failure. The COLMAP job is pinned to `ubuntu-24.04` (archive COLMAP 3.9.1). The flags used are the same on COLMAP `main`.
+
 Where the heavy runs go: the real model is aligned on Ubuntu with the command given to the owner. The pass rule is the script's own exit code 0, plus the scale and the inlier count recorded in a new settings-log row against row 58.
