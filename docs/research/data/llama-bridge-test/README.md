@@ -124,3 +124,9 @@ said instead. Images are not linked (they stay outside the repo).
   0 route violations, Test B's bridge route has 1 failed call and 1 route violation.
 - One run per server, no reruns; wall time (283 s vs 106 s) is a single observation each. Test B's
   MCP route is not part of this comparison — only its bridge route.
+
+## Summary
+
+- bridge on llama-server :8080 (this run, port 9876): 12/12 checks pass (card shell 3/3, card roof 3/3, mesh 3/3, cross-card negatives 3/3), wall 283 s, 34 tool calls, 2 failed calls, 3 missing operations.
+- bridge on Strata :8090 (Test B, port 9877): 12/12 checks pass (card shell 3/3, card roof 3/3, mesh 3/3, cross-card negatives 3/3), wall 106 s, 33 tool calls, 1 failed call, 1 missing operation.
+- Branch `llama-bridge-test`, report commit `c278944`.
