@@ -11,6 +11,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 │   ├── frames/           #   original uncropped cut frames (the ONLY source evidence)
 │   ├── reconstruction/   #   COLMAP/GLOMAP poses, the GPS-scaled sparse point cloud from the GLOMAP alignment (no dense step), LIMAP lines
 │   ├── photo_index.json  #   which frames show which part + % bounding box
+│   ├── input_profile.json #  the inspect step's record: sizes, view type, focal + source, sharing, rig, ordering, derived COLMAP flags
 │   └── frames.json       #   per-frame cameras (name, file, intrinsics, c2w). Not the scene labels.
 ├── wiki/                 # LAYER 2 — maintained by the agent(s).
 │   ├── index.md          #   the queue: one row per building (id, name, kind, quality, photos, scene_type, status)
@@ -61,7 +62,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Rules that keep the wiki honest
 
-- `raw/` is read-only. Derived data goes under `wiki/<id>/` or a work folder, never over the originals.
+- `raw/` is read-only. Derived data goes under `wiki/<id>/` or a work folder, never over the originals. The one file the inspect step writes into `raw/` is `input_profile.json` (the camera-setup record for the alignment, `360-scene-classify/scripts/inspect_input.py`): written once before alignment, never edited afterwards.
 - Never use cropped or re-rendered images as source evidence.
 - Commit only files that belong to your own task; one worker, one building folder.
 - Paths are CLI arguments, never hard-coded in scripts.
