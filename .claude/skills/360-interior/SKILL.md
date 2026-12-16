@@ -7,6 +7,8 @@ description: Build an interior from the original photos when scene_type is inter
 
 Exterior buildings still use [`360-outline-fit`](../360-outline-fit/SKILL.md) (drone GPS, outer walls, roof). This skill is the other branch. A `mixed` building does both and joins them here.
 
+**Inspect the input first.** Before any alignment, inspect the frames and set the camera setup from them (image size, FOV or focal and its source, equirectangular or cut views, rig or single view per position, file-name order, EXIF present or not), recorded in `raw/input_profile.json`. Never run COLMAP or GLOMAP on their defaults. Views are a rig only when several were taken at the same position. See [docs/research/input-camera-setup.md](../../../docs/research/input-camera-setup.md).
+
 Tools and why they were not vendored: [`360-scene-classify/references/sources.md`](../360-scene-classify/references/sources.md).
 
 ## 1. Scale — a recorded distance, not GPS

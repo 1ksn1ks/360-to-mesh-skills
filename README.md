@@ -102,7 +102,8 @@ Then point any agent at [AGENTS.md](AGENTS.md) and [SCHEMA.md](SCHEMA.md) and te
 
 ```mermaid
 flowchart LR
-  video["Drone 360 video and GPS"] --> align["Frames and cloud"]
+  video["Drone 360 video and GPS"] --> inspect["inspect input"]
+  inspect --> align["Frames and cloud"]
   align --> wiki["scene wiki"]
   wiki --> fit["outline fit"]
   fit --> grid["metric grid"]
@@ -112,7 +113,9 @@ flowchart LR
   factory --> merge["scene merge"]
 ```
 
-Frames and the cloud come from COLMAP or GLOMAP. Everything after that is a skill in [`.claude/skills/`](.claude/skills).
+**Step 0: inspect the input (before any alignment).** Look at what was given and set the camera setup from it; never run COLMAP or GLOMAP on their defaults. Record in `raw/input_profile.json`: image size; cut FOV or focal and where it came from (cutter metadata > EXIF > known-tool export such as an existing `cameras.txt` > asked/declared, never a silent guess); 360 equirectangular or already-cut perspective views; rig (several views per position) or a single view per position; file-name order (sequential video frames or unordered); EXIF present or not. Then derive the flags: camera model (PINHOLE for rectilinear cuts), one shared camera when one camera made all frames, the known `camera_params`, sequential matching with loop detection for ordered frames, rig flags only for a rig, and `GlobalMapper.ba_refine_focal_length 0` when the focal is known. After alignment, check that one physical camera did not get many focal lengths and that a fixed focal did not drift; registration count and reprojection error alone do not prove a correct model. Why, prior art and tests: [docs/research/input-camera-setup.md](docs/research/input-camera-setup.md).
+
+Frames and the cloud come from COLMAP or GLOMAP, after the inspect-input step. Everything after that is a skill in [`.claude/skills/`](.claude/skills).
 
 | Stage | Skill | Output |
 |---|---|---|
