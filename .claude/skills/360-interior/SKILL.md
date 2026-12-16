@@ -1,6 +1,6 @@
 ---
 name: 360-interior
-description: Build an interior from the original photos when scene_type is interior or mixed. Scale from a recorded tape or known-size object, fit an inward room shell (floor, walls, ceiling) from the dense cloud, join rooms through doorways, and run the interior checklist beside the usual two-question QA. Use instead of the GPS outline fit for indoor frames.
+description: Build an interior from the original photos when scene_type is interior or mixed. Scale from a recorded tape or known-size object, fit an inward room shell (floor, walls, ceiling) from the point cloud, join rooms through doorways, and run the interior checklist beside the usual two-question QA. Use instead of the GPS outline fit for indoor frames.
 ---
 
 # 360-interior
@@ -39,7 +39,7 @@ python3 .claude/skills/360-interior/scripts/scale_ref.py \
 The factor multiplies points and camera translations about the origin. Rotations stay. Output under `raw/` is refused. Lock the factor and the source sentence in HANDOFF field 3. Do not use city, cadastral or GIS lengths. Do not take scale from GPS on an interior-only building; on a `mixed` building the exterior shell keeps its GPS scale and this factor must agree with it or the row is `NEEDS_REVIEW`: measure the reference in the GPS-scaled cloud and run `scale_ref.py --expect-factor 1` (exit 1 beyond `--tol`, 3 %).
 
 ## 2. Inward room shell
-Dense depth, then planes. Floor, ceiling and walls. Normals point **into** the room (floor up, ceiling down, walls inward). Not an exterior roof, and not the outer face of a wall.
+Point cloud, then planes. Floor, ceiling and walls. Normals point **into** the room (floor up, ceiling down, walls inward). Not an exterior roof, and not the outer face of a wall.
 
 ```bash
 python3 .claude/skills/360-interior/scripts/room_planes.py \
@@ -49,7 +49,7 @@ python3 .claude/skills/360-interior/scripts/room_planes.py \
 
 This is a numpy RANSAC with the same job as Open3D `PointCloud.segment_plane`. Use Open3D when it is installed; still flip normals inward and still check the floor polygon.
 
-- **Level first.** Without GPS the model has no gravity, and floor / wall / ceiling are told apart by the normal's z. Level the sparse model with `colmap model_orientation_aligner` before the dense step, or pass `--up cameras` (mean up of upright frames) or `--up X,Y,Z`. A large tilted plane is reported as "not levelled". Outputs are in the levelled frame (`R_level` in planes.json); build in that frame.
+- **Level first.** Without GPS the model has no gravity, and floor / wall / ceiling are told apart by the normal's z. Level the sparse model with `colmap model_orientation_aligner` before fitting planes, or pass `--up cameras` (mean up of upright frames) or `--up X,Y,Z`. A large tilted plane is reported as "not levelled". Outputs are in the levelled frame (`R_level` in planes.json); build in that frame.
 - **Give the cameras** (`--frames`, the scaled frames from step 1). Walls face the camera centres, which are inside the room. Without them the wall faces the side its floor points are on.
 - **Any room shape seen from inside.** Walls are cut into segments, ordered around the room and intersected. L- and U-shaped rooms close. Each corner must lie within `--corner-tol` (0.5 m) of both walls' ends; two parallel neighbours mean a wall was not found.
 - **Ceiling height** is reported (`ceiling_height_m`, use it for the checklist) and must be within 1.8–8 m: outside that, scale was not applied or a table or shelf was taken for the floor or ceiling.

@@ -4,8 +4,8 @@ Universal terrain stage: a game-ready ground mesh around and under the buildings
 only. One collection `Terrain` per scene, shipped as its own file (the merge keeps per-file ground out of the
 village; `terrain_attach.py` puts it back). See [SKILL.md](SKILL.md) for the pipeline rules.
 
-Inputs (scene-side, never in the repo): a dense point cloud (3DGS splat PLY + `world_align.json`, or a plain
-cloud), camera frames (`transforms.json` + images), optionally an inventory of footprint boxes.
+Inputs (scene-side, never in the repo): the GPS-scaled sparse point cloud from the GLOMAP alignment
+(or a 3DGS splat PLY + `world_align.json`), camera frames (`transforms.json` + images), optionally an inventory of footprint boxes.
 
 ## 1. Ground points
 ```bash

@@ -9,7 +9,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 ├── raw/                  # LAYER 1 — immutable. Never edit, never overwrite.
 │   ├── footage/          #   original drone 360 video + telemetry (GPS/SRT/EXIF)
 │   ├── frames/           #   original uncropped cut frames (the ONLY source evidence)
-│   ├── reconstruction/   #   COLMAP/GLOMAP poses, dense depth, point cloud, LIMAP lines
+│   ├── reconstruction/   #   COLMAP/GLOMAP poses, the GPS-scaled sparse point cloud from the GLOMAP alignment (no dense step), LIMAP lines
 │   ├── photo_index.json  #   which frames show which part + % bounding box
 │   └── frames.json       #   per-frame cameras (name, file, intrinsics, c2w). Not the scene labels.
 ├── wiki/                 # LAYER 2 — maintained by the agent(s).

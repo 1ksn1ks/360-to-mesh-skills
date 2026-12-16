@@ -21,7 +21,7 @@ Left: one original drone frame. Right: the finished mesh rendered from the same 
 | Blender | **4.2.0**, the build CI downloads. [examples/synthetic_scene/README.md](examples/synthetic_scene/README.md) also lists 5.x for the sample generator. |
 | OS | CI runs the full check on Ubuntu and the lease tests on Windows. |
 | GPU | The sample needs none (CI renders with Cycles on the CPU). A local factory worker is one model server per GPU of 24 GB or more, with an optional separate 12 GB render GPU. See [execution-modes.md](.claude/skills/360-build-factory/references/execution-modes.md). |
-| COLMAP or GLOMAP | Not shipped, and no version is pinned. They turn the flight into poses and a dense cloud, scaled from the drone's GPS. |
+| COLMAP or GLOMAP | Not shipped, and no version is pinned. They turn the flight into poses and a sparse point cloud, scaled from the drone's GPS. There is no dense step: `raw/reconstruction/` holds the GPS-scaled sparse cloud and poses from the GLOMAP alignment (COLMAP 4 `global_mapper`). |
 | LIMAP | Named in [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) for 3D lines. Not shipped, and no version is pinned. |
 | Agent | Not required to run the sample. For a real building: Claude Code, Cursor, Codex, Qwen Code, OpenCode, or any OpenAI-compatible server (llama.cpp, vLLM, Ollama). No server version is pinned. |
 

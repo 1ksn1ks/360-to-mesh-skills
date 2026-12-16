@@ -21,7 +21,7 @@
   "repair_timeout_sec": 2400,
   "_max_attempts": "build + repair attempts for one building (the first build counts). The same part + SAW twice in a row stops earlier, as needs-human. From @m4lkxx, Harness, Loops, Graphs.",
   "max_attempts": 3,
-  "_repair": "Repair locks: an object is frozen only when a check in lock_checks names it as passing (gate report passed_objects) and no blocking failure implicates it. card_check = the structure card, splat_check = surface vs the dense cloud. mesh_check also names passing objects, but it is hygiene, not evidence, so it is not listed by default. Advisory results never touch locks.",
+  "_repair": "Repair locks: an object is frozen only when a check in lock_checks names it as passing (gate report passed_objects) and no blocking failure implicates it. card_check = the structure card, splat_check = surface vs the sparse cloud. mesh_check also names passing objects, but it is hygiene, not evidence, so it is not listed by default. Advisory results never touch locks.",
   "repair": {
     "lock_checks": [
       "card_check",

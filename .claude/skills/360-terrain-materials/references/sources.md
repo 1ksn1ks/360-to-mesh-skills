@@ -1,8 +1,8 @@
 # sources.md — research for ground-material classification (licences; what was reused, what was not)
 
 Searched 2026-12-14 for existing tools/papers that classify ground surfaces (grass, gravel, asphalt,
-concrete, bare soil, paving) from photos or dense point colour, before building anything.
-**Finding: no reusable off-the-shelf classifier exists for drone-only RGB dense clouds.** The benchmarks
+concrete, bare soil, paving) from photos or point colour, before building anything.
+**Finding: no reusable off-the-shelf classifier exists for drone-only RGB point clouds.** The benchmarks
 below segment land cover or semantics, not game-ready material zones, and their licences bar reuse as
 training data anyway (AGENTS.md forbids fine-tuning). So: a thin original numpy implementation, nothing
 copied, algorithms and reference values cited below. "Verified" = fetched live on 2026-12-14.

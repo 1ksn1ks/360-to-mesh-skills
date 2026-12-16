@@ -16,7 +16,7 @@ The stack already talks to a vision model through an OpenAI-compatible `POST /v1
 
 [LGT-Net](https://github.com/zhigangjiang/LGT-Net) (Jiang et al., CVPR 2022) is the same task with a transformer. `LICENSE` is MIT. The README's last functional note is the 2023-05-18 post-processing update.
 
-Neither is a dependency. This pipeline's interior frames are perspective crops plus a dense cloud, not a single panorama. Use HorizonNet or LGT-Net only when the shot really is one equirectangular room and you accept their weight licences; do not replace the plane fit with them by default.
+Neither is a dependency. This pipeline's interior frames are perspective crops plus a point cloud, not a single panorama. Use HorizonNet or LGT-Net only when the shot really is one equirectangular room and you accept their weight licences; do not replace the plane fit with them by default.
 
 ## Planes, floor plan, scale without GPS
 

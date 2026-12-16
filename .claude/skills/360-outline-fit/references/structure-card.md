@@ -1,6 +1,6 @@
 # Structure card (`structure.json`, schema `structure-card/1`)
 
-A short, checkable description of WHAT an object is made of, written from the dense cloud before anything is
+A short, checkable description of WHAT an object is made of, written from the sparse cloud before anything is
 modelled, reviewed by a person, then locked. The model is built from it (`roof_kit.from_card`) and checked against
 it after the shell and after the roof (`card_check.py`). The card holds kit names and kit numbers only: no
 location, no object-specific code.
@@ -10,7 +10,7 @@ object's box from the cloud, in chunks, so a multi-GB splat PLY never loads whol
 
 ```bash
 O=.claude/skills/360-outline-fit/scripts
-python3 $O/structure_card.py --cloud raw/reconstruction/dense.ply --box=-6,-4,8,7 --id b01 --out wiki/b01/structure.json
+python3 $O/structure_card.py --cloud raw/reconstruction/points.ply --box=-6,-4,8,7 --id b01 --out wiki/b01/structure.json
 #   --box=x0,y0,x1,y1 (or --box-order xxyy for x0,x1,y0,y1); --align world_align.json if the cloud is in another frame
 python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer     # after the human review
 ```

@@ -1,6 +1,6 @@
 ---
 name: 360-outline-fit
-description: Reconstruct and fit a building's outline from drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC wall planes + LIMAP lines), using point-cloud cross-sections, a per-building local ground plane, a camera-position compass check, a neighbor check, and a parametric outline fit that must reach edge error <= 4 px AND silhouette IoU >= 0.9 per frame. Use before modelling any building or whenever a shell looks misaligned.
+description: Reconstruct and fit a building's outline from drone data only (GPS-scaled sparse COLMAP/GLOMAP cloud + RANSAC wall planes + LIMAP lines), using point-cloud cross-sections, a per-building local ground plane, a camera-position compass check, a neighbor check, and a parametric outline fit that must reach edge error <= 4 px AND silhouette IoU >= 0.9 per frame. Use before modelling any building or whenever a shell looks misaligned.
 ---
 
 # 360-outline-fit
@@ -21,7 +21,7 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
 | [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
-| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the dense cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
+| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the sparse cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
@@ -40,7 +40,7 @@ python3 $O/photo_index.py --frames raw/frames.json --model wiki/b01/scripts/plan
 
 ## 0. Inputs — drone data only
 - Scale and georeference come **only** from the drone's own GPS telemetry (SRT/EXIF/flight log). **Never** use city, cadastral, GIS or 3D-city data — many places have none, and the pipeline must work anywhere.
-- Poses and clouds: COLMAP or GLOMAP → dense depth → point cloud. Wall planes: RANSAC. Edges: LIMAP 3D lines. Prefer these existing tools over home-made solvers; search for newer ones first and cite what you use.
+- Poses and cloud: COLMAP or GLOMAP alignment → GPS-scaled sparse point cloud (no dense step). Wall planes: RANSAC. Edges: LIMAP 3D lines. Prefer these existing tools over home-made solvers; search for newer ones first and cite what you use.
 - Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `photo_index.py` once a first outline exists, and use its photo count in the queue). Never use cropped/re-rendered images as source evidence.
 - 360 (equirectangular) footage: cut perspective frames first (cube-map or pinhole views), keep the originals untouched.
 
@@ -68,7 +68,7 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
 - **Pass threshold, per frame: edge error ≤ 4 px AND silhouette IoU ≥ 0.9.**
-- Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = model silhouette, magenta = cloud silhouette. Without a dense cloud, give your own masks with `--sil-dir`.
+- Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = model silhouette, magenta = cloud silhouette. Without a usable cloud, give your own masks with `--sil-dir`.
 - **Bound-hit warning:** if any parameter (overhang, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
 - **Stale cache:** whenever the outline changes or grows, **delete the cached scoring silhouette** and recompute it with the height cut-off relative to the building's local ground. Otherwise scores lie.
 - Ignore shadows, stains and lighting; they never become geometry or asymmetry. Symmetric parameters are always tied; an asymmetry needs a photo reason in `ASYMMETRIC`.

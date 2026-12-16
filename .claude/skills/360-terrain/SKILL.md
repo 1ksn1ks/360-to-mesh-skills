@@ -1,16 +1,16 @@
 ---
 name: 360-terrain
-description: Universal terrain stage - a game-ready ground mesh around and under the buildings of a drone-to-mesh scene, from the drone's own data only (dense point cloud + cameras; no city/GIS/DEM downloads, no photo-projected textures). Ground points -> DTM -> mesh + measured PBR colour -> numeric checks (holdout, base gaps, spikes/slope) -> renders -> attach into the village. Use when a scene needs its terrain, or before a merge that should include ground.
+description: Universal terrain stage - a game-ready ground mesh around and under the buildings of a drone-to-mesh scene, from the drone's own data only (GPS-scaled sparse point cloud + cameras; no city/GIS/DEM downloads, no photo-projected textures). Ground points -> DTM -> mesh + measured PBR colour -> numeric checks (holdout, base gaps, spikes/slope) -> renders -> attach into the village. Use when a scene needs its terrain, or before a merge that should include ground.
 ---
 
 # 360-terrain (universal terrain from drone data only)
 
-One collection `Terrain`, one file per scene, nothing invented outside the data. Runs on any scene with a dense
-point cloud (3DGS splat PLY or plain cloud) and camera frames; a reference scene is only the test set.
+One collection `Terrain`, one file per scene, nothing invented outside the data. Runs on any scene with the GPS-scaled sparse
+point cloud (or a 3DGS splat PLY) and camera frames; a reference scene is only the test set.
 Full CLI recipes: [README.md](README.md). Pipeline order and the rules below are the checklist.
 
 ## Pipeline (scripts/, run in order)
-1. `terrain_ground.py` - dense cloud -> ground cells: per-cell densest height (the validated `ground.py` rule,
+1. `terrain_ground.py` - sparse cloud -> ground cells: per-cell densest height (the validated `ground.py` rule,
    histogram mode + median in bin), PMF/SMRF-family median-deviation passes (local r=4 dev 0.5 for cars/people,
    regional r=15 dev 1.0 for trees/roofs, low-side dev_low 3.0 for strays), median/MAD range guard, 10 % hashed
    holdout -> `ground.npz`. `--footprints` is opt-in: loose inventory boxes would mask real ground.
