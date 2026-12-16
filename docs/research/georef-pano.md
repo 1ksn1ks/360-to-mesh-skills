@@ -1,6 +1,6 @@
 # Georeference a 360 panorama rig model from the drone's GPS telemetry
 
-Status: method chosen
+Status: implemented in `f0656c0` (CI green, COLMAP 3.9.1 and 4.2.1); not yet run on a real model
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Extends [georef-sparse.md](georef-sparse.md). The bounds, the telemetry reader and the `model_aligner` + `model_transformer` route stay as they are. This note covers what changes when the model is a panorama rig.
