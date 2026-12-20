@@ -1,6 +1,6 @@
 # Downstream support for the panorama rig georeference
 
-Status: implemented in `cd016c8` (CI run 50620427490 green, all 6 jobs); not yet run on a real model
+Status: implemented in `cd016c8` (CI run 50620427490 green, all 6 jobs). On the real model it passed: 366 panoramas, 4392 views, 220615 points, max distortion 0 px, and the rig poses agree with `images.txt` to 2.4e-13 m and 8.1e-16 rad (settings-log row 112)
 Fix attempts: 1 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Attempt 1 (CI run 50619812671, `34de19c`). Both new steps failed, for two reasons:

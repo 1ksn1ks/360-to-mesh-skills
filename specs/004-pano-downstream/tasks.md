@@ -28,4 +28,4 @@
 
 - [x] T009 CI steps in the main job and in `georef-colmap4`. Known-bad index row. Settings-log row 112. `360-outline-fit/SKILL.md`, README.
 - [x] T010 CI green (run 50620427490); fast-forward main
-- [ ] T011 Owner converts the real rig run on Ubuntu (HANDOFF "Run on Ubuntu"); result recorded against row 112
+- [x] T011 Owner converts the real rig run on Ubuntu (HANDOFF "Run on Ubuntu"); result recorded against row 112
