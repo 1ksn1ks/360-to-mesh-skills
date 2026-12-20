@@ -170,8 +170,8 @@ def test_card_selection_and_audit():
     wing = sil_ref.surface_samples(faces_of(card, {"v2"}), S)
     wing = wing[wing[:, 1] > 3.2]                      # clear of the main roof's eave
     neighbour = box_points((18.0, 24.0, -3.0, 3.0, 0.0, 4.0))
-    prisms, why = sil_ref.card_prisms(card)
-    check(len(prisms) == 2 and why is None, "card prisms: one per part")
+    prisms, why, skipped = sil_ref.card_prisms(card)
+    check(len(prisms) == 2 and why is None and skipped == [], "card prisms: one per part")
     main_only = faces_of(card, {"v1"})
     allv = np.vstack([v for _, v in main_only])
     from pflib import convex_hull_2d, in_convex
@@ -198,8 +198,10 @@ def test_card_selection_and_audit():
               a_low["above"], a_low["above_max_m"]))
     nul = card_two()
     nul["parts"][1].update(kit=None, params={}, fit={"needs_review": "valley: L plan"})
-    pr, why = sil_ref.card_prisms(nul)
-    check(pr == [] and "b9_v2" in why, "a card part without kit numbers falls back with its reason ({})".format(why))
+    pr, why, skipped = sil_ref.card_prisms(nul)
+    check(len(pr) == 1 and why is None and skipped == ["b9_v2"],
+          "a card part without kit numbers and no outline is listed as skipped; the other part keeps its region "
+          "(roof-kit-primitives R2) ({}, {})".format(len(pr), skipped))
 
 
 def test_find_card():
@@ -270,8 +272,8 @@ def test_card_model():
         check(abs(zmax(F, "v1_roof") - (0.2 + 3.0 + 2.5 * t + th)) < 1e-6,
               "gable ridge top = ground + plate + half width x tan + slab (roof_kit)")
         check(abs(zmin(F, "v1_roof") - (0.2 + 3.0 - 0.3 * t)) < 1e-6, "gable eave underside = plate - overhang x tan")
-        check(abs(zmax(F, "v3_roof") - (0.2 + 2.6 + 0.25 + 0.6 + 0.06)) < 1e-6,
-              "flat top = plate + roof_kit's default slab, parapet and coping")
+        check(abs(zmax(F, "v3_roof") - (0.2 + 2.6 + 0.15)) < 1e-6,
+              "flat top = plate + the card slab 0.15, no parapet (roof-kit-primitives R3)")
         check(abs(zmax(F, "v4_roof") - (0.2 + 2.8 + 2.0 * t + th)) < 1e-6, "hip ridge top uses the turned width")
         names = {e[0]: e[1] for e in E}
         check("v2_walls_corner_2" not in names and names.get("v2_roof_eave_high_top") == "roof_wall"

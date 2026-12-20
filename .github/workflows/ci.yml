@@ -90,6 +90,8 @@ jobs:
         run: python tests/test_fit_diag.py
       - name: Shell fit root cause (splat growth + band, slope cut, card-selected silhouette, 3D audit, model from the card)
         run: python tests/test_shell_fit_rootcause.py
+      - name: Roof kit primitives (pyramid, cone, dome kits; mixed-kit cards; per-volume gate; multi-volume pf_fit)
+        run: python tests/test_roof_kit_primitives.py
       - name: Stage budget hygiene (module purge, stale metrics, measured budget, stage cap is an attempt)
         run: python tests/test_stage_budget.py
       - name: View budget (24 azimuth-spread views, 300-view line_edges in seconds, zero-baseline pair skipped)

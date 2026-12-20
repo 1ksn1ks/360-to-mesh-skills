@@ -6,26 +6,39 @@ pf_fit faces and edges, from the same numbers, so the outline fit scores what th
 hand-typed model (docs/research/shell-fit-rootcause.md, R4). card_model.py writes a model.py that calls it.
 
     part_values(part, card) -> the numbers roof_kit.from_card uses for one part (kit defaults filled, hip turned)
-    part_top(v), overhangs(v)
-    model_spec(card)        -> (PARTS, PARAMS): parameters named <tag>_cx, _cy, _yaw, _len, _wid, _wall, _pitch,
-                               _eave, _verge; initial value = the card, bounds = the card's resolution
+    part_top(v), overhangs(v), plan_outline(v)
+    model_spec(card)        -> (PARTS, PARAMS): parameters named <tag>_cx, _cy, _yaw, _len, _wid, _rad, _wall,
+                               _pitch, _rise, _cap, _eave, _verge; initial value = the card, bounds = its resolution
     build_parts(PARTS, P)   -> faces [(name, N x 3 world)], edges [(name, group, A, B)]
+    view_edges(PARTS, P, C) -> camera-dependent outline edges of round parts (pf_fit's model.view_edges)
+    view_prefixes(PARTS)    -> their name prefixes (model.VIEW_PREFIXES)
     part_of(name)           -> "<tag>_walls" | "<tag>_roof"
 
-Kit defaults mirror roof_kit (gable_house, lean_to_house, flat_house) as from_card calls them: gable/hip pass
-eave_over, gable_over, slab from the card; shed/outshot pass eave_over, slab; flat passes none (0.25 m slab, 0.6 m
-parapet, 0.04 m coping over, 0.06 m coping). Frame: (cx, cy) footprint centre, yaw about z, local x along the length,
-z from the part's ground_z; the plate is wall_h above it (the flat-site datum, as from_card without terrain).
+Kit defaults mirror roof_kit as from_card calls them: gable/hip pass eave_over, gable_over, slab from the card;
+shed/outshot pass eave_over, slab; flat passes slab and parapet_h (default 0.15 m and none: the roof top the card
+measured, docs/research/roof-kit-primitives.md R3). Pyramid, cone and dome come from kit_shapes.py
+(360-staged-modelling/scripts), the same vertex lists roof_kit builds. Frame: (cx, cy) footprint centre (the axis),
+yaw about z, local x along the length, z from the part's ground_z; the plate is wall_h above it (the flat-site datum,
+as from_card without terrain).
 
 Bounds = the card's measurement resolution (structure_card.DEFAULTS: cell 0.5 m, inlier distance 0.12 m): centre
-+-1 cell, length and width +-2 cells (each side within one cell), yaw +-atan(2 cells / length), plate +-(inlier +
-cell x tan pitch), pitch +-atan(2 x inlier / run), overhangs +-1 cell (>= 0). A fit that ends on a bound disagrees
-with the card beyond what the card can measure: the card goes back to review.
++-1 cell, length and width +-2 cells (each side within one cell), radius +-1 cell (a half-extent), yaw
++-atan(2 cells / length) (N-gon: +-atan(cell / corner radius)), plate and roof rise +-(inlier + cell x tan pitch),
+cap height +-(inlier + cell), pitch +-atan(2 x inlier / run), overhangs +-1 cell (>= 0). A fit that ends on a bound
+disagrees with the card beyond what the card can measure: the card goes back to review.
 """
 import math
+import os
 import re
+import sys
 
 import numpy as np
+
+_STAGED = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                                        "360-staged-modelling", "scripts"))
+if _STAGED not in sys.path:
+    sys.path.append(_STAGED)                     # appended: this folder's own modules keep priority
+import kit_shapes  # noqa: E402
 
 try:
     from structure_card import DEFAULTS as _CARD_DEFAULTS
@@ -35,16 +48,22 @@ except Exception:  # noqa: BLE001  the card module needs only numpy/scipy, but n
 CELL = float(_CARD_DEFAULTS["cell"])
 INLIER = float(_CARD_DEFAULTS["ransac_thr"])
 KIND = {"building.gable": "gable", "building.hip": "hip", "building.shed": "shed", "building.outshot": "shed",
-        "building.flat": "flat"}
+        "building.flat": "flat", "building.pyramid": "pyramid", "building.cone": "cone", "building.dome": "dome"}
+APEX = kit_shapes.KINDS                          # pyramid, cone, dome: geometry from kit_shapes
 DEFAULTS = {"gable": {"eave_over": 0.35, "gable_over": 0.25, "slab": 0.15},
             "hip": {"eave_over": 0.35, "gable_over": 0.25, "slab": 0.15},
             "shed": {"eave_over": 0.35, "back_over": 0.35, "gable_over": 0.25, "slab": 0.15},
-            "flat": {"slab": 0.25, "parapet_h": 0.6, "coping_over": 0.04, "coping_h": 0.06}}
+            "flat": {"slab": 0.15, "parapet_h": 0.0, "coping_over": 0.04, "coping_h": 0.06}}
+DEFAULTS.update({k: dict(d) for k, d in kit_shapes.KIT_DEFAULTS.items()})
 PASSED = {"gable": ("eave_over", "gable_over", "slab"), "hip": ("eave_over", "gable_over", "slab"),
-          "shed": ("eave_over", "slab"), "flat": ()}
+          "shed": ("eave_over", "slab"), "flat": ("slab", "parapet_h")}
+PASSED.update({k: tuple(d) for k, d in kit_shapes.KIT_DEFAULTS.items()})
 CORE = ("cx", "cy", "yaw_deg", "length", "width", "wall_h")
+CORE_KIND = {"pyramid": CORE + ("roof_h",), "cone": ("cx", "cy", "radius", "wall_h", "roof_h"),
+             "dome": ("cx", "cy", "radius", "wall_h", "cap_h")}
 FREE = {"cx": "cx", "cy": "cy", "yaw_deg": "yaw", "length": "len", "width": "wid", "wall_h": "wall",
-        "pitch_deg": "pitch", "eave_over": "eave", "gable_over": "verge"}
+        "pitch_deg": "pitch", "eave_over": "eave", "gable_over": "verge", "radius": "rad", "roof_h": "rise",
+        "cap_h": "cap"}
 
 
 def part_values(part, card=None):
@@ -54,15 +73,19 @@ def part_values(part, card=None):
         raise ValueError("kit {!r} is not built by roof_kit.from_card".format(part.get("kit")))
     pr = part.get("params") or {}
     v = dict(DEFAULTS[kind])
-    v.update({k: float(pr[k]) for k in PASSED[kind] if k in pr})
-    v.update({k: float(pr[k]) for k in CORE})
-    if kind != "flat":
+    v.update({k: float(pr[k]) for k in PASSED[kind] if pr.get(k) is not None})
+    v.update({k: float(pr[k]) for k in CORE_KIND.get(kind, CORE)})
+    if kind in ("cone", "dome"):
+        v["yaw_deg"] = float(pr.get("yaw_deg", 0.0) or 0.0)
+    if kind in ("gable", "hip", "shed"):
         v["pitch_deg"] = float(pr["pitch_deg"])
     v["ground_z"] = float(pr.get("ground_z", (card or {}).get("ground_z", 0.0)))
     if kind == "hip" and v["length"] <= v["width"]:          # from_card turns a hip so the ridge runs along length
         v["length"], v["width"], v["yaw_deg"] = v["width"], v["length"], v["yaw_deg"] + 90.0
     v["kind"] = kind
     v["contact"] = part.get("joint") == "contact"
+    if kind in APEX:
+        kit_shapes.shapes(kind, v)                            # raises ValueError for numbers no solid can have
     return v
 
 
@@ -71,11 +94,21 @@ def _t_th(v):
     return math.tan(p), v["slab"] / math.cos(p)
 
 
+def _pitch(v):
+    """the roof pitch the bounds use: the card's pitch, or for an apex roof the pitch over the nearest wall."""
+    if v["kind"] in ("pyramid", "cone"):
+        rin = min(v["length"], v["width"]) / 2 if v["kind"] == "pyramid" else v["radius"]
+        return math.degrees(math.atan2(v["roof_h"], rin))
+    return v.get("pitch_deg", 0.0)
+
+
 def part_top(v):
     """World z of the part's highest point."""
     kind, pl = v["kind"], v["ground_z"] + v["wall_h"]
+    if kind in APEX:
+        return v["ground_z"] + kit_shapes.shapes(kind, v)["top"]
     if kind == "flat":
-        return pl + v["slab"] + v["parapet_h"] + v["coping_h"]
+        return pl + v["slab"] + (v["parapet_h"] + v["coping_h"] if v["parapet_h"] > 0 else 0.0)
     t, th = _t_th(v)
     if kind == "shed":
         return pl + (v["width"] + v["back_over"]) * t + th
@@ -83,15 +116,32 @@ def part_top(v):
 
 
 def overhangs(v):
-    """(along the length, across it) reach of the roof beyond the walls."""
+    """(along the length, across it) reach of the roof beyond the walls (rectangular kits)."""
     kind = v["kind"]
     if kind == "flat":
-        return v["coping_over"], v["coping_over"]
-    if kind == "hip":
+        return (v["coping_over"],) * 2 if v["parapet_h"] > 0 else (0.0, 0.0)
+    if kind in ("hip", "pyramid"):
         return v["eave_over"], v["eave_over"]
     if kind == "shed":
         return v["gable_over"], max(v["eave_over"], v["back_over"])
     return v["gable_over"], v["eave_over"]
+
+
+def _rot(v):
+    y = math.radians(v["yaw_deg"])
+    return np.array([[math.cos(y), -math.sin(y), 0.0], [math.sin(y), math.cos(y), 0.0], [0.0, 0.0, 1.0]])
+
+
+def plan_outline(v):
+    """World (x, y) corners of the part's roof outline in plan, CCW (the eave outline; rectangles with overhangs)."""
+    if v["kind"] in APEX:
+        loc = list(kit_shapes.shapes(v["kind"], v)["outline"])
+    else:
+        ox, oy = overhangs(v)
+        a, b = v["length"] / 2 + ox, v["width"] / 2 + oy
+        loc = [(-a, -b), (a, -b), (a, b), (-a, b)]
+    R = _rot(v)[:2, :2]
+    return np.asarray(loc, float) @ R.T + np.array([v["cx"], v["cy"]])
 
 
 # ----------------------------------------------------------------------------- parameters
@@ -110,18 +160,42 @@ def _bounds(name, val, v):
     if name == "cx" or name == "cy":
         return val - CELL, val + CELL
     if name == "yaw_deg":
-        d = math.degrees(math.atan(2 * CELL / max(v["length"], 1.0)))
+        if kind in ("cone", "dome"):                          # N-gon: a corner moves one cell
+            n = int(v.get("sides") or 0)
+            span = 2 * v["radius"] / math.cos(math.pi / n) if n >= 3 else 2 * v["radius"]
+        else:
+            span = v["length"]
+        d = math.degrees(math.atan(2 * CELL / max(span, 1.0)))
         return val - d, val + d
     if name in ("length", "width"):
         return max(1.0, val - 2 * CELL), val + 2 * CELL
-    if name == "wall_h":
-        d = INLIER + CELL * math.tan(math.radians(v.get("pitch_deg", 0.0)))
-        return max(0.5, val - d), val + d
+    if name == "radius":
+        return max(0.5, val - CELL), val + CELL
+    if name in ("wall_h", "roof_h"):
+        d = INLIER + CELL * math.tan(math.radians(_pitch(v)))
+        return max(0.5 if name == "wall_h" else 0.2, val - d), val + d
+    if name == "cap_h":
+        return max(0.2, val - INLIER - CELL), val + INLIER + CELL
     if name == "pitch_deg":
         run = v["width"] if kind == "shed" else v["width"] / 2
         d = math.degrees(math.atan(2 * INLIER / max(run, 0.5)))
         return max(1.0, val - d), min(75.0, val + d)
     return max(0.0, val - CELL), val + CELL                   # overhangs
+
+
+def _free(v):
+    """the card numbers the outline fit may move. sides, arc_deg and bulge are shape choices, not measurements: kept.
+    A whole round volume has no yaw."""
+    kind = v["kind"]
+    if kind in ("gable", "hip", "shed"):
+        return list(CORE) + ["pitch_deg"]
+    if kind == "flat":
+        return list(CORE)
+    if kind == "pyramid":
+        return list(CORE) + ["roof_h"]
+    polygon = int(v.get("sides") or 0) >= 3 or (kind == "cone" and v.get("arc_deg", 360.0) < 360.0 - 1e-6)
+    return ["cx", "cy"] + (["yaw_deg"] if polygon else []) + ["radius", "wall_h",
+                                                               "roof_h" if kind == "cone" else "cap_h"]
 
 
 def model_spec(card):
@@ -137,8 +211,9 @@ def model_spec(card):
     for i, p in enumerate(parts):
         v = part_values(p, card)
         tag = _tag(p, card, i, used)
-        free = [k for k in CORE] + (["pitch_deg"] if v["kind"] != "flat" else [])
-        free += [k for k in ("eave_over", "gable_over") if k in PASSED[v["kind"]] and k in (p.get("params") or {})]
+        free = _free(v)
+        free += [k for k in ("eave_over", "gable_over") if k in PASSED[v["kind"]] and k in (p.get("params") or {})
+                 and not (v["kind"] == "dome")]
         mp = {}
         for k in free:
             nm = "{}_{}".format(tag, FREE[k])
@@ -190,6 +265,16 @@ def part_geometry(v, tag):
     def edge(nm, g, A, B, part="walls"):
         E.append(("{}_{}_{}".format(tag, part, nm), g, np.asarray(A, float) @ R.T + T, np.asarray(B, float) @ R.T + T))
 
+    if v["kind"] in APEX:                                     # pyramid / cone / dome: roof_kit's own vertex lists
+        sh = kit_shapes.shapes(v["kind"], v)
+        for part in ("walls", "roof"):
+            verts, faces = sh[part]
+            for i, f in enumerate(faces):
+                face("f{}".format(i), [verts[k] for k in f], part)
+        for nm, g, A, B in sh["edges"]:
+            edge(nm, g, A, B, "walls" if g in ("ground", "wall_corner", "roof_wall") else "roof")
+        return F, E
+
     hl, hw, pl, kind = v["length"] / 2, v["width"] / 2, v["wall_h"], v["kind"]
     c4 = [(-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw)]
 
@@ -202,6 +287,14 @@ def part_geometry(v, tag):
             if i not in skip_corners and tops[i] - 0.05 > CUT_H_LOCAL + 0.1:
                 edge("corner_{}".format(i), "wall_corner", (u0, w0, CUT_H_LOCAL), (u0, w0, tops[i] - 0.05))
 
+    if kind == "flat" and v["parapet_h"] <= 0:               # roof_kit.flat_house without a parapet: a flush slab
+        z1 = pl + v["slab"]
+        walls([z1] * 4)
+        face("slab_top", [(x, y_, z1) for x, y_ in c4], "roof")
+        for i, nm in enumerate(("S", "E", "N", "W")):
+            (u0, w0), (u1, w1) = c4[i], c4[(i + 1) % 4]
+            edge("slab_top_" + nm, "eave", (u0, w0, z1), (u1, w1, z1), "roof")
+        return F, E
     if kind == "flat":
         z1 = pl + v["slab"] + v["parapet_h"]
         zc, co = z1 + v["coping_h"], v["coping_over"]
@@ -300,3 +393,33 @@ def build_parts(PARTS, P):
 def part_of(name):
     bits = name.split("_")
     return "_".join(bits[:2]) if len(bits) > 1 else name
+
+
+def view_edges(PARTS, P, C):
+    """camera-dependent outline edges of the round parts seen from camera centre C (world; the card model's pose is
+    the identity): shaft tangent lines and round-cone generators (kit_shapes.view_edges), in world coordinates."""
+    out = []
+    C = np.asarray(C, float)
+    for spec in PARTS:
+        if spec["kind"] not in ("cone", "dome"):
+            continue
+        v = _values(spec, P)
+        R = _rot(v)
+        T = np.array([v["cx"], v["cy"], v["ground_z"]])
+        c_loc = (C - T) @ R                                    # world -> part frame
+        for nm, g, A, B in kit_shapes.view_edges(v["kind"], v, c_loc, CUT_H_LOCAL):
+            part = "walls" if g == "wall_corner" else "roof"
+            out.append(("{}_{}_{}".format(spec["tag"], part, nm), g, np.asarray(A, float) @ R.T + T,
+                        np.asarray(B, float) @ R.T + T))
+    return out
+
+
+def view_prefixes(PARTS):
+    """name prefixes of the edges view_edges can return (pf_fit re-evaluates them per frame)."""
+    out = []
+    for spec in PARTS:
+        if spec["kind"] in ("cone", "dome") and int(spec["const"].get("sides") or 0) < 3:
+            out += ["{}_walls_vsil".format(spec["tag"])]
+            if spec["kind"] == "cone":
+                out += ["{}_roof_vgen".format(spec["tag"])]
+    return tuple(out)

@@ -260,7 +260,8 @@ def test_kit_registry():
     built = sorted(k.strip().strip('"') for k in kits_src.split(",") if k.strip())
     assert sorted(kc.REGISTRY["building"]["kits"]) == built, (kc.REGISTRY, built)   # builder and checker agree
     assert kc.checker_for("building.gable")["card"] == "card_check"
-    assert kc.checker_for("building.dome") is None and kc.checker_for("vehicle.car") is None
+    assert kc.checker_for("building.dome")["card"] == "card_check"                 # spec 010 kits
+    assert kc.checker_for("building.mansard") is None and kc.checker_for("vehicle.car") is None
     kc.register("demo", "demo_check", "demo_rules", ["demo.box"])
     assert kc.checker_for("demo.box")["rules"] == "demo_rules"
     del kc.REGISTRY["demo"]

@@ -653,6 +653,11 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
     fit = {"inlier_rms": round(float(np.sqrt(np.mean(resid ** 2))), 3), "planes": len(group),
            "plane_tilts_deg": [round(t, 1) for t in tilts], "edges": types, "points": int(len(idx))}
     kit, why, yaw = None, "", None
+    apex = None
+    if sloped and len(sloped) == len(group) and "valley" not in types and len(group) >= 3:
+        # planes meeting at one point: a pyramid or an N-gon cone. Tested BEFORE the hip, because two opposite
+        # pyramid facets pair as a level "ridge" through the apex (docs/research/roof-kit-primitives.md R1)
+        apex = apex_test(R, planes, group, o)
     if not sloped:
         kit = "building.flat"
         yaw = min_area_yaw(XY)
@@ -660,6 +665,11 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
         why = "flat and sloped planes in one volume"
     elif "valley" in types:
         why = "valley: L/T plan or crossing roofs (not a kit shape)"
+    elif apex is not None and apex.get("kit"):
+        return apex_part(pid, R, P, planes, group, ground, o, apex, fit)
+    elif apex is not None and apex.get("why") and not (len(group) == 4 and types.count("ridge") >= 1
+                                                        and types.count("hip") >= 2):
+        why = apex["why"]
     elif len(group) == 1:
         kit = "building.shed"
         n = planes[group[0]][0]
@@ -677,6 +687,7 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
         yaw = math.degrees(math.atan2(line[1], line[0])) % 180.0
         fit["pitch_pair_deg"] = [round(tilt_deg(planes[e["a"]][0]), 1), round(tilt_deg(planes[e["b"]][0]), 1)]
     if kit is None:
+        fit.update(plan_region(R[idx]))
         part = {"id": pid, "kit": None, "params": {}, "parent": None, "joint": "rigid", "symmetry": [],
                 "fit": dict(fit, needs_review=why)}
         return part
@@ -711,7 +722,9 @@ def volume_part(pid, R, P, planes, group, edges, ground, o):
     params = {"cx": round(float(centre[0]), 3), "cy": round(float(centre[1]), 3), "yaw_deg": round(float(yaw), 2),
               "length": round(float(length), 3), "width": round(float(width), 3), "ground_z": round(ground, 3)}
     if kit == "building.flat":
-        params["wall_h"] = round(ridge_z - ground - o["slab"], 3)
+        # roof top = plate + slab, no parapet: the builder is told both (roof-kit-primitives R3). A reviewer who sees
+        # a parapet sets parapet_h and lowers wall_h by the same amount.
+        params.update(wall_h=round(ridge_z - ground - o["slab"], 3), slab=o["slab"], parapet_h=0.0)
     else:
         pitch = float(np.mean([tilt_deg(planes[k][0]) for k in sloped][:2] if kit != "building.hip" else
                               [tilt_deg(planes[k][0]) for k in sloped]))
@@ -735,6 +748,379 @@ def uncovered(Q, ax, ay, rect, cell):
     return 1.0 - occ.mean()
 
 
+# ----------------------------------------------------------------------------- apex and cap volumes
+# docs/research/roof-kit-primitives.md, section 3 "Card". No new tuned numbers: the gates are the card's own
+# inlier distance (ransac_thr), cell, min_explained, min_part_m2, default_overhang and wall_ok floor.
+AZ_TOL = 20.0           # deg: opposite / regular facet directions (ridge_ok's cosine -0.94 is ~20 deg)
+MAX_SIDES = 12          # beyond 12 a facet is < 30 deg wide and a sparse cloud cannot separate them: round fit
+MIN_WALL_PTS = 50       # facade points that measure a wall (volume_part's wall_ok)
+BULGE_MAX = 1.6         # onion: widest radius up to ~1.45 x the neck
+MIN_WALL_H = 1.0        # a cap or apex roof with less wall under it is not a volume the kits build
+
+
+def _hull(XY):
+    """scipy ConvexHull of plan points (equations = unit outward normals + offsets), or None."""
+    from scipy.spatial import ConvexHull
+    try:
+        return ConvexHull(np.asarray(XY, float))
+    except Exception:  # noqa: BLE001  collinear or too few points
+        return None
+
+
+def _depth(h, p):
+    """how far p lies inside the hull (negative outside)."""
+    return float(-np.max(h.equations[:, :2] @ np.asarray(p, float)[:2] + h.equations[:, 2]))
+
+
+def plan_region(Q, max_vertices=32):
+    """fit.outline / fit.z_top of a part without kit numbers: the plan convex hull of its points and their
+    98th-percentile height, so the outline fit can still select them (sil_ref.card_prisms)."""
+    h = _hull(Q[:, :2]) if len(Q) >= 3 else None
+    if h is None:
+        return {}
+    ring = Q[h.vertices, :2]
+    if len(ring) > max_vertices:
+        ring = ring[np.linspace(0, len(ring) - 1, max_vertices).round().astype(int)]
+    return {"outline": [[round(float(x), 2), round(float(y), 2)] for x, y in ring],
+            "z_top": round(float(np.percentile(Q[:, 2], 98)), 3)}
+
+
+def _circmean(deg):
+    a = np.radians(np.asarray(deg, float))
+    return float(np.degrees(math.atan2(np.sin(a).mean(), np.cos(a).mean())))
+
+
+def _facade(P, ground, o):
+    return P[(P[:, 2] > ground + o["wall_band"]) & (P[:, 2] < ground + o["min_roof_h"] - 0.2)]
+
+
+def _mad(a):
+    a = np.asarray(a, float)
+    return float(np.median(np.abs(a - np.median(a)))) if len(a) else 0.0
+
+
+def apex_test(R, planes, group, o):
+    """Do the group's sloped planes meet at one point? {"kit", "apex", ...} or {"why"}.
+
+    Least-squares common point x* of the planes. Accepted when x* is an inlier of every plane (within ransac_thr,
+    the band each plane was fitted to), lies within one cell of the group's plan hull and no lower than the group's
+    98th-percentile height - ransac_thr. For a hip with ridge length l the best point misses the planes by
+    (l / 4) sin(pitch) (two planes hold the ridge, two end planes pass l/2 beyond it): > 0.12 m for l > 0.96 m at
+    30 deg, so a hip with a measurable ridge stays a hip. 4 facets 90 deg apart = pyramid; N facets at regular steps
+    (3..12 sides) = cone (partial when facets are missing behind an apex on the roof's edge); anything else meeting
+    at one point goes to the revolution fit."""
+    N = np.array([planes[k][0] for k in group])
+    d = np.array([planes[k][1] for k in group])
+    x = np.linalg.lstsq(N, -d, rcond=None)[0]
+    miss = float(np.max(np.abs(N @ x + d)))
+    Q = R[np.concatenate([planes[k][2] for k in group])]
+    thr, cell = o["ransac_thr"], o["cell"]
+    if miss > thr:
+        return {"why": f"{len(group)} sloped planes do not meet at one point (off by {miss:.2f} m > "
+                       f"{thr:.2f} m) and are not a hip: not a kit shape"}
+    h = _hull(Q[:, :2])
+    if h is None or _depth(h, x) < -cell:
+        return {"why": f"{len(group)} planes meet outside their roof"}
+    if x[2] < np.percentile(Q[:, 2], 98) - thr:
+        return {"why": f"{len(group)} planes meet below their roof top"}
+    az = np.array([math.degrees(math.atan2(planes[k][0][1], planes[k][0][0])) % 360.0 for k in group])
+    out = {"apex": x, "miss": miss, "az": az.tolist()}
+    a = np.sort(az)
+    gaps = np.diff(np.r_[a, a[0] + 360.0])
+    if len(group) == 4 and np.all(np.abs(gaps - 90.0) <= AZ_TOL):
+        return dict(out, kit="building.pyramid", yaw=_circmean((az % 90.0) * 4.0) / 4.0)
+    step = float(np.median(gaps))
+    sides = int(round(360.0 / step)) if step > 1.0 else 0
+    k = np.round(gaps / (360.0 / max(sides, 1)))
+    if not (3 <= sides <= MAX_SIDES) or np.any(k < 1) or np.any(np.abs(gaps - k * 360.0 / sides) > AZ_TOL):
+        return dict(out, why=f"{len(group)} facets meet at one point but are not a regular polygon (gaps "
+                              f"{', '.join(f'{g:.0f}' for g in gaps)} deg): a round roof or an irregular plan")
+    step = 360.0 / sides
+    big = int(np.argmax(gaps))
+    if k.max() > 1 and _depth(h, x) <= cell:          # facets missing behind an apex on the roof's edge: partial
+        first = a[(big + 1) % len(a)]
+        arc = 360.0 - gaps[big] + step
+        arc = step * round(arc / step)
+        j = np.round(((a - first) % 360.0) / step)
+        yaw = first + _circmean(a - first - j * step) + arc / 2.0 - step / 2.0
+    else:                                             # whole (a facet the cloud missed is still there)
+        arc = 360.0
+        yaw = _circmean(((a + 180.0 - step / 2.0) % step) * (360.0 / step)) * step / 360.0
+    return dict(out, kit="building.cone", sides=sides, arc=float(arc), yaw=float((yaw + 180.0) % 360.0 - 180.0))
+
+
+def _null(pid, fit, why, Q=None):
+    f = dict(fit, needs_review=why)
+    if Q is not None:
+        f.update(plan_region(Q))
+    return {"id": pid, "kit": None, "params": {}, "parent": None, "joint": "rigid", "symmetry": [], "fit": f}
+
+
+def apex_part(pid, R, P, planes, group, ground, o, apex, fit):
+    """card part of a pyramid or an N-gon cone (apex_test said which): footprint from the facade points (else the
+    roof edge - default_overhang), rise = run x tan(pitch) per facet, plate = apex top - slab thickness - rise."""
+    Q = R[np.concatenate([planes[k][2] for k in group])]
+    x = apex["apex"]
+    tilts = np.array([tilt_deg(planes[k][0]) for k in group])
+    az = np.array(apex["az"])
+    W = _facade(P, ground, o)
+    dov, slab = o["default_overhang"], o["slab"]
+    fit = dict(fit, apex_miss_m=round(apex["miss"], 3), ridge_z=round(float(x[2]), 3),
+               eave_z=round(float(np.percentile(Q[:, 2], 2)), 3))
+    params = {"cx": round(float(x[0]), 3), "cy": round(float(x[1]), 3)}
+    if apex["kit"] == "building.pyramid":
+        yaw = apex["yaw"]
+        ax, ay = frame_of(yaw)
+        rel = Q[:, :2] - x[:2]
+        ru, rv = float(np.percentile(np.abs(rel @ ax), 98)), float(np.percentile(np.abs(rel @ ay), 98))
+        hl, hw, seen = ru - dov, rv - dov, False
+        if len(W):
+            wr = W[:, :2] - x[:2]
+            wu, wv = np.abs(wr @ ax), np.abs(wr @ ay)
+            near = (wu <= ru + 0.5) & (wv <= rv + 0.5)
+            if near.sum() >= MIN_WALL_PTS:
+                wu, wv = wu[near], wv[near]
+                on_u = wu / max(ru, 1e-6) >= wv / max(rv, 1e-6)          # on the wall it is nearest to
+                if on_u.sum() >= 10 and (~on_u).sum() >= 10:
+                    hl, hw, seen = float(np.median(wu[on_u])), float(np.median(wv[~on_u])), True
+        hl, hw = max(hl, ru / 2), max(hw, rv / 2)
+        if hw > hl:                                   # length along local x is the longer side
+            yaw, hl, hw, ru, rv = yaw + 90.0, hw, hl, rv, ru
+        runs = np.where(np.abs(((az - yaw) + 90.0) % 180.0 - 90.0) < 45.0, hl, hw)
+        rise = float(np.mean(runs * np.tan(np.radians(tilts))))
+        th = slab / math.cos(math.atan2(rise, hw))
+        params.update(yaw_deg=round(float((yaw + 180.0) % 360.0 - 180.0), 2), length=round(2 * hl, 3),
+                      width=round(2 * hw, 3))
+        eo = max(0.0, rv - hw)
+        fit.update(roof_length=round(2 * ru, 2), roof_width=round(2 * rv, 2), walls_seen=seen)
+    else:
+        sides, arc, yaw = apex["sides"], apex["arc"], apex["yaw"]
+        step = 360.0 / sides
+        fa = np.radians(yaw - arc / 2.0 + step / 2.0 + step * np.arange(int(round(arc / step))))
+        U = np.c_[np.cos(fa), np.sin(fa)]
+
+        def support(XY):
+            return ((XY - x[:2]) @ U.T).max(1)
+
+        def in_arc(XY):
+            if arc >= 360.0 - 1e-6:
+                return np.ones(len(XY), bool)
+            rel = XY - x[:2]
+            ang = (np.degrees(np.arctan2(rel[:, 1], rel[:, 0])) - yaw + 180.0) % 360.0 - 180.0
+            return np.abs(ang) <= arc / 2.0 - step / 4.0
+        qa = in_arc(Q[:, :2])
+        r_edge = float(np.percentile(support(Q[qa, :2]) if qa.any() else support(Q[:, :2]), 98))
+        r_wall, seen = r_edge - dov, False
+        round_wall = False
+        if len(W):
+            sw = support(W[:, :2])
+            sel = in_arc(W[:, :2]) & (sw <= r_edge + 0.5) & (sw >= 0.5 * r_edge)
+            if sel.sum() >= MIN_WALL_PTS:
+                r_wall, seen = float(np.median(sw[sel])), True
+                # RANSAC cuts a round cone into ~N facets too. The wall tells them apart: a round wall keeps a
+                # constant distance from the axis, an N-gon wall a constant support distance (the smaller spread wins)
+                rad = np.hypot(W[sel, 0] - x[0], W[sel, 1] - x[1])
+                if _mad(rad) < _mad(sw[sel]):
+                    round_wall, r_wall = True, float(np.median(rad))
+        r_wall = max(r_wall, 0.5 * r_edge)
+        if round_wall:
+            sides = 0
+        pitch = float(np.mean(tilts))
+        rise = r_wall * math.tan(math.radians(pitch))
+        th = slab / math.cos(math.radians(pitch))
+        eo = max(0.0, r_edge - r_wall)
+        params.update(yaw_deg=round(float(yaw), 2), radius=round(r_wall, 3), sides=int(sides),
+                      arc_deg=round(float(arc), 1))
+        fit.update(roof_radius=round(r_edge, 2), walls_seen=seen)
+    wall_h = float(x[2]) - th - rise - ground
+    if wall_h < MIN_WALL_H:
+        return _null(pid, fit, f"{apex['kit']}: only {wall_h:.2f} m of wall under the roof", Q)
+    params.update(ground_z=round(ground, 3), wall_h=round(wall_h, 3), roof_h=round(rise, 3), eave_over=round(eo, 3))
+    return {"id": pid, "kit": apex["kit"], "params": params, "parent": None, "joint": "rigid", "symmetry": [],
+            "fit": fit}
+
+
+# -- caps of revolution (Pottmann & Randrup 1998: distance to a surface of revolution = distance to its profile in
+#    the meridian plane; the axis is vertical, the card's up)
+def _profile(fam, s, R, b):
+    if fam == "cone":
+        return R * (1.0 - s)
+    return R * np.sqrt(np.clip(1.0 - s * s, 0.0, None)) * (1.0 + (b - 1.0) * np.sin(np.pi * s))
+
+
+def meridian_dist(r, z, pr, pz):
+    """distance from each point (r, z) to the polyline through (pr, pz)."""
+    A = np.stack([pr[:-1], pz[:-1]], 1)
+    D = np.stack([pr[1:], pz[1:]], 1) - A
+    L2 = np.maximum((D ** 2).sum(1), 1e-12)
+    X = np.stack([r, z], 1)[:, None, :] - A[None]
+    t = np.clip((X * D[None]).sum(2) / L2[None], 0.0, 1.0)
+    return np.sqrt(((X - t[..., None] * D[None]) ** 2).sum(2)).min(1)
+
+
+def revolution_fit(Q, o, rng=None):
+    """Fit a vertical-axis cap (cone, dome, onion) to roof points Q: (result dict, None) or (None, why).
+
+    Free: axis x, y, base z_b, height h, base radius R (+ bulge for the onion), least squares (soft L1, scale =
+    ransac_thr) on the meridian distance to the profile. Family: the fewest free values whose inliers (within
+    ransac_thr, the plane inlier band) explain min_explained of the points; cone vs dome by the larger share, the
+    onion only when neither passes. Accepted when the inliers cover >= 270 deg around the axis (three quadrants: the
+    axis is fixed from both sides) or, for a cone, the axis lies on the points' plan edge (a partial cone), and
+    span at least 3 of the 4 quarters of the cap height (a ring of eave points is not a cap)."""
+    from scipy.optimize import least_squares
+    thr, cell = o["ransac_thr"], o["cell"]
+    if len(Q) < o["min_plane_pts"]:
+        return None, f"{len(Q)} points (< {o['min_plane_pts']})"
+    rng = rng or np.random.default_rng(o.get("seed", 0))
+    if len(Q) > 1500:                                 # the fit needs the shape, not every point
+        Q = Q[rng.choice(len(Q), 1500, replace=False)]
+    zt, zl = float(np.percentile(Q[:, 2], 98)), float(np.percentile(Q[:, 2], 2))
+    a0 = Q[Q[:, 2] >= zt - 2 * thr, :2].mean(0)
+    r0 = float(np.percentile(np.hypot(Q[:, 0] - a0[0], Q[:, 1] - a0[1]), 95))
+    if zt - zl < 2 * thr or r0 < 2 * cell:
+        return None, f"cap {zt - zl:.2f} m high, {r0:.2f} m radius: below what the {cell} m grid resolves"
+    s = np.linspace(0.0, 1.0, 25)
+    res = {}
+    for fam in ("cone", "dome", "onion"):
+        def f(p, fam=fam):
+            b = p[5] if fam == "onion" else 1.0
+            r = np.hypot(Q[:, 0] - p[0], Q[:, 1] - p[1])
+            return meridian_dist(r, Q[:, 2], _profile(fam, s, p[4], b), p[2] + s * p[3])
+        lo = [a0[0] - r0, a0[1] - r0, zl - (zt - zl) - cell, 2 * thr, 2 * cell]
+        hi = [a0[0] + r0, a0[1] + r0, zt - 2 * thr, 2 * (zt - zl) + 2 * cell, 2 * r0 + cell]
+        x0 = [a0[0], a0[1], zl, zt - zl, r0]
+        if fam == "onion":
+            lo, hi, x0 = lo + [1.0], hi + [BULGE_MAX], x0 + [1.2]
+        x0 = np.clip(x0, np.asarray(lo) + 1e-6, np.asarray(hi) - 1e-6)
+        sol = least_squares(f, x0, bounds=(lo, hi), loss="soft_l1", f_scale=thr, max_nfev=100)
+        d = f(sol.x)
+        res[fam] = (float((d <= thr).mean()), sol.x, d)
+    need = o["min_explained"]
+    ok = [fm for fm in ("cone", "dome") if res[fm][0] >= need]
+    fam = max(ok, key=lambda fm: res[fm][0]) if ok else ("onion" if res["onion"][0] >= need
+                                                          and res["onion"][1][5] > 1.05 else None)
+    shares = ", ".join(f"{fm} {res[fm][0]:.0%}" for fm in res)
+    if fam is None:
+        return None, f"no cap of revolution explains {need:.0%} of the points within {thr} m ({shares})"
+    share, p, d = res[fam]
+    inl = d <= thr
+    sq = np.clip((Q[inl, 2] - p[2]) / p[3], 0.0, 0.999)
+    quarters = len(np.unique((sq * 4).astype(int)))
+    if quarters < 3:
+        return None, f"{fam} inliers cover {quarters} of 4 quarters of the cap height (a ring, not a cap)"
+    ang = np.sort(np.degrees(np.arctan2(Q[inl, 1] - p[1], Q[inl, 0] - p[0])) % 360.0)
+    cover = 30.0 * len(np.unique((ang // 30.0).astype(int)))
+    out = {"family": fam, "axis": (float(p[0]), float(p[1])), "zb": float(p[2]), "h": float(p[3]), "R": float(p[4]),
+           "bulge": float(p[5]) if fam == "onion" else 1.0, "share": share, "cover": cover, "arc": 360.0, "yaw": 0.0,
+           "shares": shares}
+    if cover >= 270.0:
+        return out, None
+    h = _hull(Q[:, :2])
+    if fam != "cone" or h is None or _depth(h, p[:2]) > cell:
+        return None, f"{fam} inliers cover only {cover:.0f} deg around the axis (>= 270 needed)"
+    gaps = np.diff(np.r_[ang, ang[0] + 360.0])
+    g = int(np.argmax(gaps))
+    arc = 15.0 * round((360.0 - gaps[g]) / 15.0)
+    yaw = ang[(g + 1) % len(ang)] + arc / 2.0
+    out.update(arc=float(arc), yaw=float((yaw + 180.0) % 360.0 - 180.0))
+    return out, None
+
+
+def revolution_part(pid, Q, P, ground, o, rv, need_walls=False):
+    """card part of a round cone (building.cone, sides 0) or a dome / onion (building.dome) from revolution_fit."""
+    ax = np.asarray(rv["axis"])
+    R, zb, h = rv["R"], rv["zb"], rv["h"]
+    W = _facade(P, ground, o)
+    seen, r_wall = False, None
+    if len(W):
+        dist = np.hypot(W[:, 0] - ax[0], W[:, 1] - ax[1])
+        sel = (dist >= 0.5 * R) & (dist <= R + 0.5)
+        if rv["arc"] < 360.0 - 1e-6:
+            ang = (np.degrees(np.arctan2(W[:, 1] - ax[1], W[:, 0] - ax[0])) - rv["yaw"] + 180.0) % 360.0 - 180.0
+            sel &= np.abs(ang) <= rv["arc"] / 2.0
+        if sel.sum() >= MIN_WALL_PTS:
+            r_wall, seen = float(np.median(dist[sel])), True
+    fit = {"revolution": rv["family"], "inlier_share": round(rv["share"], 3), "cover_deg": rv["cover"],
+           "points": int(len(Q)), "ridge_z": round(zb + h, 3), "eave_z": round(zb, 3), "walls_seen": seen,
+           "families": rv["shares"]}
+    if need_walls and not seen:
+        return _null(pid, fit, "a cap of revolution with no wall under it (a tree crown or clutter?)", Q)
+    cone = rv["family"] == "cone"
+    if r_wall is None:
+        r_wall = R - o["default_overhang"] if cone else R
+    r_wall = max(r_wall, 0.5 * R)
+    params = {"cx": round(float(ax[0]), 3), "cy": round(float(ax[1]), 3), "yaw_deg": round(rv["yaw"], 2),
+              "radius": round(r_wall, 3), "sides": 0, "ground_z": round(ground, 3)}
+    if cone:
+        t = h / R
+        rise = r_wall * t
+        wall_h = zb + h - o["slab"] / math.cos(math.atan(t)) - rise - ground
+        params.update(arc_deg=round(rv["arc"], 1), wall_h=round(wall_h, 3), roof_h=round(rise, 3),
+                      eave_over=round(max(0.0, R - r_wall), 3))
+    else:
+        wall_h = zb - ground
+        params.update(wall_h=round(wall_h, 3), cap_h=round(h, 3), bulge=round(rv["bulge"], 3),
+                      eave_over=round(max(0.0, R - r_wall), 3))
+    if wall_h < MIN_WALL_H:
+        return _null(pid, fit, f"cap of revolution with only {wall_h:.2f} m of wall under it", Q)
+    return {"id": pid, "kit": "building.cone" if cone else "building.dome", "params": params, "parent": None,
+            "joint": "rigid", "symmetry": [], "fit": fit}
+
+
+def cap_parts(oid, R, P, planes, group_parts, ground, o, vi):
+    """The revolution fit on (a) every kit-null volume's points plus the unexplained roof points over it and (b)
+    clusters of roof points no volume explains (area >= min_part_m2; these need a wall under them).
+    -> ({null part id: new part}, [added parts], vi, roof points newly explained)."""
+    kit_pts = np.zeros(len(R), bool)
+    null_pts = np.zeros(len(R), bool)
+    for group, part in group_parts:
+        for k in group:
+            (kit_pts if part["kit"] else null_pts)[planes[k][2]] = True
+    claimed = np.zeros(len(R), bool)
+    replaced, added = {}, []
+    for group, part in group_parts:
+        if part["kit"]:
+            continue
+        idx = np.concatenate([planes[k][2] for k in group])
+        extra = np.flatnonzero(~kit_pts & ~null_pts & ~claimed)
+        h = _hull(R[idx, :2])
+        if h is not None and len(extra):
+            dep = -(R[extra, :2] @ h.equations[:, :2].T + h.equations[:, 2]).max(1)
+            extra = extra[dep >= -o["cell"]]
+        sel = np.r_[idx, extra]
+        rv, why = revolution_fit(R[sel], o)
+        if rv is not None:
+            new = revolution_part(part["id"], R[sel], P, ground, o, rv)
+            if new["kit"]:
+                replaced[part["id"]] = new
+                claimed[sel] = True
+                continue
+            why = new["fit"]["needs_review"]
+        part["fit"]["revolution"] = why
+    rest = np.flatnonzero(~kit_pts & ~null_pts & ~claimed)
+    if len(rest) >= o["min_plane_pts"]:
+        lab, n = grid_components(R[rest], o["cell"])
+        for c in range(1, n + 1):
+            sel = rest[lab == c]
+            if len(sel) < o["min_plane_pts"]:
+                continue
+            if o.get("sparse"):
+                area = hull_area(R[sel, :2])
+            else:
+                area = len(np.unique(np.floor(R[sel, :2] / o["cell"]).astype(np.int64), axis=0)) * o["cell"] ** 2
+            if area < o["min_part_m2"]:
+                continue
+            rv, _why = revolution_fit(R[sel], o)
+            if rv is None:
+                continue
+            new = revolution_part(f"{oid}_v{vi + 1}", R[sel], P, ground, o, rv, need_walls=True)
+            if new["kit"]:
+                vi += 1
+                added.append(new)
+                claimed[sel] = True
+    return replaced, added, vi, int((claimed & ~kit_pts & ~null_pts).sum())
+
+
 def attach_outshots(parts):
     """a shed whose high edge sits under a higher volume's eave and touches it is that volume's outshot."""
     vols = [p for p in parts if p["kit"]]
@@ -747,7 +1133,9 @@ def attach_outshots(parts):
             if q is p or q["kit"] == "building.shed":
                 continue
             d = math.hypot(pp["cx"] - q["params"]["cx"], pp["cy"] - q["params"]["cy"])
-            reach = (q["params"]["width"] + q["params"]["length"]) / 2 + pp["width"]
+            qp = q["params"]
+            size = 2 * qp["radius"] if "radius" in qp else (qp["width"] + qp["length"]) / 2
+            reach = size + pp["width"]
             if d < reach and q["fit"]["eave_z"] > p["fit"]["eave_z"] and (best is None or d < best[0]):
                 best = (d, q)
         if best:
@@ -804,7 +1192,7 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
     card["graph"] = {"planes": [{"id": k, "tilt_deg": round(tilt_deg(n), 1), "points": int(len(idx)),
                                  "normal": [round(float(v), 4) for v in n]} for k, (n, _d, idx) in enumerate(planes)],
                      "edges": edges}
-    used, vi, minor = 0, 0, []
+    used, vi, minor, group_parts = 0, 0, [], []
     for group in components(range(len(planes)), edges):
         idx = np.concatenate([planes[k][2] for k in group])
         if o.get("sparse"):
@@ -818,6 +1206,11 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
         part = volume_part(f"{oid}_v{vi}", R, P, planes, group, edges, ground, o)
         used += len(idx)
         card["parts"].append(part)
+        group_parts.append((group, part))
+    # caps of revolution: kit-null volumes and unexplained roof clusters (docs/research/roof-kit-primitives.md)
+    replaced, added, vi, extra = cap_parts(oid, R, P, planes, group_parts, ground, o, vi)
+    card["parts"] = [replaced.get(p["id"], p) for p in card["parts"]] + added
+    used += extra
     card["minor_patches"] = minor
     attach_outshots(card["parts"])
     card["needs_review"] += opposed_sheds(card["parts"], o)

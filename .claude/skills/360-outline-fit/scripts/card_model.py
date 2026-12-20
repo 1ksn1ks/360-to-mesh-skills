@@ -14,6 +14,9 @@ Refuses (exit 2): a card that is not approved, a part with kit null (a person mo
 printed), an existing --out without --force, an unreadable card. Exit 0 = written.
 The model sets CARD (the card path relative to model.py), so pf_fit.py takes the photo-side silhouette and the 3D
 audit from the card's volumes, and no SIL_Z0, so the silhouette cut follows ground.json.
+Kits: flat, shed/outshot, gable, hip, and (docs/research/roof-kit-primitives.md) pyramid, cone (N-gon or round,
+whole or partial) and dome (dome or onion cap on a shaft); round parts get camera-dependent outline edges
+(VIEW_PREFIXES, view_edges).
 numpy only (card_outline.py).
 """
 import argparse
@@ -36,7 +39,7 @@ disagree with the card, so the card goes back to review (docs/research/shell-fit
 import numpy as np
 
 try:
-    from card_outline import build_parts, part_of as _part_of
+    from card_outline import build_parts, part_of as _part_of, view_edges as _view_edges, view_prefixes
 except ImportError as exc:  # pf_fit.py, pf_critic.py and photo_index.py put 360-outline-fit/scripts on sys.path
     raise ImportError("card_outline.py (360-outline-fit/scripts) must be importable; run this model through "
                       "pf_fit.py, pf_critic.py or photo_index.py") from exc
@@ -49,10 +52,15 @@ PARAMS = [  # (name, card value, lo, hi)
 ]
 GROUP_W = {{"ground": 0.0, "roof_wall": 0.6}}
 NO_SCORE_GROUPS = {{"ground", "roof_wall"}}
+VIEW_PREFIXES = view_prefixes(PARTS)      # round shafts and cones: outline edges move with the camera
 
 
 def part_of(name):
     return _part_of(name)
+
+
+def view_edges(P, C, f):
+    return _view_edges(PARTS, P, C)
 
 
 def pose(P):

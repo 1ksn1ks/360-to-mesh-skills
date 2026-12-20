@@ -14,7 +14,7 @@ Research: docs/research/shell-fit-rootcause.md
     clip_plane(poly, n, c)                 -> the part of a planar polygon on the kept side
     ground_rise(G, xy)                     -> metres the ground plane rises across xy
     find_card(model_path, M, explicit)     -> structure.json path or None
-    card_prisms(card)                      -> ([(cx, cy, yaw_deg, hx, hy, ztop)], None) or ([], reason)
+    card_prisms(card)                      -> ([(plan outline, ztop)], why, skipped part ids)
     in_card(prisms, A)                     -> bool per point
     cloud_audit(Fw, pts)                   -> {"n", "outside", "outside_max_m", "outside_dx", "outside_dy",
                                                "above", "above_max_m", "tol_m"}
@@ -176,33 +176,48 @@ def find_card(model_path, M=None, explicit=None):
 
 
 def card_prisms(card):
-    """One selection prism per card part: (cx, cy, yaw_deg, half length, half width, top z), each grown by the part's
-    overhangs + MARGIN, the top by TOP_MARGIN. ([], reason) when a part has no kit numbers."""
+    """Selection regions from the card: ([(convex plan outline CCW (K x 2), top z)], why, skipped ids).
+
+    A part with kit numbers: its roof outline in plan (card_outline.plan_outline: a rectangle with its overhangs, the
+    eave outline of a pyramid / N-gon / round cone or dome) and top = part_top + TOP_MARGIN. A kit null part: the
+    outline and top its points were found in (fit.outline, fit.z_top; structure_card writes them). in_card grows the
+    outline by MARGIN. Parts with neither are listed in `skipped` and pf_fit selects their points by the model's hull,
+    so one unsupported part no longer drops the card for the others (docs/research/roof-kit-primitives.md R2).
+    why is None when there is at least one region."""
     import card_outline
+    from pflib import convex_hull_2d
     parts = (card or {}).get("parts") or []
     if not parts:
-        return [], "the card has no parts"
-    out = []
+        return [], "the card has no parts", []
+    out, skipped, why = [], [], []
     for p in parts:
         try:
             v = card_outline.part_values(p, card)
+            poly, top = card_outline.plan_outline(v), card_outline.part_top(v) + TOP_MARGIN
         except (KeyError, TypeError, ValueError) as exc:
-            return [], "part {} has no kit numbers ({})".format(p.get("id"), exc)
-        ox, oy = card_outline.overhangs(v)
-        out.append((v["cx"], v["cy"], v["yaw_deg"], v["length"] / 2 + ox + MARGIN, v["width"] / 2 + oy + MARGIN,
-                    card_outline.part_top(v) + TOP_MARGIN))
-    return out, None
+            f = p.get("fit") or {}
+            if len(f.get("outline") or []) >= 3 and f.get("z_top") is not None:
+                poly, top = np.asarray(f["outline"], float), float(f["z_top"]) + TOP_MARGIN
+            else:
+                skipped.append(str(p.get("id")))
+                why.append("part {} has no kit numbers ({})".format(p.get("id"), exc))
+                continue
+        hull = convex_hull_2d(poly)
+        if len(hull) < 3:
+            skipped.append(str(p.get("id")))
+            why.append("part {} has no plan area".format(p.get("id")))
+            continue
+        out.append((np.asarray(hull, float), float(top)))
+    return out, (None if out else "; ".join(why)), skipped
 
 
 def in_card(prisms, A):
+    """points inside any region: within MARGIN of its plan outline and not above its top."""
+    from pflib import in_convex
     A = np.asarray(A, float).reshape(-1, 3)
     ins = np.zeros(len(A), bool)
-    for cx, cy, yaw, hx, hy, ztop in prisms:
-        y = math.radians(yaw)
-        dx, dy = A[:, 0] - cx, A[:, 1] - cy
-        u = dx * math.cos(y) + dy * math.sin(y)
-        w = -dx * math.sin(y) + dy * math.cos(y)
-        ins |= (np.abs(u) <= hx) & (np.abs(w) <= hy) & (A[:, 2] <= ztop)
+    for hull, ztop in prisms:
+        ins |= in_convex(hull, A[:, :2], MARGIN) & (A[:, 2] <= ztop)
     return ins
 
 

@@ -446,8 +446,15 @@ CASES = {
     "flat": lambda: K.flat_house("B01", 1, 1, 10, 12.0, 8.0, 6.0),
     "planefit": lambda: K.from_planefit("B01", {"yaw": 12.0, "ox": 10.0, "oy": 5.0, "hu": 4.0, "hv": 2.5, "ze": 3.4,
                                                 "zr": 5.0, "ov": 0.3, "og": 0.3, "rt": 0.15}, ground_z=0.4),
+    # spec 010 (docs/research/roof-kit-primitives.md): apex and cap kits, rotated, through the same rules
+    "pyramid": lambda: K.pyramid_house("B01", 2, 1, 20, 8.0, 6.0, 3.0, 3.5),
+    "cone8": lambda: K.cone_house("B01", 0, 0, 10, 3.0, 4.0, 3.0, sides=8),
+    "apse": lambda: K.cone_house("B01", 0, 0, 35, 2.5, 3.0, 2.0, sides=8, arc_deg=180),
+    "spire": lambda: K.cone_house("B01", 0, 0, 0, 2.0, 12.0, 6.0, sides=0),
+    "dome": lambda: K.dome_house("B01", 0, 0, 0, 3.0, 10.0, 3.0),
+    "onion": lambda: K.dome_house("B01", 0, 0, 15, 2.0, 12.0, 3.5, sides=8, bulge=1.4, eave_over=0.2),
 }
-K.hip_case = lambda: K.gutters("B01", K.gable_house("B01", 0, 0, -20, 11.0, 7.0, 3.0, 30, hip=True))
+K.hip_case =lambda: K.gutters("B01", K.gable_house("B01", 0, 0, -20, 11.0, 7.0, 3.0, 30, hip=True))
 for name, make in CASES.items():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     make()
@@ -461,7 +468,7 @@ def test_roof_kit(bl, tmp):
     tmp.mkdir(parents=True)
     out = blender_run(bl, None, KIT, tmp, SK / "360-staged-modelling" / "scripts")
     names = out.split("KIT_OK ", 1)[1].split()[0].split(",") if "KIT_OK " in out else []
-    check(len(names) == 7, f"seven kit cases built ({names})")
+    check(len(names) == 13, f"thirteen kit cases built ({names})")
     for n in names:
         rc, rep, txt = mesh_check(bl, tmp / f"k_{n}.blend", "--building-id", "b01")
         ridges = rep.get("logic", {}).get("roof_info", {}).get("ridges", [])

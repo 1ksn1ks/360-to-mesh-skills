@@ -28,7 +28,27 @@ import kit_checkers  # noqa: E402
 DEFAULTS = {"len_m": 0.6, "yaw_deg": 8.0, "z_m": 0.4, "pitch_deg": 4.0, "pad_m": 0.5}
 PREFIX = "card_check passed objects:"
 EXPECT_SLOPED = {"building.gable": 2, "building.hip": 4, "building.shed": 1, "building.outshot": 1,
-                 "building.flat": 0}
+                 "building.flat": 0, "building.pyramid": 4}
+APEX = ("building.pyramid", "building.cone", "building.dome")      # geometry from kit_shapes (roof_kit's own lists)
+
+
+def _shape(cp):
+    """kit_shapes result for an apex/cap part (pyramid, cone, dome), or None."""
+    if cp.get("kit") not in APEX:
+        return None
+    import kit_shapes
+    kind = kit_shapes.kind_of(cp["kit"])
+    return kit_shapes.shapes(kind, kit_shapes.values(kind, cp["params"]))
+
+
+def _expected_faces(cp, sh):
+    """sloped roof faces the kit builds: pyramid 4, N-gon cone one per facet; None = not counted (a round cone's or a
+    dome's segments are not separate planes in the photos)."""
+    if cp["kit"] in EXPECT_SLOPED:
+        return EXPECT_SLOPED[cp["kit"]]
+    if cp["kit"] == "building.cone" and not sh["round"]:
+        return sum(1 for b in sh["back"] if not b)
+    return None
 
 
 def parse(argv):
@@ -48,11 +68,14 @@ def parse(argv):
     return a
 
 
-def _rect(p):
-    """part params -> centre, unit axes, half extents of the roof rectangle."""
+def _rect(p, sh=None):
+    """part params -> centre, unit axes, half extents of the roof rectangle (apex kits: around their eave outline)."""
     pr = p["params"]
     yaw = math.radians(pr.get("yaw_deg", 0.0))
     ax, ay = (math.cos(yaw), math.sin(yaw)), (-math.sin(yaw), math.cos(yaw))
+    if sh is not None:
+        return ((pr["cx"], pr["cy"]), ax, ay, max(abs(x) for x, _ in sh["outline"]),
+                max(abs(y) for _, y in sh["outline"]))
     ov = pr.get("eave_over", 0.0)
     hl = pr["length"] / 2 + max(ov, pr.get("gable_over", 0.0))
     hw = pr["width"] / 2 + ov
@@ -94,7 +117,18 @@ def check_card(card, parts, stage="all", o=None, allow_pending=False):
         if entry is None or entry["card"] != "card_check":
             fails.append(f"{pid}: no card checker registered for kit {kit} (kit_checkers.REGISTRY)")
             continue
-        pr, rect = cp["params"], _rect(cp)
+        pr = cp["params"]
+        try:
+            sh = _shape(cp)
+        except (KeyError, TypeError, ValueError) as exc:
+            fails.append(f"{pid}: card numbers do not make a {kit} ({exc})")
+            continue
+        rect = _rect(cp, sh)
+        if sh is not None:                                   # the kit's own wall outline extents
+            want_len = max(x for x, _ in sh["ring"]) - min(x for x, _ in sh["ring"])
+            want_wid = max(y for _, y in sh["ring"]) - min(y for _, y in sh["ring"])
+        else:
+            want_len, want_wid = pr["length"], pr["width"]
         mine = []
         part_fail = []
         if stage in ("shell", "all"):
@@ -111,17 +145,15 @@ def check_card(card, parts, stage="all", o=None, allow_pending=False):
                         us.append(u_)
                         vs.append(v_)
                 length, width = max(us) - min(us), max(vs) - min(vs)
-                if abs(length - pr["length"]) > o["len_m"] or abs(width - pr["width"]) > o["len_m"]:
-                    if abs(width - pr["length"]) <= o["len_m"] and abs(length - pr["width"]) <= o["len_m"]:
+                if abs(length - want_len) > o["len_m"] or abs(width - want_wid) > o["len_m"]:
+                    if abs(width - want_len) <= o["len_m"] and abs(length - want_wid) <= o["len_m"]:
                         part_fail.append(f"{pid}: walls turned 90 deg against the card (length {length:.2f} along "
                                          f"the card's width)")
                     else:
                         part_fail.append(f"{pid}: wall footprint {length:.2f} x {width:.2f} m, card "
-                                         f"{pr['length']:.2f} x {pr['width']:.2f} m (max diff {o['len_m']:g} m)")
-                want_top = ground + pr["wall_h"]
-                if kit == "building.flat":
-                    want_top = None                                  # parapet height is a free detail
-                if want_top is not None and top < want_top - o["z_m"]:
+                                         f"{want_len:.2f} x {want_wid:.2f} m (max diff {o['len_m']:g} m)")
+                want_top = pr.get("ground_z", ground) + pr["wall_h"]
+                if top < want_top - o["z_m"]:
                     part_fail.append(f"{pid}: walls end at z {top:.2f}, card wall plate {want_top:.2f}")
                 mine += [w.name for w in ws]
         if stage in ("roof", "all"):
@@ -130,18 +162,47 @@ def check_card(card, parts, stage="all", o=None, allow_pending=False):
             flat = [pl for r in roofs for pl in rl.planes_of(r, 1.0)
                     if pl.n.z > 0.996 and _inside(_centroid(pl), rect, o["pad_m"])]
             faces = _distinct_faces(pls)
-            want = EXPECT_SLOPED[kit]
-            if len(faces) != want:
+            want = _expected_faces(cp, sh)
+            if want is None:                                 # round cone / dome: the cap is there and as high
+                mine_r = [r for r in roofs if _inside(((r.lo.x + r.hi.x) / 2, (r.lo.y + r.hi.y) / 2), rect, o["pad_m"])]
+                if not mine_r:
+                    part_fail.append(f"{pid}: no roof inside the card footprint ({kit})")
+                else:
+                    top = max(r.hi.z for r in mine_r)
+                    want_z = pr.get("ground_z", ground) + sh["top"]
+                    if abs(top - want_z) > o["z_m"]:
+                        part_fail.append(f"{pid}: roof top at z {top:.2f}, card {kit} top {want_z:.2f} (max diff "
+                                         f"{o['z_m']:g})")
+                    mine += [r.name for r in mine_r]
+            elif len(faces) != want:
                 kind = {0: "flat", 1: "mono-pitch", 2: "gable", 4: "hip"}.get(len(faces), f"{len(faces)}-plane")
                 part_fail.append(f"{pid}: roof is {kind} ({len(faces)} sloped face(s)), card says {kit} "
                                  f"({want}): " + ", ".join(sorted({pl.part.name for pl in pls})))
             elif want == 0 and not flat:
                 part_fail.append(f"{pid}: card says flat roof, no level roof face found")
-            if want and faces:
+            elif want == 0 and (cp.get("fit") or {}).get("ridge_z") is not None:
+                # the card measured the flat roof's top: the built slab (+ a reviewed parapet) reaches it, no higher
+                # (roof-kit-primitives R3: a 0.25 m slab + 0.6 m parapet stood 0.76 m above the card)
+                tops = [q.hi.z for q in parts if q.role != "detail"
+                        and _inside(((q.lo.x + q.hi.x) / 2, (q.lo.y + q.hi.y) / 2), rect, o["pad_m"])]
+                rz = cp["fit"]["ridge_z"]
+                if tops and abs(max(tops) - rz) > o["z_m"]:
+                    part_fail.append(f"{pid}: flat roof top at z {max(tops):.2f}, card measured {rz:.2f} (max diff "
+                                     f"{o['z_m']:g}; slab {pr.get('slab', 0.15):g} m, parapet "
+                                     f"{pr.get('parapet_h', 0.0):g} m)")
+            if want and faces and (sh is None or len(faces) == want):
                 pitch = sum(f.pitch for f in faces) / len(faces)
-                if abs(pitch - pr["pitch_deg"]) > o["pitch_deg"]:
-                    part_fail.append(f"{pid}: pitch {pitch:.1f} deg, card {pr['pitch_deg']:.1f} (max diff "
+                card_pitch = (sum(sh["pitch_deg"]) / len(sh["pitch_deg"]) if sh is not None and sh["pitch_deg"]
+                              else pr["pitch_deg"])
+                if abs(pitch - card_pitch) > o["pitch_deg"]:
+                    part_fail.append(f"{pid}: pitch {pitch:.1f} deg, card {card_pitch:.1f} (max diff "
                                      f"{o['pitch_deg']:g})")
+                if sh is not None:
+                    top = max(f.zmax for f in faces)
+                    want_z = pr.get("ground_z", ground) + sh["top"]
+                    if abs(top - want_z) > o["z_m"]:
+                        part_fail.append(f"{pid}: roof apex at z {top:.2f}, card {kit} apex {want_z:.2f} (max diff "
+                                         f"{o['z_m']:g})")
                 if kit in ("building.gable", "building.hip") and len(faces) >= 2:
                     big = sorted(faces, key=lambda f: -f.area)[:2]
                     rx = big[0].n.cross(big[1].n)

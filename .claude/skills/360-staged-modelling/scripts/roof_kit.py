@@ -243,6 +243,55 @@ def flat_house(bid, cx, cy, yaw_deg, length, width, wall_h, ground_z=0.0, slab=0
                  ground_z=origin, collection=collection, terrain=terrain, building_id=building_id or bid)
 
 
+
+
+def _apex_part(kind, bid, cx, cy, yaw_deg, size, v, ground_z, part, wall_mat, roof_mat, collection, terrain,
+               building_id):
+    """walls + roof of a pyramid / cone / dome part from kit_shapes (the outline model uses the same lists)."""
+    import kit_shapes
+    z0, plate, _corners = _seat(cx, cy, yaw_deg, size[0], size[1], v["wall_h"], ground_z, terrain, building_id or bid)
+    v = dict(v, wall_h=plate)                    # on a slope: seated on the lowest base, plate above the highest
+    sh = kit_shapes.shapes(kind, v)
+    m = _frame(cx, cy, yaw_deg, z0)
+    pre = f"{bid}_{part}"
+    w = _solid(pre + "walls", *sh["walls"], m, wall_mat, collection)
+    r = _solid(pre + "roof", *sh["roof"], m, roof_mat, collection)
+    return House(bid=bid, kind=kind, matrix=m, wall_h=plate, ridge_z=sh["top"], eave_z=sh.get("eave_z", plate),
+                 ground_z=z0, objects=[w, r], collection=collection, terrain=terrain, building_id=building_id or bid,
+                 shapes=sh, **{k: v[k] for k in v if k not in ("wall_h",)})
+
+
+def pyramid_house(bid, cx, cy, yaw_deg, length, width, wall_h, roof_h, ground_z=0.0, eave_over=0.35, slab=0.15,
+                  part="", wall_mat=None, roof_mat=None, collection=None, terrain=None, building_id=None):
+    """box walls + a pyramid roof: four facets meet at one apex roof_h above the plate (no ridge). The eave outline
+    is the wall outline scaled about the apex (eave_over on the long sides), so facets stay planar and the eave level.
+    A square tower with a pyramid cap is this with a tall wall_h."""
+    v = dict(length=length, width=width, wall_h=wall_h, roof_h=roof_h, eave_over=eave_over, slab=slab)
+    return _apex_part("pyramid", bid, cx, cy, yaw_deg, (length, width), v, ground_z, part, wall_mat, roof_mat,
+                      collection, terrain, building_id)
+
+
+def cone_house(bid, cx, cy, yaw_deg, radius, wall_h, roof_h, ground_z=0.0, sides=0, arc_deg=360.0, eave_over=0.35,
+               slab=0.15, part="", wall_mat=None, roof_mat=None, collection=None, terrain=None, building_id=None):
+    """N-gon (sides >= 3) or round (sides 0) walls + a roof whose facets meet at one apex above the axis. radius is
+    the axis-to-wall distance. arc_deg < 360 builds part of the polygon (an apse or bay against its parent): the back
+    faces are vertical and the back wall rises to the apex like a gable. yaw_deg points at the middle of the arc."""
+    v = dict(radius=radius, sides=sides, arc_deg=arc_deg, wall_h=wall_h, roof_h=roof_h, eave_over=eave_over, slab=slab)
+    d = 2.0 * (radius + eave_over)
+    return _apex_part("cone", bid, cx, cy, yaw_deg, (d, d), v, ground_z, part, wall_mat, roof_mat, collection,
+                      terrain, building_id)
+
+
+def dome_house(bid, cx, cy, yaw_deg, radius, wall_h, cap_h, ground_z=0.0, sides=0, bulge=1.0, eave_over=0.0, part="",
+               wall_mat=None, roof_mat=None, collection=None, terrain=None, building_id=None):
+    """N-gon or round shaft + a closed cap of revolution from the plate up: bulge 1 = dome (a hemisphere stretched to
+    cap_h), bulge > 1 = onion (swells above a neck of radius + eave_over). A tower is a tall wall_h."""
+    v = dict(radius=radius, sides=sides, wall_h=wall_h, cap_h=cap_h, bulge=bulge, eave_over=eave_over)
+    d = 2.0 * radius
+    return _apex_part("dome", bid, cx, cy, yaw_deg, (d, d), v, ground_z, part, wall_mat, roof_mat, collection,
+                      terrain, building_id)
+
+
 def gutters(bid, house, sides=(-1, 1), size=0.12, pipe=0.08, mat=None):
     """a gutter under each eave edge of a gable/hip/lean-to house and a downpipe at both ends of it, to the ground."""
     if house.kind not in ("gable", "hip", "lean_to"):
@@ -287,7 +336,9 @@ def from_planefit(bid, P, ground_z, kind="gable", **kw):
                        slab=P.get("rt", 0.15), hip=kind == "hip", terrain=terrain, building_id=building_id, **kw)
 
 
-KITS = ("building.gable", "building.hip", "building.shed", "building.outshot", "building.flat")
+KITS = ("building.gable", "building.hip", "building.shed", "building.outshot", "building.flat", "building.pyramid",
+        "building.cone", "building.dome")
+FLAT_SLAB = 0.15        # structure_card DEFAULTS["slab"]: the card measures the flat roof top as plate + this
 
 
 def from_card(card, collection=None, wall_mat=None, roof_mat=None, terrain=None, building_id=None):
@@ -321,8 +372,23 @@ def from_card(card, collection=None, wall_mat=None, roof_mat=None, terrain=None,
             built[p["id"]] = lean_to_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
                                            pr["wall_h"], pr["pitch_deg"], ground_z=gz, **kw, **common)
         elif kit == "building.flat":
+            # the card's own slab and parapet (structure_card: roof top = plate + slab, no parapet unless reviewed);
+            # flat_house's 0.25 m slab + 0.6 m parapet defaults stood 0.76 m above the card (roof-kit-primitives R3)
             built[p["id"]] = flat_house(bid, pr["cx"], pr["cy"], pr["yaw_deg"], pr["length"], pr["width"],
-                                        pr["wall_h"], ground_z=gz, **common)
+                                        pr["wall_h"], ground_z=gz, slab=pr.get("slab", FLAT_SLAB),
+                                        parapet_h=pr.get("parapet_h", 0.0), **common)
+        elif kit == "building.pyramid":
+            kw = {k: pr[k] for k in ("eave_over", "slab") if k in pr}
+            built[p["id"]] = pyramid_house(bid, pr["cx"], pr["cy"], pr.get("yaw_deg", 0.0), pr["length"], pr["width"],
+                                           pr["wall_h"], pr["roof_h"], ground_z=gz, **kw, **common)
+        elif kit == "building.cone":
+            kw = {k: pr[k] for k in ("eave_over", "slab", "sides", "arc_deg") if k in pr}
+            built[p["id"]] = cone_house(bid, pr["cx"], pr["cy"], pr.get("yaw_deg", 0.0), pr["radius"], pr["wall_h"],
+                                        pr["roof_h"], ground_z=gz, **kw, **common)
+        elif kit == "building.dome":
+            kw = {k: pr[k] for k in ("eave_over", "sides", "bulge") if k in pr}
+            built[p["id"]] = dome_house(bid, pr["cx"], pr["cy"], pr.get("yaw_deg", 0.0), pr["radius"], pr["wall_h"],
+                                        pr["cap_h"], ground_z=gz, **kw, **common)
         else:
             skipped.append(p["id"])
     return built, skipped

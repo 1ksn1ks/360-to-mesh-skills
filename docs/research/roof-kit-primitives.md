@@ -98,6 +98,18 @@ shell agree with each other but not with the card. `card_check` hides it: it ski
 has no roof-top check for them (`card_check.py:122-123`). The fix fits in this pass, because the same four files
 change: the card already writes the 0.15 m it assumes, and the builder only has to use it.
 
+### R4. A wrong card volume passes on the other volumes' median (found while writing the multi-volume test)
+
+`pf_fit.py` `evaluate` passes a frame when the median distance of ALL visible model edge samples is <= 4 px
+(`r["pass"]`, the line after the per-part loop). On a building with several card volumes a tower whose edges are a
+minority of the samples can be 1.5 m off (about 30 px at 35 m with fx 760) and the frame still passes; the card's
+own regions follow the wrong card, so the cloud silhouette hides it too. Fix: for a model from the card
+(`FROM_CARD`) every card volume with at least `PART_MIN_SAMPLES` (10, the count pf_fit already needs to report a
+part: 20 px of outline at 2 px steps) visible scored samples must meet the same 4 px edge limit on its own
+(`volumes_bad` in each record; fit_diag names the volume). No new number. Hand-written models keep the old rule
+(their parts can be small details). Known-bad test: tests/test_roof_kit_primitives.py (tower 1.5 m low, dome
+1.5 m sideways: the volume is named).
+
 ## 2. Prior art
 
 Licences were read from each project's own LICENSE file on 2026-12-20.
@@ -156,14 +168,15 @@ Geometry (one module, `360-staged-modelling/scripts/kit_shapes.py`, pure Python,
 ### Card (structure_card.py, from the cloud)
 
 1. **Apex test before the hip test.** This applies to an all-sloped group of N ≥ 3 planes with no valley.
-   - Solve the least-squares common point x* of the planes. Accept when max_k |n_k·x* + d_k| ≤ 2 × `ransac_thr`:
-     every plane is fitted to points within ±`ransac_thr`, so the true apex lies within that band of each fitted
-     plane, on either side.
+   - Solve the least-squares common point x* of the planes. Accept when max_k |n_k·x* + d_k| ≤ `ransac_thr`: the
+     apex must be an inlier of every plane, in the same band each plane was fitted to.
    - x* must also lie within one cell of the group's plan hull and no lower than the group's 98th-percentile
      height − `ransac_thr`.
-   - A hip roof with ridge length ℓ misses one common point by about (ℓ/2)·sin(pitch). For ℓ ≥ 1 m and pitch ≥ 30°
-     that is ≥ 0.25 m > 0.24 m, so real hips stay hips. A hip with a shorter ridge is a pyramid within what the
-     cloud can measure.
+   - A hip roof with ridge length ℓ: two planes hold the ridge, and the two end planes pass ℓ/2 beyond the ridge
+     centre. The best common point therefore misses all four by (ℓ/4)·sin(pitch). That is > 0.12 m for ℓ > 0.96 m
+     at 30° (shorter for steeper roofs), so a hip with a measurable ridge stays a hip. A hip with a shorter ridge is
+     a pyramid within what the cloud can measure.
+     (Corrected while implementing: the first draft said (ℓ/2)·sin(pitch) and a 2 × `ransac_thr` band.)
 2. **Pyramid or cone.**
    - Pyramid: N = 4, two pairs of opposite normals (horizontal directions within 20° of opposite, the same cosine
      −0.94 `ridge_ok` uses) and the pairs 90° ± 20° apart. Then yaw = the azimuth of one pair. Length, width and
@@ -172,9 +185,10 @@ Geometry (one module, `360-staged-modelling/scripts/kit_shapes.py`, pure Python,
    - Cone: the facet azimuths are sorted, and step = the median gap. Every gap must be a whole number of steps
      ± 20°, and `sides` = round(360/step) must lie in 3..12. Otherwise the group goes to the revolution fit (a round
      cone found as uneven facets).
-   - Whole or partial: a whole polygon has the apex inside the roof points' plan hull by more than half the roof
-     radius. A partial one has it within one cell of the hull boundary (an apse's apex sits on its back wall).
-     Partial arc = facets × step; yaw = the circular mean of the facet azimuths.
+   - Whole or partial: when facets are missing (a gap of more than one step) and the apex lies within one cell of
+     the roof points' plan hull boundary, the polygon is partial (an apse's apex sits on its back wall). Arc =
+     360° − largest gap + one step; yaw = the middle of the arc. Otherwise it is whole, and a missing facet was only
+     unseen.
    - Radius: the median, over facade points in the arc, of max_k (p − axis)·u_k (the support function of the convex
      polygon equals `radius` on its walls). It needs ≥ 50 facade points, the existing `wall_ok` floor. Otherwise use
      the roof's support function at the 98th percentile − `default_overhang`.
@@ -184,14 +198,22 @@ Geometry (one module, `360-staged-modelling/scripts/kit_shapes.py`, pure Python,
      `scipy.optimize.least_squares` (soft-L1) to the meridian-plane distance from each point to the profile polyline
      (Pottmann & Randrup 1998). The start comes from the cluster's top points and percentiles.
    - Families: cone r = R(1 − s), dome (bulge 1), onion (bulge in (1, 1.6]).
-   - Choice: the fewest free values whose RMS ≤ `ransac_thr` (the inlier distance a plane must meet). Between cone
-     and dome, the lower RMS wins. The onion is taken only when neither passes.
-   - Accept when the points cover ≥ 270° of azimuth in 30° bins (the axis is fixed only by points on opposite
-     sides), or the axis lies on the hull boundary (partial: a round apse, arc = covered azimuth rounded to 15°).
-     Also require R ≥ 2 cells (a narrower cap is a finial: minor) and h ≥ 2 × `ransac_thr`.
+   - Choice: the fewest free values whose inliers (within `ransac_thr`, the plane inlier band) explain
+     `min_explained` (0.6) of the points. That is the same share a whole card must explain. Between cone and dome,
+     the larger share wins. The onion is taken only when neither passes.
+   - Acceptance, all required:
+     - The inliers cover ≥ 270° of azimuth in 30° bins (the axis is fixed only by points on opposite sides). The
+       exception is a cone whose axis lies within one cell of the points' hull boundary: it is partial (a round apse),
+       with arc = the covered azimuth rounded to 15°.
+     - They span ≥ 3 of the 4 quarters of the cap height. A ring of eave points is not a cap.
+     - R ≥ 2 cells (a narrower cap is a finial: minor) and h ≥ 2 × `ransac_thr`.
+     - At least `MIN_WALL_H` (1 m) of wall stands under the cap.
+     - A cap found in a leftover cluster, not in a kit null volume, needs a wall seen under it (≥ 50 facade points
+       around the axis). A cap no wall stands under is a tree crown or clutter, not a building volume.
    - Kit: a cone becomes `building.cone` with `sides` 0. A dome or onion becomes `building.dome`, with `wall_h` =
      z_b − ground and `cap_h` = h.
-   - A null part whose points mostly (≥ 50 %) fall in an accepted cluster is replaced by it.
+   - A kit null volume is fitted on its own points plus the unexplained roof points over its plan hull. If the fit
+     is accepted, the cap replaces it.
 4. **Flat.** It keeps wall_h = ridge_z − ground − slab and now writes `slab` (0.15) and `parapet_h` (0.0) into its
    params. A reviewer who sees a parapet sets `parapet_h` and lowers `wall_h` by the same amount.
 
@@ -235,8 +257,8 @@ points.
 
 ### Thresholds (none new and none tuned)
 
-- 2 × `ransac_thr`: the apex band.
-- `ransac_thr`: the revolution RMS.
+- `ransac_thr`: the apex band and the revolution inlier band.
+- `min_explained` (0.6): the revolution inlier share.
 - 20° (cos −0.94, `ridge_ok`): azimuth tolerance.
 - 50 facade points (`wall_ok`).
 - `min_part_m2`, `default_overhang`, cell: structure_card DEFAULTS.

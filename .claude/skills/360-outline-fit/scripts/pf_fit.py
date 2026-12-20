@@ -16,7 +16,8 @@ frames at once; re-match with the next, smaller search radius.
 Score per frame: edge = median distance of the visible model edge samples to the nearest photo Canny edge of the same
 orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from the point cloud, or from your own
 masks (--sil-dir DIR/<frame>.png, white = building).
-PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok).
+PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok); a model from the card (FROM_CARD) also needs every
+card volume with >= 10 visible samples at <= 4 px on its own (`volumes_bad`; docs/research/roof-kit-primitives.md).
 Photo-side silhouette (sil_ref.py, docs/research/shell-fit-rootcause.md): the building's points come from the
 structure card's volumes (--card, the model's CARD, or structure.json in the building folder; else the model's hull
 + 0.3 m, with the reason logged). They are cut 0.3 m above the sloped ground.json plane (a flat SIL_Z0 / --sil-z0
@@ -69,6 +70,7 @@ import sil_ref  # noqa: E402
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
 ZS = 4                                   # occlusion z-buffer cell (px)
+PART_MIN_SAMPLES = 10                    # visible edge samples (2 px apart) before a part or card volume is scored alone
 GROUPS = ["verge", "eave", "fascia", "ridge", "hip", "valley", "wall_corner", "wall_top", "roof_wall", "ground", "chimney",
           "plinth_top", "flashing", "gutter", "downpipe", "window", "cornice", "cap", "skylight", "post", "step", "railing"]
 BR_WIN, BR_DENS, BR_COH, BR_FRAC, BR_OVL, BR_MIS = 15, 0.22, 0.32, 0.03, 9, 0.30
@@ -235,18 +237,22 @@ class Fit:
                      f"ground rises {self.rise:.2f} m across the footprint (more than the {sil_ref.CUT_H} m cut "
                      "height): uphill ground points join the photo-side silhouette. Drop SIL_Z0 so the cut follows "
                      "ground.json (docs/research/shell-fit-rootcause.md)")
-        self.prisms = []
+        self.prisms, self.card_skipped = [], []
         card_path = None if (a.no_card or a.sil_legacy) else sil_ref.find_card(a.model, M, a.card)
         if a.card and not card_path:
             raise SystemExit(f"pf_fit: --card {a.card} not found")
         if card_path:
             try:
                 card = json.load(open(card_path, encoding="utf-8"))
-                self.prisms, why = sil_ref.card_prisms(card)
+                self.prisms, why, self.card_skipped = sil_ref.card_prisms(card)
             except (OSError, ValueError) as exc:
                 why = f"unreadable ({exc})"
             if self.prisms:
-                self.ref.update(ref="card", card=os.path.basename(card_path))
+                # parts the card cannot describe (kit null, no recorded outline) add the model's hull for their
+                # points; every other part keeps the card's region and the 3D audit (roof-kit-primitives R2)
+                self.ref.update(ref="card+hull" if self.card_skipped else "card", card=os.path.basename(card_path))
+                if self.card_skipped:
+                    self.ref["skipped"] = list(self.card_skipped)
             else:
                 self.ref["why"] = f"{card_path}: {why}"
             if not getattr(M, "FROM_CARD", False):
@@ -288,6 +294,10 @@ class Fit:
         if self.prisms:                              # the card's volumes: independent of the model (R2)
             ins = cut_ok & sil_ref.in_card(self.prisms, A)
             src = f"the card's {len(self.prisms)} volume(s) ({self.ref['card']})"
+            if self.card_skipped:                    # parts with no card region: the model's hull for those only
+                zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
+                ins |= cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
+                src += f" + the model's hull for {', '.join(self.card_skipped)} (no kit numbers, no recorded outline)"
         else:                                        # the model's own hull: cannot show a model too small (R2)
             zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
             ins = cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
@@ -721,9 +731,21 @@ class Fit:
             parts = np.array([M.part_of(n) for n in sm["names"]])
             for pn in np.unique(parts[m]):
                 k = m & (parts == pn)
-                if k.sum() >= 10:
+                if k.sum() >= PART_MIN_SAMPLES:
                     r["parts"][pn] = [round(float(np.median(dor[k])), 2), int(k.sum()), round(float((dor[k] <= 4).mean()), 3)]
-            r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok)
+            # spec 010: a model from the card is one measured solid per card volume, so each volume meets the edge
+            # limit on its own visible edges (the same 4 px; a volume needs the 10 samples a part needs above to be
+            # reported). Without this a wrong small volume passes on the other volumes' median
+            # (docs/research/roof-kit-primitives.md R4).
+            r["volumes_bad"] = []
+            if getattr(M, "FROM_CARD", False):
+                vols = np.array([n.split("_", 1)[0] for n in sm["names"]])
+                for vn in np.unique(vols[m]):
+                    k = m & (vols == vn)
+                    if k.sum() >= PART_MIN_SAMPLES and float(np.median(dor[k])) > a.edge_ok:
+                        r["volumes_bad"].append([str(vn), round(float(np.median(dor[k])), 2), int(k.sum())])
+            r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok
+                             and not r["volumes_bad"])
             r["why"] = fit_diag.frame_why(r)
             r["edges"] = {nm: round(float(np.median(dor[m & (sm["names"] == nm)])), 2)
                           for nm in np.unique(sm["names"][m]) if (m & (sm["names"] == nm)).sum() >= 5}
@@ -764,7 +786,8 @@ class Fit:
         self.log(f"[{tag}] frames {len(res)} PASS {npass} | edge med-of-med {np.median(em):.2f} max {max(em):.2f} | "
                  f"IoU min {min(io):.3f} med {np.median(io):.3f}")
         for nm, r in res.items():
-            self.log(f"   {nm:24s} edge {r['edge_med']} px  IoU {r['iou']}  {'PASS' if r['pass'] else 'FAIL'}")
+            bad = "".join(" | volume {} edge {} px ({} samples)".format(*q) for q in r.get("volumes_bad") or [])
+            self.log(f"   {nm:24s} edge {r['edge_med']} px  IoU {r['iou']}  {'PASS' if r['pass'] else 'FAIL'}{bad}")
         for pn in sorted({p for r in res.values() for p in r["parts"]}):
             v = [r["parts"][pn] for r in res.values() if pn in r["parts"]]
             med = [q[0] for q in v]
