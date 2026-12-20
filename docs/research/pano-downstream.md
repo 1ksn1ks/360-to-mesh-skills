@@ -1,6 +1,6 @@
 # Downstream support for the panorama rig georeference
 
-Status: implemented on branch `pano-downstream` (CI pending)
+Status: implemented in `cd016c8` (CI run 50620427490 green, all 6 jobs); not yet run on a real model
 Fix attempts: 1 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Attempt 1 (CI run 50619812671, `34de19c`). Both new steps failed, for two reasons:
