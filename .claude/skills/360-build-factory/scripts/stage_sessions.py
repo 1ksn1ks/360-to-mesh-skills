@@ -46,7 +46,8 @@ DEFAULT_STAGES = [
      "skills": ["360-outline-fit#1. Point-cloud cross-sections FIRST", "360-outline-fit#2. Per-building local ground plane",
                 "360-outline-fit#3. Compass & neighbor check (before building)", "360-outline-fit#1b. Structure card BEFORE model.py"],
      "checks": ["card"]},
-    {"name": "shell", "goal": "Outline fit from the approved card (model.py with the card's volumes, pf_fit.py, "
+    {"name": "shell", "goal": "Outline fit from the approved card (model.py written by card_model.py from the card, "
+     "pf_fit.py, "
      "pf_critic.py), then Stage 1 Shell built with roof_kit.from_card. Save a new version.",
      "skills": ["360-outline-fit#4. Parametric outline fit", "360-outline-fit#5. Critic pass (after the numbers pass)",
                 "360-staged-modelling#The 6 stages (strict order)"],
@@ -377,7 +378,9 @@ The factory re-runs these checks itself and does not start the next stage until 
 
 CHECK_HINTS = {
     "card": "python3 {skills}/360-outline-fit/scripts/structure_card.py --cloud <dense cloud> --box=<x0,y0,x1,y1> --id {id} --out {rel}/structure.json",
-    "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
+    "fit": "python3 {skills}/360-outline-fit/scripts/card_model.py --card {rel}/structure.json --out "
+           "{rel}/scripts/planefit/model.py (once, from the approved card; a BOUND hit means the card needs review), "
+           "then python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
            "--out-dir <scene>/work/planefit/{id_low} (or a folder inside {rel}/; the factory reads metrics.json only "
            "there). After a parameter edit, --eval-only (no --tag) re-scores params.json into metrics.json. "
            "Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files "

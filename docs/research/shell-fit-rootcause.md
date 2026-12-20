@@ -166,6 +166,7 @@ Licences read from each project's own LICENSE file on 2026-12-20.
 | nvdiffrast | https://github.com/NVlabs/nvdiffrast | Nvidia Source Code License (non-commercial use only, §3.3) | Differentiable rasteriser | Excluded: non-commercial only |
 | CGAL Shape Detection / PolyFit | https://github.com/CGAL/cgal, https://github.com/LiangliangNan/PolyFit | GPL-3.0+ / LGPL-3.0+ (CGAL `Installation/LICENSE`), GPL-3.0 (PolyFit) | Efficient RANSAC primitives; polygonal building surfaces from planes | Idea only (copyleft, separate install at most): the building is planes plus a volume choice from the cloud, the card's own method |
 | Laurentini, *The visual hull concept for silhouette-based image understanding*, IEEE PAMI 16(2) 1994 | https://doi.org/10.1109/34.273735 | paper | A shape is bounded by the intersection of its silhouette cones; masks must come from the images | Rule: a silhouette optimiser is only as good as masks that are independent of the model. Ours come from the cloud, so optimising them = fitting the cloud in 3D. Idea only |
+| Everingham, Van Gool, Williams, Winn, Zisserman, *The PASCAL Visual Object Classes (VOC) Challenge*, IJCV 88(2) 2010 | https://doi.org/10.1007/s11263-009-0275-4 | paper | Segmentation ground truth carries a 5 px "void" border at object outlines, excluded from the IoU, because the outline itself is uncertain there | Rule: score IoU outside the reference's own outline-uncertainty band. Its width here is half the projected point spacing, not 5 px. Idea only |
 | Zwicker, Pfister, van Baar, Gross, *Surface Splatting*, SIGGRAPH 2001 | https://doi.org/10.1145/383259.383300 | paper | A point stands for a disc of the local sample spacing | Number: a sample's footprint reaches half the spacing beyond it, so the boundary grows by half the spacing, not 0.8 × spacing plus a closing. Idea only |
 
 ## 3. Method
@@ -191,8 +192,17 @@ card's points in 3D, and keep the photo-edge least squares for the last pixels. 
    - Mark the projected points and close with the same reach as before (radius 3r, the old `dilate(r)` + `close(2r)`
      reach, so the same gaps are bridged).
    - Then grow by half the sample spacing in pixels (Zwicker et al.: a sample covers half the spacing around it).
-   - Expected boundary error: 0 for uniform sampling, at most half a spacing either way.
-   - The growth is recorded per frame (`sil.grow_px`, `sil.bridge_px`).
+   - That puts the outline in the middle of where the true edge can be. The true edge lies between the outermost
+     sample and one spacing beyond it, so the outline is known to ± half a spacing.
+   - IoU is scored outside a band of ± half the spacing in pixels around that outline (`band_iou`). This is the
+     standard "void" border of segmentation ground truth (PASCAL VOC excludes a 5 px band at object outlines from
+     scoring). Its width here comes from the cloud's own spacing projected into the frame, not from a fixed number.
+   - A correct model edge anywhere inside the band is not counted wrong. A model off by more than the band still
+     is: the "too short" known-bad below still fails.
+   - With a dense cloud the band shrinks to 0–1 px and the score is the plain IoU.
+   - `--sil-dir` masks (drawn on the photo) get no band.
+   - Recorded per frame: `sil.grow_px`, `sil.bridge_px`, `sil.band_px` and `sil.iou_plain`.
+   - The 0.9 limit is unchanged.
    - `--sil-legacy --tag X` re-scores with the pre-009 silhouette, as a diagnostic only; it never writes
      `metrics.json`.
 2. **Slope-following cut-off (R3).**
@@ -251,8 +261,9 @@ what `from_card` builds, so `fit` now reports that disagreement on a flat roof i
 
 Known-good (must pass):
 
-- **Splat:** points sampled on a box at spacing s, seen by a pinhole camera. The new silhouette's sides lie within
-  max(1, s_px/2 + 1) px of the true box silhouette. A correct model scores IoU ≥ 0.9 against it.
+- **Splat:** points sampled on a box at spacing s, seen by a pinhole camera, both with samples on the edges and with
+  samples half a spacing in. A correct model scores band IoU ≥ 0.9. A model with walls 1 m short still scores
+  < 0.9 (the band does not hide a real error).
 - **Slope:** a box on a sloped ground plane with a ground point sheet around it. With the slope cut, no ground point
   enters the silhouette points, and a model wall face is clipped along the plane.
 - **Card selection:** card prisms select a wing outside the model's hull, and leave out a neighbour outside every

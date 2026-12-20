@@ -15,6 +15,9 @@ Side offsets are in pixels and positive when the MODEL reaches past the photo-si
 higher, bottom: lower, left / right: further out). A side is systematic when its offset is beyond the edge limit with
 the same sign in more than half of the failing frames. The limit is the outline-fit edge limit (4 px, AGENTS.md);
 nothing here is a new threshold. Research: docs/research/shell-fit-and-infill-support.md
+Spec 009 (docs/research/shell-fit-rootcause.md): `cloud_lines` turns pf_fit's per-record `cloud` (the 3D audit of the
+card's building points against the model, the cut-off kind and the ground rise) into a ground line and a 3D line,
+printed ahead of the pixel directions; `sil.grow_px` (photo silhouette growth) is shown with each worst frame.
 summary() uses the standard library only.
 """
 import statistics
@@ -119,8 +122,39 @@ def _badness(rec):
 def _sides_text(sil):
     if "top" not in sil:
         return ""
-    return " | model vs photo silhouette: top {:+d}, bottom {:+d}, left {:+d}, right {:+d} px, area x{}".format(
-        sil["top"], sil["bottom"], sil["left"], sil["right"], sil.get("area_ratio"))
+    grow = ", photo silhouette grown {} px, scored outside a +-{} px band (plain IoU {})".format(
+        sil["grow_px"], sil.get("band_px", 0), sil.get("iou_plain")) if _num(sil.get("grow_px")) is not None else ""
+    return " | model vs photo silhouette: top {:+d}, bottom {:+d}, left {:+d}, right {:+d} px, area x{}{}".format(
+        sil["top"], sil["bottom"], sil["left"], sil["right"], sil.get("area_ratio"), grow)
+
+
+def cloud_lines(cloud):
+    """The ground and 3D lines from pf_fit's `cloud` record (sil_ref.py; docs/research/shell-fit-rootcause.md).
+    3D comes first because the pixel directions below are projections of it and change sign between views."""
+    if not isinstance(cloud, dict):
+        return []
+    out = []
+    if cloud.get("ground_warn"):
+        out.append("ground: the silhouette cut-off is a flat z (SIL_Z0 / --sil-z0) but the local ground rises "
+                   "{} m across the footprint (more than the 0.3 m cut height): uphill ground joins the photo-side "
+                   "silhouette; drop SIL_Z0 so the cut follows ground.json".format(cloud.get("rise_m")))
+    if cloud.get("ref") == "card" and _num(cloud.get("outside")) is not None:
+        txt = ("3D (the building's points from {} vs the model, world metres, the same in every view): {:.0%} of {} "
+               "lie outside the model footprint by more than {} m (up to {} m").format(
+            cloud.get("card", "structure.json"), cloud["outside"], cloud.get("n"), cloud.get("tol_m", 0.3),
+            cloud.get("outside_max_m"))
+        if _num(cloud.get("outside_dx")) is not None:
+            txt += "; their centre is x {:+.1f} m, y {:+.1f} m from the model footprint's".format(
+                cloud["outside_dx"], cloud["outside_dy"])
+        txt += "), {:.0%} above the model top by more than {} m (up to {} m). Pixel directions are projections of " \
+               "this and change sign between views".format(cloud.get("above", 0.0), cloud.get("tol_m", 0.3),
+                                                            cloud.get("above_max_m"))
+        out.append(txt)
+    elif cloud.get("ref") == "hull":
+        out.append("3D: no audit ({}): the photo-side silhouette is cut to the model's own hull + 0.3 m, so it cannot "
+                   "show a model too small by more than that; write model.py from the card with card_model.py".format(
+                       cloud.get("why", "no structure card")))
+    return out
 
 
 def summary(frames, worst=5):
@@ -150,6 +184,7 @@ def summary(frames, worst=5):
     if 2 * causes.get("edge", 0) > n:
         lines.append("edges only: IoU passes but edges fail in {}/{}: the area is right and the outline lines are "
                      "off: check yaw, footprint offset and the parts below".format(causes["edge"], n))
+    lines += cloud_lines(next((r.get("cloud") for r in bad.values() if isinstance(r.get("cloud"), dict)), None))
 
     sils = [r.get("sil") or {} for r in bad.values()]
     sils = [s for s in sils if "top" in s]

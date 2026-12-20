@@ -1,5 +1,14 @@
 # Parametric outline model format (pf_fit.py, pf_critic.py, photo_index.py)
 
+**From a card, write the model with `scripts/card_model.py`; do not type it.**
+- `card_model.py --card wiki/<id>/structure.json --out wiki/<id>/scripts/planefit/model.py` writes this format from the approved structure card. It uses `card_outline.py`, which builds the same volumes as `roof_kit.from_card`.
+- Initial values are the card's numbers and bounds are the card's resolution.
+- The generated model sets:
+  - `CARD`, so pf_fit selects the silhouette points by the card's volumes;
+  - `FROM_CARD = True`;
+  - no `SIL_Z0`, so the cut follows `ground.json`.
+- Hand-write a model only for a part the card cannot build (`kit: null`, after review). See [docs/research/shell-fit-rootcause.md](../../../../docs/research/shell-fit-rootcause.md).
+
 A model is one Python file per building, for example `wiki/b01/scripts/planefit/model.py`. It describes the shell with a few **bounded** parameters. The fitter only moves parameters inside their bounds. A complete example is in [examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py](../../../../examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py).
 
 ## Required
@@ -30,7 +39,8 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 | `NO_SCORE_GROUPS` | `{"ground"}` | groups left out of the edge score |
 | `EVIDENCE_ONLY` | `()` | edge-name prefixes scored only where the photo really shows a straight line along them (e.g. gable/roof junctions) |
 | `PRIORS` | `[]` | `[(fn(P) -> value, target, sigma)]` soft constraints, e.g. `(lambda P: P["zr"] - P["ze"], 1.6, 0.1)` |
-| `SIL_Z0` | local ground + 0.3 m | world z where both silhouettes are cut, so grass and kerbs do not count |
+| `SIL_Z0` | 0.3 m above the `ground.json` plane (sloped) | a FLAT world z where both silhouettes are cut, so grass and kerbs do not count; leave it out on sloped ground (pf_fit warns when the ground rises more than 0.3 m across the footprint) |
+| `CARD`, `FROM_CARD` | none | `structure.json` path relative to model.py (its volumes select the silhouette points and feed the 3D audit); `FROM_CARD = True` marks a model written by `card_model.py` |
 | `OWN_BOXES` | model box + 0.5 m | `[(u0, u1, v0, v1, z0, z1)]` local boxes of this building's own points: they are removed from the occlusion cloud |
 | `OCCLUDERS` | `[]` | `[(u, v, r, z0, z1)]` thin things the cloud misses (poles, posts): added to the occlusion cloud as cylinders |
 | `exclude_points(local_xyz) -> bool[]` | none | cloud points that are NOT this building (ivy, a tree, the neighbour's lean-to): left out of the silhouette and masked in the photos |

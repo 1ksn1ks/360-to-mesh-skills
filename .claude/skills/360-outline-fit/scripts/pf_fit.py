@@ -14,9 +14,17 @@ edge's orientation and one polarity per edge; the matches of one edge in one fra
 (RANSAC, 1.5 px). Robust least squares (soft L1) over all active parameters on the point-to-line residuals of all
 frames at once; re-match with the next, smaller search radius.
 Score per frame: edge = median distance of the visible model edge samples to the nearest photo Canny edge of the same
-orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from the point cloud (points inside the
-footprint hull + 0.3 m, above the cut-off), or from your own masks (--sil-dir DIR/<frame>.png, white = building).
+orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from the point cloud, or from your own
+masks (--sil-dir DIR/<frame>.png, white = building).
 PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok).
+Photo-side silhouette (sil_ref.py, docs/research/shell-fit-rootcause.md): the building's points come from the
+structure card's volumes (--card, the model's CARD, or structure.json in the building folder; else the model's hull
++ 0.3 m, with the reason logged). They are cut 0.3 m above the sloped ground.json plane (a flat SIL_Z0 / --sil-z0
+stays flat, with a warning when the ground rises more than that across the footprint), splatted with a closing of
+the old reach and half a sample spacing of growth (`sil.grow_px`); IoU is scored outside a band of +-half a spacing
+around that outline (`sil.band_px`, plain IoU in `sil.iou_plain`). With a card every record also holds `cloud`: the
+3D audit of the building's points against the model (share outside / above, world offset).
+--sil-legacy --tag X --eval-only: re-score with the pre-009 silhouette, a diagnostic; never metrics.json.
 
 Outputs in --out-dir: frames_used.json, params.json ({"P": {...}}), corners.json, faces.json, metrics[_TAG].json,
 fit.log; overlays <overlay-dir>/<prefix><frame>_<tag>.jpg (green <= 2 px, yellow <= 4, red > 4; yellow outline =
@@ -56,6 +64,7 @@ from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground
 from metrics_file import write_metrics  # noqa: E402
 import view_budget  # noqa: E402
 import fit_diag  # noqa: E402
+import sil_ref  # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
@@ -116,6 +125,12 @@ def parse(argv):
     ap.add_argument("--only-frames")
     ap.add_argument("--sil-z0", type=float)
     ap.add_argument("--sil-dir")
+    ap.add_argument("--card", help="structure.json whose volumes select the building's points (default: the model's "
+                                   "CARD or structure.json in the building folder)")
+    ap.add_argument("--no-card", action="store_true", help="select silhouette points by the model's hull (pre-009)")
+    ap.add_argument("--sil-legacy", action="store_true",
+                    help="diagnostic: the pre-009 photo-side silhouette (model hull, flat cut, full splat growth); "
+                         "needs --tag and --eval-only")
     ap.add_argument("--point-radius", type=float, default=0.06, help="splat radius of a cloud point for silhouettes (m)")
     ap.add_argument("--branch-mask", action="store_true")
     ap.add_argument("--edge-ok", type=float, default=4.0)
@@ -206,11 +221,43 @@ class Fit:
         self.CEN = allv.mean(0)
         R0, T0 = M.pose(M.todict(x0))
         self.zmin0 = float(allv[:, 2].min())
-        self.silz = a.sil_z0 if a.sil_z0 is not None else getattr(M, "SIL_Z0", None)
-        if self.silz is None:
-            self.silz = float(ground_z(self.G, self.CEN[0], self.CEN[1])) + 0.3 if self.G is not None else self.zmin0 + 0.3
+        explicit = a.sil_z0 if a.sil_z0 is not None else getattr(M, "SIL_Z0", None)
+        if a.sil_legacy and explicit is None:       # pre-009: flat at the centre's ground + 0.3 m
+            explicit = (float(ground_z(self.G, self.CEN[0], self.CEN[1])) + sil_ref.CUT_H if self.G is not None
+                        else self.zmin0 + sil_ref.CUT_H)
+        self.cut = sil_ref.make_cut(self.G, explicit, self.zmin0)
+        self.silz = self.cut.z_centre
+        self.rise = sil_ref.ground_rise(self.G, allv[:, :2])
+        self.ref = {"ref": "hull", "cut": self.cut.kind, "rise_m": round(self.rise, 2)}
+        if self.cut.kind == "flat" and self.G is not None and self.rise > sil_ref.CUT_H:
+            self.ref["ground_warn"] = True
+            self.log(f"WARNING: the silhouette cut-off is a flat z {self.silz:.2f} (SIL_Z0 / --sil-z0) but the local "
+                     f"ground rises {self.rise:.2f} m across the footprint (more than the {sil_ref.CUT_H} m cut "
+                     "height): uphill ground points join the photo-side silhouette. Drop SIL_Z0 so the cut follows "
+                     "ground.json (docs/research/shell-fit-rootcause.md)")
+        self.prisms = []
+        card_path = None if (a.no_card or a.sil_legacy) else sil_ref.find_card(a.model, M, a.card)
+        if a.card and not card_path:
+            raise SystemExit(f"pf_fit: --card {a.card} not found")
+        if card_path:
+            try:
+                card = json.load(open(card_path, encoding="utf-8"))
+                self.prisms, why = sil_ref.card_prisms(card)
+            except (OSError, ValueError) as exc:
+                why = f"unreadable ({exc})"
+            if self.prisms:
+                self.ref.update(ref="card", card=os.path.basename(card_path))
+            else:
+                self.ref["why"] = f"{card_path}: {why}"
+            if not getattr(M, "FROM_CARD", False):
+                self.log(f"hint: {card_path} exists but model.py was not written from it: card_model.py --card "
+                         f"{card_path} --out <model.py> writes the outline from the card's own numbers and bounds")
+        else:
+            self.ref["why"] = ("--no-card" if a.no_card else "--sil-legacy" if a.sil_legacy
+                               else "no structure.json for this model")
         self.CL = np.zeros((0, 3))
         self.SIL = np.zeros((0, 3))
+        self.sil_s = a.point_radius
         if not a.points:
             self.log("no --points: no scene occlusion, IoU needs --sil-dir")
             return
@@ -237,18 +284,28 @@ class Fit:
             CL = np.vstack([CL, cyl @ R0.T + T0])
         self.CL = CL
         hull = convex_hull_2d(allv[:, :2])
-        zmax = allv[:, 2].max() + 0.5
-        ins = in_convex(hull, A[:, :2], 0.3) & (A[:, 2] >= self.silz) & (A[:, 2] <= zmax) & ~self.excl
+        cut_ok = sil_ref.keep(self.cut, A) & ~self.excl
+        if self.prisms:                              # the card's volumes: independent of the model (R2)
+            ins = cut_ok & sil_ref.in_card(self.prisms, A)
+            src = f"the card's {len(self.prisms)} volume(s) ({self.ref['card']})"
+        else:                                        # the model's own hull: cannot show a model too small (R2)
+            zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
+            ins = cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
+            src = f"the model's hull + {sil_ref.MARGIN} m ({self.ref['why']})"
         self.SIL = A[ins]
         self.sil_r = a.point_radius                  # splat radius: at least ~0.8 x the cloud's point spacing
         if len(self.SIL) > 10:
             from scipy.spatial import cKDTree
             sub = self.SIL[np.random.default_rng(0).choice(len(self.SIL), min(len(self.SIL), 5000), replace=False)]
             dnn = cKDTree(self.SIL).query(sub, k=2)[0][:, 1]
-            self.sil_r = max(a.point_radius, 0.8 * float(np.median(dnn)))
+            self.sil_s = float(np.median(dnn))
+            self.sil_r = max(a.point_radius, 0.8 * self.sil_s)
         self.EXW = A[self.excl & in_convex(hull, A[:, :2], 0.5)]
+        cut = (f"z >= {self.silz:.2f}" if self.cut.kind == "flat" else
+               f"{sil_ref.CUT_H} m above the ground plane (rises {self.rise:.2f} m across the footprint)")
         self.log(f"cloud: {len(A)} near, occluders {len(CL)} (own removed {int(own.sum())}), silhouette points {len(self.SIL)} "
-                 f"(z >= {self.silz:.2f}, splat radius {getattr(self, 'sil_r', a.point_radius):.3f} m)")
+                 f"from {src}, {cut}, spacing {self.sil_s:.3f} m, splat radius {self.sil_r:.3f} m"
+                 + (" [LEGACY pre-009 silhouette]" if a.sil_legacy else ""))
         if not len(self.SIL) and not a.sil_dir:
             self.log("WARNING: 0 silhouette points inside the model footprint: IoU is 0 on every frame. The model is "
                      "not over the cloud (another coordinate frame, wrong box) or --sil-z0 is above the building; "
@@ -552,7 +609,8 @@ class Fit:
         bm = (dens > BR_DENS) & (coh < BR_COH)
         roof = np.zeros((fd["H"], fd["W"]), np.uint8)
         for nm, v in Fw:
-            if self.M.part_of(nm).startswith("roof") or nm.startswith(("roof", "gable")):
+            pn = self.M.part_of(nm)
+            if pn.startswith("roof") or pn.endswith("_roof") or nm.startswith(("roof", "gable")):
                 uv, z = proj(fd, v)
                 if (z > 0.3).all():
                     cv2.fillPoly(roof, [np.round(uv).astype(np.int32)], 1)
@@ -575,34 +633,18 @@ class Fit:
             if m is None:
                 raise SystemExit(f"pf_fit: missing silhouette mask {p}")
             return m > 127
-        mk = np.zeros((H, W), np.uint8)
         if not len(self.SIL):
-            return mk > 0
+            return np.zeros((H, W), bool)
         uv, z = proj(fd, self.SIL)
-        ok = (z > 0.5) & (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
-        mk[uv[ok, 1].astype(int), uv[ok, 0].astype(int)] = 1
-        r = int(np.clip(round(self.sil_r * fd["fx"] / max(np.median(z[ok]), 0.5)), 1, 40)) if ok.any() else 1
-        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-        big = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * r + 1, 4 * r + 1))   # bridge sparse-cloud gaps
-        mk = cv2.morphologyEx(cv2.dilate(mk, ker), cv2.MORPH_CLOSE, big)
-        return ndimage.binary_fill_holes(mk > 0)
-
-    @staticmethod
-    def clip_z(v, z0):
-        out, m = [], len(v)
-        for i in range(m):
-            a, b = v[i], v[(i + 1) % m]
-            fa, fb = a[2] - z0, b[2] - z0
-            if fa >= 0:
-                out.append(a)
-            if fa * fb < 0:
-                out.append(a + (b - a) * (fa / (fa - fb)))
-        return np.array(out)
+        mk, bridge, grow = sil_ref.splat_silhouette(uv, z, W, H, self.sil_s, getattr(self, "sil_r", self.a.point_radius),
+                                                    fd["fx"], legacy=self.a.sil_legacy)
+        fd["sil_px"] = (bridge, grow)
+        return mk
 
     def model_sil(self, fd, Fw):
         mk = np.zeros((fd["H"], fd["W"]), np.uint8)
         for nm, v in Fw:
-            vv = self.clip_z(v, self.silz)
+            vv = sil_ref.clip_plane(v, self.cut.n, self.cut.c)
             if len(vv) < 3:
                 continue
             uv, z = proj(fd, vv)
@@ -616,6 +658,9 @@ class Fit:
         Fw, Ew = self.geom(x)
         Tr = self.tris(Fw)
         res = {}
+        cloud = dict(self.ref)
+        if self.prisms and not a.sil_dir:            # 3D audit: the card's building points vs this model (R5)
+            cloud.update(sil_ref.cloud_audit(Fw, self.SIL))
         for fd in self.FD:
             Ewf = {**Ew, **self.vedges(x, fd)}
             sm = self.samples(fd, Ewf, Tr, step=2.0)
@@ -656,12 +701,19 @@ class Fit:
                 ox, oy = fd["off"]
                 ex[oy:oy + ph, ox:ox + pw] = fd["pm"]
                 msil, ssil = msil & ~ex, ssil & ~ex
-            iou = float((msil & ssil).sum() / max((msil | ssil).sum(), 1))
+            iou_plain = float((msil & ssil).sum() / max((msil | ssil).sum(), 1))
+            # cloud silhouette: the outline is known to +-half a spacing; that band is scored neither way (sil_ref)
+            band = 0 if (a.sil_dir or a.sil_legacy) else int(fd.get("sil_px", (0, 0))[1])
+            iou = sil_ref.band_iou(msil, ssil, band)[0] if band else iou_plain
             r = dict(edge_med=round(float(np.median(dor[m])), 2) if m.any() else None,
                      edge_med_unoriented=round(float(np.median(dun[m])), 2) if m.any() else None,
                      support4=round(float((dor[m] <= 4).mean()), 3) if m.any() else None, n_vis=int(m.sum()),
                      n_all=int(len(m)), iou=round(iou, 3), groups={}, parts={}, branch_frac=r_br,
-                     sil=fit_diag.sil_diag(msil, ssil), limits=[float(a.edge_ok), float(a.iou_ok)])
+                     sil=fit_diag.sil_diag(msil, ssil), limits=[float(a.edge_ok), float(a.iou_ok)], cloud=cloud)
+            if "sil_px" in fd and not a.sil_dir:
+                r["sil"]["bridge_px"], r["sil"]["grow_px"] = (int(v) for v in fd["sil_px"])
+                r["sil"]["band_px"] = band
+                r["sil"]["iou_plain"] = round(iou_plain, 3)
             for gname in sorted(set(GROUPS) | set(groups.tolist())):
                 k = m & (groups == gname)
                 if k.sum() >= 10:
@@ -756,6 +808,10 @@ class Fit:
     # ------------------------------------------------------------------ run
     def run(self):
         a, M = self.a, self.M
+        if a.sil_legacy and not (a.tag and a.eval_only):
+            print("pf_fit: --sil-legacy is a diagnostic re-score: give --tag and --eval-only, so "
+                  "metrics.json is never written with the pre-009 silhouette")
+            return 2
         x0 = M.X0.copy()
         pj = os.path.join(self.wd, "params.json")
         if a.resume or a.eval_only:

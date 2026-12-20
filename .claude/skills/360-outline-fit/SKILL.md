@@ -74,6 +74,16 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - Read `wiki/neighbors.md` and the queue: check for adjacent structures before mistaking a lower neighbouring roof for an extension of this building (and vice versa).
 
 ## 4. Parametric outline fit
+- **Write `model.py` from the approved card, never by hand:**
+  - Run `scripts/card_model.py --card wiki/<id>/structure.json --out wiki/<id>/scripts/planefit/model.py`. It writes one volume per kit part with the same geometry `roof_kit.from_card` builds. The initial values are the card's numbers; the bounds are the card's measurement resolution (centre ±1 cell, sizes ±2 cells, plate, pitch and overhangs from the 0.12 m inlier distance).
+  - A `BOUND` hit then means the photos disagree with the card: send the card back to review.
+  - A card part with `kit: null` is refused. Model that part by hand after review.
+  - [docs/research/shell-fit-rootcause.md](../../../docs/research/shell-fit-rootcause.md)
+- **Photo-side silhouette (spec 009).** `pf_fit.py` takes the building's points from the card's volumes, not from the model's own hull. That way a missing wing still counts against the model.
+  - The points are cut 0.3 m above the sloped `ground.json` plane. A flat `SIL_Z0` is a flat cut, with a warning on sloped ground.
+  - The splat grows by half a point spacing, not a full splat radius.
+  - Each record's `cloud` audit (and the `3D:` line in `why:`) gives, in world metres, the share of the building's points outside or above the model and where they lie. Read it before the pixel directions: those are projections of it and change sign between views.
+  - `--sil-legacy --tag X --eval-only` re-scores with the pre-009 silhouette, for comparison only.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
 - **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`view_budget.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget. `line_edges.py` audits the same budget and records `views_total` ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
