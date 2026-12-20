@@ -2,8 +2,10 @@
 
 Copy of [TEMPLATE.md](TEMPLATE.md). Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: method chosen
+Status: implemented (CI pending)
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
+
+The code follows section 3. `ransac_thr` stays 0.12 m and `normal_rms` stays 0.05 m. The dense path is the one that runs when the median occupied cell holds at least 6 points.
 
 Evidence: `origin/pano-sparse-roof-test` at `1019f9c`, `docs/research/data/pano-sparse-roof-test/results.md` and `c01`–`c08_structure.json`. Those files are not copied here. They name a machine path. The numbers below are the measurements.
 
@@ -122,5 +124,7 @@ Known-bad (must fail; also indexed in `tests/known_bad/README.md`):
 
 - Points drawn through a volume at the same plan density, with no plane. The card has no part and `roof_points_in_planes` is 0. A missing normal is still not a vote, and `normal_rms` is still 0.05 m.
 - The eight real clusters are not in the repo. The volume cloud is the generated stand-in for "not a plane". The real cloud is the Ubuntu rerun below, and a cluster that is not planar within 0.12 m must still come back with no kit.
+
+CI names, in `tests/test_structure_card.py`: `test_sparse_flat_is_a_roof`, `test_sparse_gable_is_a_roof`, `test_sparse_wave_is_not_a_roof`, `test_negative_box_is_a_value`. The wave and the negative box are indexed in `tests/known_bad/README.md`.
 
 Where the heavy run goes: `HANDOFF.md`, "Run on Ubuntu". Pass rule: the bash block finishes without an argparse exit 2; CI's `test_structure_card.py` is green on the dense cases and on the two sparse lattices, and red would be a volume cloud that received a kit. Plane counts on the real cloud are recorded. A real cluster with no plane within 0.12 m stays at zero planes.

@@ -286,6 +286,98 @@ def test_review_pause_holds_unapproved_cards():
         assert "--card-check" not in fr.gate_cmd(dict(g, gate={}), "wiki/b01")
 
 
+def _sparse_lattice(kind, length=20.0, width=16.0, wall_h=4.0, pitch=35.0, lam=0.35, noise=0.02, seed=0):
+    """square lattice at lam pts/m^2. Its own generator, so the dense tests keep RNG.
+
+    Ground is one spacing of pad at z = 0. A gable's rows start half a spacing off the ridge, so each
+    face is sampled and the two faces stay one spacing apart. Walls are omitted: a wall point above
+    min_roof_h would sit in the roof band, and the footprint then comes from the roof.
+    """
+    rng = np.random.default_rng(seed)
+    s = 1.0 / math.sqrt(lam)
+    xs = np.arange(-length / 2.0, length / 2.0 + s * 0.5, s)
+    ys = np.arange(-width / 2.0, width / 2.0 + s * 0.5, s)
+    gx = np.arange(xs[0] - s, xs[-1] + s * 1.5, s)
+    gy = np.arange(ys[0] - s, ys[-1] + s * 1.5, s)
+    gxx, gyy = np.meshgrid(gx, gy, indexing="xy")
+    ground = np.column_stack([gxx.ravel(), gyy.ravel(), np.zeros(gxx.size)])
+    if kind == "flat":
+        xx, yy = np.meshgrid(xs, ys, indexing="xy")
+        roof = np.column_stack([xx.ravel(), yy.ravel(), np.full(xx.size, wall_h)])
+    elif kind == "gable":
+        hw = width / 2.0
+        t = math.tan(math.radians(pitch))
+        vs = np.arange(s / 2.0, hw + s * 0.5, s)
+        pts = []
+        for sgn in (-1.0, 1.0):
+            uu, vv = np.meshgrid(xs, vs, indexing="xy")
+            pts.append(np.column_stack([uu.ravel(), sgn * vv.ravel(), wall_h + (hw - vv.ravel()) * t]))
+        roof = np.concatenate(pts)
+    elif kind == "wave":
+        xx, yy = np.meshgrid(xs, ys, indexing="xy")
+        z = 4.0 + 1.5 * np.sin(2 * math.pi * xx / 6.0) + 1.5 * np.sin(2 * math.pi * yy / 5.0)
+        roof = np.column_stack([xx.ravel(), yy.ravel(), z.ravel()])
+    else:
+        raise ValueError(kind)
+    P = np.concatenate([ground, roof])
+    if noise:
+        P = P + rng.normal(0.0, noise, P.shape)
+    return P
+
+
+def test_sparse_flat_is_a_roof():
+    """a level roof at about 0.35 pts/m^2 is one flat part. docs/research/sparse-card-density.md"""
+    P = _sparse_lattice("flat")
+    assert sc.median_cell_count(P[P[:, 2] > 2.0], sc.DEFAULTS["cell"]) < 6
+    c = sc.build_card(P, "b01", dict(sc.DEFAULTS))
+    assert kits(c) == ["building.flat"], (kits(c), c["needs_review"], c["graph"])
+    assert c["fit"]["roof_points_in_planes"] >= sc.DEFAULTS["min_explained"], c["fit"]
+
+
+def test_sparse_gable_is_a_roof():
+    """each face is wider than the 6-neighbour span. Same density, same 0.12 m band."""
+    P = _sparse_lattice("gable", length=20.0, width=16.0, pitch=35.0)
+    assert sc.median_cell_count(P[P[:, 2] > 2.0], sc.DEFAULTS["cell"]) < 6
+    c = sc.build_card(P, "b01", dict(sc.DEFAULTS))
+    assert kits(c) == ["building.gable"], (kits(c), c["needs_review"], c.get("graph"))
+    assert len(c["graph"]["planes"]) >= 2, c["graph"]
+    assert near(c["parts"][0]["params"]["pitch_deg"], 35.0, 2.0), c["parts"][0]["params"]
+
+
+def test_sparse_wave_is_not_a_roof():
+    """1.5 m of sag over a few metres is many times normal_rms 0.05 m. Not a plane."""
+    P = _sparse_lattice("wave", noise=0.0)
+    c = sc.build_card(P, "b01", dict(sc.DEFAULTS))
+    assert c["parts"] == [], (c["parts"], c["needs_review"])
+    assert c.get("graph", {}).get("planes", []) == [], c.get("graph")
+    assert c["fit"]["roof_points_in_planes"] == 0.0, c.get("fit")
+
+
+def test_negative_box_is_a_value():
+    """a coordinate list that starts with '-' is a value. The old parse exited 2."""
+    assert sc.bind_numeric_values(["--box", "-2,-1,2,3"]) == ["--box=-2,-1,2,3"]
+    assert sc.bind_numeric_values(["--ground-z", "-11.4"]) == ["--ground-z=-11.4"]
+    assert sc.bind_numeric_values(["--box", "0,0,1,1"]) == ["--box", "0,0,1,1"]
+    with tempfile.TemporaryDirectory() as tmp:
+        n = 40
+        xs = np.linspace(-1.5, 1.5, n, dtype=np.float32)
+        ys = np.linspace(-0.5, 0.5, n, dtype=np.float32)
+        P = np.column_stack([xs, ys, np.zeros(n, np.float32)])
+        path = Path(tmp) / "c.ply"
+        with open(path, "wb") as fh:
+            fh.write(b"ply\nformat binary_little_endian 1.0\nelement vertex %d\n"
+                     b"property float x\nproperty float y\nproperty float z\nend_header\n" % n)
+            fh.write(np.ascontiguousarray(P).tobytes())
+        for flag, name in ((["--box", "-2,-1,2,3"], "a.json"), (["--box=-2,-1,2,3"], "b.json")):
+            out = Path(tmp) / name
+            try:
+                rc = sc.main(["--cloud", str(path), *flag, "--id", "b01", "--out", str(out)])
+            except SystemExit as exc:
+                rc = exc.code
+            assert rc != 2, (flag, rc)
+            assert out.is_file(), flag
+
+
 def main():
     global BLENDER
     if "--blender" in sys.argv:

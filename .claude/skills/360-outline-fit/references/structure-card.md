@@ -49,6 +49,9 @@ python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer    
 2. Ground: histogram peak (above). Roof points: the top `top_band` of each 0.5 m cell above `min_roof_h`.
 3. Planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; the local-sampling idea of Schnabel, Wahl &
    Klein 2007, *Efficient RANSAC for point-cloud shape detection*), each plane cut to its largest connected patch.
+   A normal is the cell's own plane when that cell holds at least 6 points. When the median occupied cell holds
+   fewer, the normal is the 6 nearest neighbours, and the inlier distance stays 0.12 m. A missing normal does not
+   vote. `--box -1,0,2,3` is accepted; argparse would otherwise read the leading minus as a flag.
    A refitted plane steeper than `max_slope_deg` is a facade strip; a patch stacked under a larger patch in the
    same plan cells (a wall top under an eave) is not roof. Coplanar neighbours merge.
 4. Roof topology graph: patches that touch on the grid share an edge, typed from the two planes (level convex =
@@ -63,7 +66,7 @@ python3 $O/structure_card.py --approve wiki/b01/structure.json --by reviewer    
    is `null` with the reason. A shed whose high side meets a taller volume becomes that volume's outshot.
 6. Wall footprint from facade points under the roof; overhangs = roof rectangle minus walls.
 
-Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entry 74).
+Defaults and every tolerance are in `DEFAULTS` at the top of the script and in the settings log (entry 74, sparse path entry 117).
 
 ## Checked after the shell and the roof
 

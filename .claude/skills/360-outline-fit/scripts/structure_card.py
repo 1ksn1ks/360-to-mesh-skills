@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""structure_card.py - the structure card of one object, from the dense cloud, BEFORE any modelling (CPU only).
+"""structure_card.py - the structure card of one object, from the point cloud, BEFORE any modelling (CPU only).
 
     structure_card.py --cloud raw/reconstruction/points.ply --box x0,y0,x1,y1 --id b01 --out wiki/b01/structure.json
                       [--align world_align.json] [--box-order xyxy|xxyy] [--ground-z Z] [--min-opacity 0.1]
@@ -15,8 +15,10 @@ What it does (domain "building")
   4. planes: sequential RANSAC with local seeds (Fischler & Bolles 1981; Schnabel, Wahl & Klein 2007, CGF 26(2)),
      least-squares refit. A hypothesis is scored only on cells with a normal within --normal-deg
      (Xu, Jiang, Shan, Zhang & Li 2016, Remote Sensing 8(1):5). A cell with no normal does not vote.
+     When the median occupied cell holds fewer than 6 points, that normal comes from the 6 nearest
+     neighbours instead, with the same RMS gate. The inlier distance stays --ransac-thr.
      The winning plane then keeps every point within the distance threshold, so the eave is not dropped.
-     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed; numpy only.
+     Patches merge when each lies on the other's plane. Open3D's segment_plane is not needed.
   5. roof graph: patches that touch on the grid are adjacent; each edge is typed from the planes' intersection line
      and both planes' slope: ridge (level, both fall away), valley (level, both rise away), hip (inclined, convex),
      valley (inclined, concave), step (heights jump at the shared boundary). This is the roof topology graph of
@@ -40,6 +42,7 @@ import datetime
 import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -197,6 +200,114 @@ def cell_normals(Q, cell, planar_rms):
     return cn
 
 
+def median_cell_count(Q, cell):
+    """median number of points in an occupied plan cell. Empty cells are not counted."""
+    if not len(Q):
+        return 0.0
+    ij = np.floor(Q[:, :2] / cell).astype(np.int64)
+    _, counts = np.unique(ij, axis=0, return_counts=True)
+    return float(np.median(counts))
+
+
+def median_spacing(Q):
+    """median plan distance to the nearest other point. 0 when the points coincide."""
+    if len(Q) < 2:
+        return 0.0
+    from scipy.spatial import cKDTree
+    dist, _ = cKDTree(Q[:, :2]).query(Q[:, :2], k=2)
+    return float(np.median(dist[:, 1]))
+
+
+def hull_area(xy):
+    """area of the plan convex hull. 0 when the points do not span an area.
+
+    SciPy's ConvexHull.volume is the area in 2D. A line or a duplicate set has no hull.
+    """
+    if len(xy) < 3:
+        return 0.0
+    from scipy.spatial import ConvexHull
+    try:
+        return float(ConvexHull(np.asarray(xy, float)).volume)
+    except Exception:
+        return 0.0
+
+
+def support_floor(Q, o):
+    """inlier floor. A dense cloud keeps min_plane_pts. A sparse one uses the count those
+    points would be at the density where one cell first holds 6, and never goes below 6.
+
+    λ_cell = 6 / cell² is that density. A hull that does not span an area keeps the dense floor,
+    so a line cannot lower it.
+    """
+    area = hull_area(Q[:, :2])
+    if area <= 0.0:
+        return int(o["min_plane_pts"])
+    lam = len(Q) / area
+    lam_cell = 6.0 / (o["cell"] ** 2)
+    scaled = int(math.ceil(o["min_plane_pts"] * lam / lam_cell))
+    return int(min(o["min_plane_pts"], max(6, scaled)))
+
+
+def knn_normals(Q, k, planar_rms):
+    """upward normal per point from its k nearest neighbours, the point itself included.
+
+    Same gates as cell_normals: under 6 points, a line, or RMS over planar_rms leaves a missing
+    normal, and a missing normal does not vote. k is 6, the cell minimum. The query is SciPy's cKDTree.
+    """
+    cn = np.full((len(Q), 3), np.nan)
+    if len(Q) < 6:
+        return cn
+    from scipy.spatial import cKDTree
+    kk = min(int(k), len(Q))
+    _, ix = cKDTree(Q).query(Q, k=kk)
+    if kk == 1:
+        ix = ix[:, None]
+    for i in range(len(Q)):
+        sel = np.unique(ix[i])
+        if len(sel) < 6:
+            continue
+        pts = Q[sel]
+        c = pts.mean(0)
+        _, sv, vt = np.linalg.svd(pts - c, full_matrices=False)
+        if sv[1] < 0.05:                                     # a line: the normal is not observable
+            continue
+        n = vt[2]
+        if n[2] < 0:
+            n = -n
+        if np.sqrt(np.mean((pts @ n - float(n @ c)) ** 2)) > planar_rms:
+            continue
+        cn[i] = n
+    return cn
+
+
+def link_components(Q, radius):
+    """component label per point (1..n) for plan neighbours within radius.
+
+    radius is the 8-connected diagonal the dense grid already uses, widened to the sample spacing:
+    two points one spacing apart stay one patch, and a wider gap still splits two roofs.
+    """
+    n = len(Q)
+    parent = np.arange(n)
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    if n and radius > 0.0:
+        from scipy.spatial import cKDTree
+        for a, b in cKDTree(Q[:, :2]).query_pairs(float(radius)):
+            ra, rb = find(int(a)), find(int(b))
+            if ra != rb:
+                parent[rb] = ra
+    if not n:
+        return np.zeros(0, int), 0
+    lab = np.array([find(i) for i in range(n)])
+    _, inv = np.unique(lab, return_inverse=True)
+    return inv + 1, int(inv.max()) + 1
+
+
 def with_normal(cn, idx, n, cos_thr):
     """points whose cell normal is known and within the angle gate.
 
@@ -218,7 +329,10 @@ def ransac_planes(R, o, rng):
     planes = []
     while len(left) >= o["min_plane_pts"] and len(planes) < o["max_planes"]:
         Q = R[left]
-        cn = cell_normals(Q, o["cell"], o["normal_rms"])
+        if o.get("sparse"):
+            cn = knn_normals(Q, 6, o["normal_rms"])             # the cell normal is undefined below 6 per cell
+        else:
+            cn = cell_normals(Q, o["cell"], o["normal_rms"])
         best = None                                                 # (score, normal, distance inliers)
         for _ in range(o["ransac_iter"]):
             s = rng.integers(len(Q))
@@ -247,7 +361,11 @@ def ransac_planes(R, o, rng):
         if len(inl) < o["min_plane_pts"]:
             left = np.delete(left, best[2][: max(1, len(best[2]) // 10)])
             continue
-        lab, nlab = grid_components(Q[inl], o["cell"])
+        if o.get("sparse"):
+            radius = max(o["cell"], float(o.get("link_spacing") or 0.0)) * math.sqrt(2.0)
+            lab, nlab = link_components(Q[inl], radius)
+        else:
+            lab, nlab = grid_components(Q[inl], o["cell"])
         if nlab > 1:
             inl = inl[lab == np.bincount(lab)[1:].argmax() + 1]
         if len(inl) < o["min_plane_pts"]:
@@ -374,7 +492,10 @@ def edge_type(pa, pb, boundary_xy, o):
 
 
 def roof_graph(R, planes, o, pair=True):
-    lab, lo = label_grid(R, planes, o["cell"])
+    cell = o["cell"]
+    if o.get("sparse"):
+        cell = max(cell, float(o.get("link_spacing") or 0.0))   # samples one spacing apart still share an edge
+    lab, lo = label_grid(R, planes, cell)
     cents = [R[idx].mean(0) for _n, _d, idx in planes]
     pairs = {}
     for di, dj in ((1, 0), (0, 1)):
@@ -383,7 +504,7 @@ def roof_graph(R, planes, o, pair=True):
         m = (a >= 0) & (b >= 0) & (a != b)
         for (i, j) in zip(*np.nonzero(m)):
             k = tuple(sorted((int(a[i, j]), int(b[i, j]))))
-            xy = (np.array([i + lo[0], j + lo[1]]) + 0.5 + 0.5 * np.array([di, dj])) * o["cell"]
+            xy = (np.array([i + lo[0], j + lo[1]]) + 0.5 + 0.5 * np.array([di, dj])) * cell
             pairs.setdefault(k, []).append(xy)
     edges = []
     for (a, b), xy in pairs.items():
@@ -391,7 +512,7 @@ def roof_graph(R, planes, o, pair=True):
             continue
         t = edge_type((planes[a][0], planes[a][1], cents[a]), (planes[b][0], planes[b][1], cents[b]),
                       np.array(xy), o)
-        edges.append({"a": a, "b": b, "type": t, "length_m": round(len(xy) * o["cell"], 2)})
+        edges.append({"a": a, "b": b, "type": t, "length_m": round(len(xy) * cell, 2)})
     if pair:
         edges = ridge_pairs(R, planes, edges, o)
     return edges
@@ -424,6 +545,11 @@ def ridge_ok(R, planes, a, b, o, tol=0.4):
     line = np.cross(na, nb)
     if math.degrees(math.asin(min(1.0, abs(line[2]) / np.linalg.norm(line)))) > o["level_deg"]:
         return False
+    span = float(o.get("link_spacing") or 0.0)
+    if span > 0.0:
+        # one sample off the ridge misses it by tan(pitch) * spacing; the points still sit in the inlier band
+        pitch = max(tilt_deg(na), tilt_deg(nb))
+        tol = max(tol, math.tan(math.radians(pitch)) * span + o["ransac_thr"])
     for idx in (ia, ib):
         Q = R[idx]
         top = Q[Q[:, 2] >= np.percentile(Q[:, 2], 95)]
@@ -657,9 +783,15 @@ def symmetric_params(parts, tol=1.5):
 
 
 def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
+    o = dict(o)
     rng = rng or np.random.default_rng(o["seed"])
     ground = ground_level(P) if ground is None else float(ground)
     R = top_points(P, ground, o)
+    if len(R) >= 6 and median_cell_count(R, o["cell"]) < 6:
+        # the cell normal is not an estimator here: a typical cell holds fewer than its own minimum
+        o["sparse"] = True
+        o["link_spacing"] = median_spacing(R)
+        o["min_plane_pts"] = support_floor(R, o)
     card = {"schema": SCHEMA, "domain": "building", "id": oid, "up": [0, 0, 1], "ground_z": round(ground, 3),
             "scale": scale or {"source": "reference", "residual": None, "confidence": None},
             "review": {"status": review, "by": None, "at": None}, "parts": [], "graph": {}, "needs_review": [],
@@ -675,7 +807,10 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
     used, vi, minor = 0, 0, []
     for group in components(range(len(planes)), edges):
         idx = np.concatenate([planes[k][2] for k in group])
-        area = len(np.unique(np.floor(R[idx, :2] / o["cell"]).astype(np.int64), axis=0)) * o["cell"] ** 2
+        if o.get("sparse"):
+            area = hull_area(R[idx, :2])                     # occupied 0.5 m cells under-count a sparse face
+        else:
+            area = len(np.unique(np.floor(R[idx, :2] / o["cell"]).astype(np.int64), axis=0)) * o["cell"] ** 2
         if area < o["min_part_m2"]:                             # a chimney, a dormer cheek, a stray patch
             minor.append({"planes": [int(k) for k in group], "area_m2": round(float(area), 2)})
             continue
@@ -693,6 +828,32 @@ def build_card(P, oid, o, ground=None, scale=None, review="pending", rng=None):
                                     " the card is incomplete (thin cloud, clutter or a shape the planes missed)")
     card["needs_review"] += [f"{p['id']}: {p['fit'].get('needs_review')}" for p in card["parts"] if not p["kit"]]
     return card
+
+
+_NUM_LIST = re.compile(
+    r"^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:,-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)*$"
+)
+
+
+def bind_numeric_values(argv):
+    """join an option to a following negative number or coordinate list.
+
+    argparse treats a token that starts with '-' as a flag. A single negative number can be a
+    value; `-68.41,-11,1,2` is not a number, matches no option, and exits 2. The '=' form is the
+    one argparse accepts. Positive values are left as separate tokens.
+    """
+    out = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        nxt = argv[i + 1] if i + 1 < len(argv) else ""
+        if tok.startswith("--") and "=" not in tok and nxt.startswith("-") and _NUM_LIST.match(nxt):
+            out.append(tok + "=" + nxt)
+            i += 2
+            continue
+        out.append(tok)
+        i += 1
+    return out
 
 
 def parse_box(text, order):
@@ -729,7 +890,8 @@ def main(argv=None):
     ap.add_argument("--by")
     for k, v in DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
-    a = ap.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    a = ap.parse_args(bind_numeric_values(argv))
     if a.approve:
         c = approve(a.approve, a.by)
         print(f"structure_card: {a.approve} approved by {c['review']['by']}")
