@@ -1,0 +1,37 @@
+{
+ "schema": "structure-card/1",
+ "domain": "building",
+ "id": "c04",
+ "up": [
+  0,
+  0,
+  1
+ ],
+ "ground_z": -11.366,
+ "scale": {
+  "source": "gps",
+  "residual": 0.9244,
+  "confidence": null
+ },
+ "review": {
+  "status": "pending",
+  "by": null,
+  "at": null
+ },
+ "parts": [],
+ "graph": {
+  "planes": [],
+  "edges": []
+ },
+ "needs_review": [
+  "parts explain only 0% of the roof points: the card is incomplete (thin cloud, clutter or a shape the planes missed)"
+ ],
+ "points": {
+  "cropped": 6346,
+  "roof": 1447
+ },
+ "minor_patches": [],
+ "fit": {
+  "roof_points_in_planes": 0.0
+ }
+}
