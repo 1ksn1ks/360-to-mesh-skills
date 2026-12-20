@@ -102,7 +102,12 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   photos show it) is a custom property on the object, `logic_exempt = "eave: lower over the open bay, photos 00018 00077"`;
   every exemption is printed in the report, never silent. Set it with `scripts/exempt.py --building wiki/<id> --object
   <name> [--object <name2>] --rule <rule> --reason "<what the photos show>"` (saves a new version; `--list`, `--remove`);
-  the gate lists every exemption as a warning.
+  the gate lists every exemption as a warning. An `EXEMPT` line is a waiver that was **applied**, never the failure:
+  read the `FAIL` lines, which the gate lists first. `--rule support` skips only that part's contact test (terrain and
+  roof meeting) on a wall, post, base or roof; the part still counts for the photo cover and the evidence rule. A
+  support waiver on a window, door or opening fails: a detail seen in one photo needs a second photo or goes. Opening
+  pockets and recessed heads under a wall top are not roof gaps (the top is sampled on the wall's top surface), so
+  they need no waiver ([docs/research/shell-fit-and-infill-support.md](../../../docs/research/shell-fit-and-infill-support.md)).
 - **Inside-out faces**: mesh_check fails a closed mesh with faces pointing inward (`inside_out`, with the object name and
   count, compared with Blender's own Recalculate Outside). `save_new.save` turns every closed mesh outward before it
   saves (`normals.recalc_outward`), so a version saved through it never has them.

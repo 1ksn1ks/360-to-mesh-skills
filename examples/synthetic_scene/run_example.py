@@ -44,7 +44,8 @@ OF = S / "360-outline-fit" / "scripts"
 sys.path.insert(0, str(TK))
 from frame import load_frames, project  # noqa: E402
 sys.path.append(str(OF))
-from metrics_file import frames_of  # noqa: E402
+from metrics_file import frames_of, STAMP  # noqa: E402
+import fit_diag  # noqa: E402
 
 WALLS = {  # outward normal = u x v; world coordinates (building centre 10, 5)
     "south": {"origin": [6.0, 2.5, 0.0], "u": [1, 0, 0], "v": [0, 0, 1], "width": 8.0, "height": 3.0},
@@ -90,6 +91,31 @@ def ground_and_sections(scene, b, qa, truth):
     return G, out.strip()
 
 
+def eval_only_checks(common, wd):
+    """--eval-only (no --tag) writes this attempt's metrics.json with diagnostics; a known-bad empty silhouette
+    (--sil-z0 above the building, tagged) names the mask and leaves metrics.json alone
+    (docs/research/shell-fit-and-infill-support.md, A3/A4)."""
+    mj = wd / "metrics.json"
+    before = json.loads(mj.read_text(encoding="utf-8"))[STAMP]
+    r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--eval-only"], capture_output=True, text=True)
+    doc = json.loads(mj.read_text(encoding="utf-8"))
+    fr = frames_of(doc)
+    if r.returncode != 0 or not doc[STAMP] > before or not (wd / "metrics_eval.json").is_file():
+        raise SystemExit(f"[4] FAILED: --eval-only did not write a fresh metrics.json (exit {r.returncode})")
+    if not all({"sil", "limits", "why"} <= set(v) for v in fr.values()) or fit_diag.summary(fr):
+        raise SystemExit("[4] FAILED: passing frames lack sil/limits/why or have a failure summary")
+    stamp = doc[STAMP]
+    r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--eval-only", "--tag", "badsil",
+                        "--sil-z0", "100"], capture_output=True, text=True)
+    bad = frames_of(json.loads((wd / "metrics_badsil.json").read_text(encoding="utf-8")))
+    lines = fit_diag.summary(bad)
+    if r.returncode != 1 or not any("EMPTY" in ln for ln in lines) or "WARNING: 0 silhouette points" not in r.stdout:
+        raise SystemExit(f"[4] FAILED: an empty photo-side silhouette is not named as the mask: {lines[:3]}")
+    if json.loads(mj.read_text(encoding="utf-8"))[STAMP] != stamp:
+        raise SystemExit("[4] FAILED: a tagged --eval-only overwrote metrics.json")
+    say(4, f"--eval-only writes metrics.json; empty silhouette named: {lines[1][:70]}")
+
+
 def outline_fit(scene, b, qa, work):
     pf, wd = b / "scripts" / "planefit", work / "planefit" / "b01"
     shutil.rmtree(wd, ignore_errors=True)
@@ -112,6 +138,7 @@ def outline_fit(scene, b, qa, work):
         raise SystemExit(f"[4] FAILED: frames failing (exit {r.returncode}) or params off truth {bad}")
     say(4, "pf_fit converged to the truth: " + ", ".join(f"{k} {P[k]:.3f}" for k in TRUTH_P)
         + f" | worst off: {max(off, key=off.get)} {max(off.values()):.3f}")
+    eval_only_checks(common, wd)
     run([sys.executable, OF / "pf_critic.py", "--model", pf / "model.py", "--params", wd / "params.json",
          "--frames", scene / "raw" / "frames.json", "--worst", wd / "metrics.json", "--n-worst", "2", "--n-random", "1",
          "--out", qa / "fit_critic_1.jpg"], "4")

@@ -318,9 +318,17 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
     for ln in out:
         if ln.startswith(PASSED_PREFIX):
             passed = [n.strip() for n in ln[len(PASSED_PREFIX):].split(",") if n.strip()]
+    return r.returncode == 0, mesh_line(out) or f"exit {r.returncode}", passed
+
+
+def mesh_line(out):
+    """The gate's mesh_check line: FAIL lines first, then the applied waivers (EXEMPT, kept for the warnings).
+
+    Waivers used to come first, so a long waiver reason pushed the real FAIL out of the cut stage log and a worker
+    read "FAIL mesh: EXEMPT ..." as a rejected waiver (docs/research/shell-fit-and-infill-support.md, B1)."""
     lines = [ln for ln in out if ln.startswith(("mesh_check", "FAIL")) and not ln.startswith(PASSED_PREFIX)]
     exempt = [ln for ln in out if ln.startswith("EXEMPT ")]
-    return r.returncode == 0, " | ".join(exempt + lines[-12:]) or f"exit {r.returncode}", passed
+    return " | ".join(lines[-12:] + exempt)
 
 
 def run_card_check(bdir, newest, blender=None, collection=None, stage="all", timeout=900):

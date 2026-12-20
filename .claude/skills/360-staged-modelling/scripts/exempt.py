@@ -11,8 +11,12 @@ building's newest .blend. The script opens that file in Blender (headless), adds
 and saves a NEW version with save_new.py (the old one stays). mesh_check prints every exemption as an EXEMPT line
 and the artifact gate lists them as warnings, so each one is in the report with its reason.
 
-Rules: the roof_logic rules (ridge, pitch, level, eave, gable, stretch, overlap, mirror, downpipe) and mesh_check's
-inside_out. A reason is required; an unknown rule or object name is an error. Exit 0 = saved (or listed), 1 = error.
+Rules: the roof_logic rules (ridge, pitch, level, eave, gable, stretch, overlap, mirror, downpipe), mesh_check's
+inside_out, and support. A reason is required; an unknown rule or object name is an error. Exit 0 = saved (or
+listed), 1 = error.
+support skips only the part's contact test (terrain and roof meeting). The part stays in the photo cover and the
+two-photo evidence rule. It is valid only on a wall, post, base or roof: on a window, door, opening or any part with
+no contact test it fails as an invalid waiver (support.waiver_problem, docs/research/shell-fit-and-infill-support.md).
 """
 import argparse
 import datetime
@@ -24,7 +28,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RULES = ("ridge", "pitch", "level", "eave", "gable", "stretch", "overlap", "mirror", "downpipe", "inside_out")
+RULES = ("ridge", "pitch", "level", "eave", "gable", "stretch", "overlap", "mirror", "downpipe", "inside_out",
+         "support")
 
 
 def merge(text, rule, reason, remove=False):

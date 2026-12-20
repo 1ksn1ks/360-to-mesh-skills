@@ -389,7 +389,131 @@ def test_factory_and_paths():
     check("--evidence" in tail and "--openings" in tail and "--index" in tail, "evidence adds the opening files")
 
 
+T_WALL = 0.3
+
+
+def wall_with_opening(depth, x0=-0.5, x1=0.5, z0=1.0, z1=2.0):
+    """A 6 x 0.3 x 3 m wall (front y=0, back y=0.3) with an opening in the front face.
+
+    depth < 0.3: a recessed pocket with a back face at y=depth. depth = 0.3: a through opening. As a boolean cut
+    leaves it, the faces around the hole are triangles to the outer corners, so the top face keeps its four corner
+    vertices and nothing above the opening corners. Research: docs/research/shell-fit-and-infill-support.md (B3).
+    """
+    v = [(-3, 0, 0), (3, 0, 0), (3, 0, 3), (-3, 0, 3),
+         (-3, T_WALL, 0), (3, T_WALL, 0), (3, T_WALL, 3), (-3, T_WALL, 3),
+         (x0, 0, z0), (x1, 0, z0), (x1, 0, z1), (x0, 0, z1),
+         (x0, depth, z0), (x1, depth, z0), (x1, depth, z1), (x0, depth, z1)]
+
+    def holed(o, h):
+        return [(o[0], o[1], h[1]), (o[0], h[1], h[0]), (o[1], o[2], h[2]), (o[1], h[2], h[1]),
+                (o[2], o[3], h[3]), (o[2], h[3], h[2]), (o[3], o[0], h[0]), (o[3], h[0], h[3])]
+    f = holed((0, 1, 2, 3), (8, 9, 10, 11))
+    f += [(3, 2, 6, 7), (0, 4, 5, 1), (0, 3, 7, 4), (1, 5, 6, 2)]               # top, bottom, ends
+    f += [(8, 9, 13, 12), (11, 10, 14, 15), (8, 12, 15, 11), (9, 10, 14, 13)]   # sill, head, reveals
+    if depth < T_WALL:
+        f += [(4, 5, 6, 7), (12, 13, 14, 15)]                                    # back face, pocket back
+    else:
+        f += holed((4, 5, 6, 7), (12, 13, 14, 15))
+    return v, f
+
+
+def test_opening_pockets_are_not_roof_gaps():
+    """Known-good: a pocket head or a through opening below the plate is not a roof gap. Known-bad: a real gap fails."""
+    roof = part("B01_roof", *box(-3.4, 3.4, -0.4, 0.7, 3.0, 3.2))
+    pocket = part("B01_walls", *wall_with_opening(0.15))
+    old = [z for x, y, z in support.envelope(pocket["verts"], "max") if abs(x + 0.5) < 1e-9]
+    check(old and max(old) == 2.0, "the old vertex envelope read the pocket head (2.0) as the wall top ({})".format(old))
+    tops = {round(z, 3) for x, y, z in support.top_samples(pocket["verts"], pocket["polys"])}
+    check(tops == {3.0}, "top samples are the wall's top face only ({})".format(sorted(tops)))
+    fails = support.contact_failures([pocket, roof], None, "b01", support.TOL_M)
+    check(not fails, "a recessed pocket under a seated roof is not a gap ({})".format(fails))
+    through = part("B01_walls", *wall_with_opening(T_WALL))
+    fails = support.contact_failures([through, roof], None, "b01", support.TOL_M)
+    check(not fails, "a through opening under a seated roof is not a gap ({})".format(fails))
+    low = part("B01_walls", *box(-3, 3, 0, T_WALL, 0, 2.7))
+    fails = support.contact_failures([low, roof], None, "b01", support.TOL_M)
+    check(has(fails, "gap 0.30", "B01_roof", "B01_walls"), "a wall top 0.30 m under the roof still fails ({})".format(fails))
+    lifted = part("B01_roof", *box(-3.4, 3.4, -0.4, 0.7, 3.3, 3.5))
+    fails = support.contact_failures([pocket, lifted], None, "b01", support.TOL_M)
+    check(has(fails, "gap 0.30"), "a pocket wall under a roof raised 0.30 m still fails ({})".format(fails))
+
+
+def test_waiver_scope():
+    """A support waiver skips only the contact test; on a detail it is invalid. Known-bad: the old waiver dropped
+    the walls from the photo cover and skipped the two-photo rule."""
+    walls = part("B01_walls", *box(-2, 2, -2, 2, 0, 3), logic_exempt="support: pocket heads read as gaps")
+    roof = part("B01_roof", *box(-2.2, 2.2, -2.2, 2.2, 3.0, 3.2))
+    door = part("B01_door", *box(-0.5, 0.5, -2.05, -2.0, 0, 2.1))
+    face = np.array([(x, -2.0, z) for x in np.linspace(-1.8, 1.8, 12) for z in np.linspace(0.8, 2.6, 8)])
+    fails, exempted, _notes = support.check_mesh([walls, roof, door], frames=[upright("side")], points=face)
+    check(not has(fails, "not covered"), "a waived wall still covers its own photo points ({})".format(fails))
+    check([e["name"] for e in exempted] == ["B01_walls"], "the wall waiver is applied ({})".format(exempted))
+    frame = part("B01_door_frame", *box(-0.6, 0.6, -2.1, -2.0, 0, 2.2), logic_exempt="support: one photo only")
+    panel = part("B01_door_panel", *box(-0.5, 0.5, -2.08, -2.02, 0, 2.1), logic_exempt="support: one photo only")
+    fails, exempted, _notes = support.check_mesh([frame, panel], evidence=True)
+    check(has(fails, "waiver on B01_door_frame is not allowed", "evidence rule cannot be waived")
+          and has(fails, "waiver on B01_door_panel is not allowed"), "a detail waiver is invalid ({})".format(fails))
+    check(has(fails, "B01_door_frame has evidence in 0 photo"), "the two-photo rule still runs on it ({})".format(fails))
+    check(not exempted, "an invalid waiver is not listed as applied ({})".format(exempted))
+    check(support.waiver_problem("B01_roof") is None and support.waiver_problem("B01_posts") is None,
+          "roof and post waivers are valid")
+    check(support.waiver_problem("B01_gutter") is not None, "a gutter has no contact test to waive")
+    import exempt
+    check("support" in exempt.RULES, "exempt.py sets support waivers with a reason")
+
+
+def test_gate_line_names_the_failure_first():
+    """Known-bad: the waiver came first and the 300-character stage log cut the FAIL off."""
+    reason = "pocket heads sit below the plate and read as gaps to the roof underside " * 3
+    out = ["EXEMPT support B01_walls: {} (applied, not a failure: contact test skipped)".format(reason),
+           "FAIL support: photo structure not covered (31%, 900 px)", "mesh_check passed objects: B01_roof",
+           "mesh_check: FAIL"]
+    line = artifact_gate.mesh_line(out)
+    check(line.startswith("FAIL support: photo structure not covered"), "the FAIL comes first ({})".format(line[:60]))
+    check("photo structure not covered" in ("FAIL " + line)[:300], "the FAIL survives the stage log cut")
+    check([x for x in line.split(" | ") if x.startswith("EXEMPT ")], "the waiver is still a gate warning")
+
+
+class _Geo(object):
+    def __init__(self, name, verts, polys):
+        self.name, self.verts = name, np.asarray(verts, float)
+        self.tris = support.iter_tris(verts, polys, False)
+        self.lo = list(self.verts.min(0))
+        self.hi = list(self.verts.max(0))
+
+    def gap(self, other):
+        d = [max(0.0, other.lo[k] - self.hi[k], self.lo[k] - other.hi[k]) for k in range(3)]
+        return sum(x * x for x in d) ** 0.5
+
+
+def _touch(a, b, tol):
+    """numpy stand-in for mesh_check.touching: vertex-to-surface distance within tol, either way."""
+    if a.gap(b) > tol:
+        return False
+    return bool(support.near_mask(a.verts, b.tris, tol).any() or support.near_mask(b.verts, a.tris, tol).any())
+
+
+def test_contact_graph_recessed_vs_floating():
+    """Known-good: a frame seated sideways into a pocket reaches the ground through its wall.
+    Known-bad: a frame 0.30 m out from the wall and a panel hanging 0.20 m clear inside an opening float."""
+    pocket = _Geo("B01_walls", *wall_with_opening(0.15))
+    seated = _Geo("B01_window_frame", *box(-0.5, 0.5, 0.05, 0.15, 1.0, 2.0))
+    out = _Geo("B01_window_frame", *box(-0.5, 0.5, -0.4, -0.3, 1.0, 2.0))
+    found = mesh_check.floating_parts([pocket, seated], 0.0, 0.15, 0.10, touch=_touch)
+    check(not found, "a frame seated in the pocket reveal is supported ({})".format(found))
+    found = mesh_check.floating_parts([pocket, out], 0.0, 0.15, 0.10, touch=_touch)
+    check([n for n, _h in found] == ["B01_window_frame"], "a frame 0.30 m out from the wall floats ({})".format(found))
+    through = _Geo("B01_walls", *wall_with_opening(T_WALL))
+    hanging = _Geo("B01_window_panel", *box(-0.3, 0.3, 0.1, 0.2, 1.2, 1.8))
+    found = mesh_check.floating_parts([through, hanging], 0.0, 0.15, 0.10, touch=_touch)
+    check([n for n, _h in found] == ["B01_window_panel"], "a panel 0.20 m clear of every reveal floats ({})".format(found))
+
+
 if __name__ == "__main__":
+    test_opening_pockets_are_not_roof_gaps()
+    test_waiver_scope()
+    test_gate_line_names_the_failure_first()
+    test_contact_graph_recessed_vs_floating()
     test_formulas()
     test_example_profile()
     test_slab_relations()

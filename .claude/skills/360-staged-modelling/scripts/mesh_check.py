@@ -213,8 +213,13 @@ def touching(a, b, tol, cap=4000):
     return False
 
 
-def floating_parts(geos, ground, float_m, touch_m):
-    """names of meshes that are neither near the ground nor connected (via touching meshes) to one that is."""
+def floating_parts(geos, ground, float_m, touch_m, touch=None):
+    """names of meshes that are neither near the ground nor connected (via touching meshes) to one that is.
+
+    A contact graph rooted at the grounded parts: contact on any side counts (a frame seated sideways into a
+    pocket reveal joins through its wall), a part with no path of contacts to the ground floats. `touch(a, b, tol)`
+    defaults to the BVH test `touching`; tests pass a numpy one (docs/research/shell-fit-and-infill-support.md)."""
+    touching_fn = touch or touching
     grounded = [g for g in geos if g.lo[2] <= ground + float_m]
     reached = {g.name for g in grounded}
     todo = list(grounded)
@@ -223,7 +228,7 @@ def floating_parts(geos, ground, float_m, touch_m):
         cur = todo.pop()
         nxt = []
         for g in rest:
-            if touching(cur, g, touch_m):
+            if touching_fn(cur, g, touch_m):
                 reached.add(g.name)
                 todo.append(g)
             else:
@@ -469,7 +474,8 @@ def main():
                 footprint=support.footprint_box(terrain, args["building_id"]), **kw)
             logic["support"] = fails
             for e in exempted:
-                print("EXEMPT support {}: {} (skipped)".format(e["name"], e["reason"]))
+                print("EXEMPT support {}: {} (applied, not a failure: contact test skipped; cover and evidence "
+                      "still checked)".format(e["name"], e["reason"]))
             for note in notes:
                 print("NOTE " + note)
             failures.extend(fails)

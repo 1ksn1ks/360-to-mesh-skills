@@ -36,6 +36,7 @@ _OUTLINE = SKILLS / "360-outline-fit" / "scripts"
 if str(_OUTLINE) not in sys.path:
     sys.path.insert(0, str(_OUTLINE))
 import metrics_file  # noqa: E402
+import fit_diag  # noqa: E402
 STATE_FILE = "stage_state.json"
 CARRY = ("HANDOFF.md", "structure.json")
 
@@ -134,12 +135,26 @@ def critic_log(bdir):
 
 def fit_metrics_files(bdir):
     """pf_fit metrics.json for this building: inside its folder, or <scene>/work/planefit/<id>/ (the skill's
-    default --out-dir)."""
+    default --out-dir). The work folder is matched without regard to letter case (work/planefit/B01 for wiki/b01)."""
     bdir = Path(bdir)
     found = list(bdir.rglob("metrics.json"))
-    scene = bdir.parent.parent
-    found += list((scene / "work" / "planefit" / bdir.name).glob("metrics.json"))
+    for d in _work_dirs(bdir):
+        found += list(d.glob("metrics.json"))
     return found
+
+
+def _work_dirs(bdir):
+    root = Path(bdir).parent.parent / "work" / "planefit"
+    try:
+        return sorted(d for d in root.iterdir() if d.is_dir() and d.name.lower() == Path(bdir).name.lower())
+    except OSError:
+        return []
+
+
+def searched_places(bdir):
+    """Where the factory looks for this building's metrics.json, for the failure line."""
+    bdir = Path(bdir)
+    return f"{bdir}/**/metrics.json or {bdir.parent.parent / 'work' / 'planefit' / bdir.name}/metrics.json"
 
 
 def _read_metrics(path):
@@ -163,7 +178,9 @@ def _score_frames(path, frames):
         return False, f"fit: {path} has no scored frames"
     bad = sorted(k for k, v in frames.items() if not v["pass"])
     if bad:
-        return False, f"fit: {len(bad)}/{len(frames)} frames FAIL in {Path(path).name}: " + ", ".join(bad[:8])
+        head = f"fit: {len(bad)}/{len(frames)} frames FAIL in {Path(path).name}: " + ", ".join(bad[:8])
+        why = fit_diag.summary(frames)
+        return False, " | ".join([head] + why + [fit_diag.FIT_SCOPE_NOTE])
     return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
 
 
@@ -254,7 +271,7 @@ def fit_result(bdir, since=None):
         if err is not None:
             path, exc = err
             return False, f"fit: {path} unreadable ({exc})"
-        return False, "fit: no outline-fit metrics.json (pf_fit.py) for this building"
+        return False, f"fit: no outline-fit metrics.json (pf_fit.py) for this building (looked in {searched_places(bdir)})"
     path, _obj, stamp, when, frames = choice
     if since is not None and stamp is not None and stamp >= since:
         return _score_frames(path, frames)
@@ -262,7 +279,8 @@ def fit_result(bdir, since=None):
     if passed and not _outline_newer(bdir, path, when):
         return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
     if since is not None:
-        return False, "fit: no metrics written this attempt"
+        return False, (f"fit: no metrics written this attempt (looked in {searched_places(bdir)}; pf_fit "
+                       "--eval-only without --tag or a full fit writes metrics.json there, --init and --tag do not)")
     if passed:
         return False, "fit: metrics.json is older than model.py or params.json: re-run pf_fit.py"
     return _score_frames(path, frames)
@@ -360,6 +378,8 @@ The factory re-runs these checks itself and does not start the next stage until 
 CHECK_HINTS = {
     "card": "python3 {skills}/360-outline-fit/scripts/structure_card.py --cloud <dense cloud> --box=<x0,y0,x1,y1> --id {id} --out {rel}/structure.json",
     "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
+           "--out-dir <scene>/work/planefit/{id_low} (or a folder inside {rel}/; the factory reads metrics.json only "
+           "there). After a parameter edit, --eval-only (no --tag) re-scores params.json into metrics.json. "
            "Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files "
            "are unchanged. A metrics.json from another attempt is not this attempt's result.",
     "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --support",
@@ -375,7 +395,7 @@ def check_lines(stage, rel, bid, gate_cmd="", skills=SKILLS):
         if k == "gate":
             out.append(gate_cmd or "artifact_gate.py (see the factory's gate command)")
         elif k in CHECK_HINTS:
-            out.append(CHECK_HINTS[k].format(skills=skills, rel=rel, id=bid))
+            out.append(CHECK_HINTS[k].format(skills=skills, rel=rel, id=bid, id_low=str(bid).lower()))
     return out
 
 

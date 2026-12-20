@@ -271,6 +271,21 @@ def exempt_reason(props):
     return m.group(1).strip() if m else None
 
 
+def waiver_problem(name, props=None):
+    """None when a 'support:' waiver can apply to this part, else why not.
+
+    A waiver skips only the contact test, so it is valid only on a part that has one: a bearing part (wall,
+    post, base) or a roof. A detail is checked by the two-photo evidence rule, which is never waived.
+    """
+    kind = detail_kind(name, props)
+    if kind:
+        return ("a {} has no contact test to waive, and the two-photo evidence rule cannot be waived: add a "
+                "second photo (photo_index.py) or remove the part".format(kind))
+    if not (is_base(name, props) or is_roof(name, props)):
+        return "only a wall, post, base or roof has a contact test; this part has none to waive"
+    return None
+
+
 def _role(props):
     return str((props or {}).get("part_role") or "").lower()
 
@@ -456,6 +471,38 @@ def bottom_samples(verts, polys):
     return list(best.values())
 
 
+def top_samples(verts, polys):
+    """Top surface at each vertex xy: the highest non-vertical triangle of the part's own surface there.
+
+    It mirrors bottom_samples. A wall's top face is often one quad with vertices only at its ends; a recessed
+    opening pocket or a through opening adds vertices at its head height, under that face. The highest vertex
+    in a plan cell (the old envelope) was then the pocket head, and the roof above read as a gap of plate - head.
+    A vertical line through the head vertex meets the top face, so the sample is the top. A wall whose top really
+    is below the roof still samples that low top. Vertices within 1 mm in plan are one sample.
+    Research: docs/research/shell-fit-and-infill-support.md (B3).
+    """
+    v = _as_verts(verts)
+    tris = iter_tris(verts, polys, True)
+    if tris:
+        tri_arr = np.asarray(tris, float)
+        lo = tri_arr[:, :, :2].min(axis=1) - 1e-6
+        hi = tri_arr[:, :, :2].max(axis=1) + 1e-6
+    best = {}
+    for p in v:
+        x, y = float(p[0]), float(p[1])
+        key = (int(round(x * 1000.0)), int(round(y * 1000.0)))
+        z = float(p[2])
+        if tris:
+            cand = np.flatnonzero((lo[:, 0] <= x) & (hi[:, 0] >= x) & (lo[:, 1] <= y) & (hi[:, 1] >= y))
+            hits = hit_zs([tris[i] for i in cand], x, y)
+            if hits:
+                z = max(z, max(hits))
+        cur = best.get(key)
+        if cur is None or z > cur[2]:
+            best[key] = (x, y, z)
+    return list(best.values())
+
+
 def _keep(record, kind, a, b, amount, x, y):
     key = (kind, a, b)
     prev = record.get(key)
@@ -466,8 +513,8 @@ def _keep(record, kind, a, b, amount, x, y):
 def contact_failures(parts, terrain, building_id, tol):
     """Gap and overlap between a part and what holds it up. One worst value per pair.
 
-    The base is the underside (bottom_samples). The roof meeting stays the upper
-    envelope: a face centre under a ridge sits in empty air.
+    The base is the underside (bottom_samples). The roof meeting is the top surface at each vertex
+    (top_samples), never a face centre: a face centre under a ridge sits in empty air.
     """
     roofs, bases = {}, []
     for part in parts:
@@ -496,7 +543,7 @@ def contact_failures(parts, terrain, building_id, tol):
                         _keep(record, "overlap", "terrain", name, -delta, x, y)
         if bears_on_roof(name, props) and fam in roofs:
             must_cover = is_post(name, props)
-            for x, y, z in envelope(part["verts"], "max"):
+            for x, y, z in top_samples(part["verts"], part["polys"]):
                 met, covered = False, False
                 worst = None
                 for roof_name, tris in roofs[fam]:
@@ -984,20 +1031,30 @@ def check_mesh(parts, terrain=None, frames=None, points=None, openings=None, pho
 
     Roof contact always runs. Base contact runs only when terrain is loaded; otherwise a note.
     Cover runs when frames and points are passed. Detail evidence runs only when evidence is true.
+    A 'support:' waiver skips only that part's contact test. The part stays in the cover silhouette and in the
+    evidence rule. A waiver on a part with no contact test (a detail, or neither a bearing part nor a roof) is a
+    failure (waiver_problem). Research: docs/research/shell-fit-and-infill-support.md (B2).
     """
-    use, near, exempted = [], [], []
+    use, near, exempted, invalid, waived = [], [], [], [], set()
     for part in parts or []:
-        reason = exempt_reason(part.get("props"))
+        name, props = part["name"], part.get("props")
+        reason = exempt_reason(props)
         if reason:
-            exempted.append({"name": part["name"], "reason": reason})
-            continue
+            bad = waiver_problem(name, props)
+            if bad:
+                invalid.append("support: waiver on {} is not allowed: {}; remove its 'support:' logic_exempt entry "
+                               "and fix the part".format(name, bad))
+            else:
+                exempted.append({"name": name, "reason": reason})
+                waived.add(name)
         near.append(part)
-        if not is_skipped(part["name"], part.get("props")):
+        if not is_skipped(name, props):
             use.append(part)
     notes = []
     if terrain is None:
         notes.append("support: no terrain file; base contact not checked")
-    failures = contact_failures(use, terrain, building_id, float(tol))
+    failures = list(invalid)
+    failures.extend(contact_failures([p for p in use if p["name"] not in waived], terrain, building_id, float(tol)))
     if frames and points is not None:
         extra, more = cover_failures(use, frames, points, footprint, near)
         failures.extend(extra)

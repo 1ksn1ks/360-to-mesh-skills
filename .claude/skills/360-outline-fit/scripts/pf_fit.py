@@ -25,6 +25,9 @@ model silhouette, magenta = cloud silhouette). Exit 0 = every frame PASS (or --i
 Options worth knowing:
   --init            select frames + score the initial parameters only (no fit)
   --resume          start from <out-dir>/params.json          --eval-only  score params.json, no fit
+                    (--eval-only without --tag also writes metrics.json: the verdict on params.json)
+Every frame record also holds `why` (the limit that failed), `limits` and `sil` (model vs photo-side silhouette:
+side offsets in px, + = the model reaches past it); fit.log ends with fit_diag's summary (direction, mask suspect).
   --active a,b      fit only these parameters (name or prefix); --parts p,q: match only edges of these parts
   --only-frames f1,f2   restrict to these frames;  --reselect: redo the frame selection
   --sil-z0 Z        silhouette cut-off (world z; default model SIL_Z0, else local ground + 0.3 m)
@@ -52,6 +55,7 @@ from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground
                    load_points, ModelError, proj)
 from metrics_file import write_metrics  # noqa: E402
 import view_budget  # noqa: E402
+import fit_diag  # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
@@ -245,6 +249,10 @@ class Fit:
         self.EXW = A[self.excl & in_convex(hull, A[:, :2], 0.5)]
         self.log(f"cloud: {len(A)} near, occluders {len(CL)} (own removed {int(own.sum())}), silhouette points {len(self.SIL)} "
                  f"(z >= {self.silz:.2f}, splat radius {getattr(self, 'sil_r', a.point_radius):.3f} m)")
+        if not len(self.SIL) and not a.sil_dir:
+            self.log("WARNING: 0 silhouette points inside the model footprint: IoU is 0 on every frame. The model is "
+                     "not over the cloud (another coordinate frame, wrong box) or --sil-z0 is above the building; "
+                     "fix that before editing model.py (docs/research/shell-fit-and-infill-support.md)")
 
     def occ_zbuf(self, fd):
         W, H = fd["W"], fd["H"]
@@ -652,7 +660,8 @@ class Fit:
             r = dict(edge_med=round(float(np.median(dor[m])), 2) if m.any() else None,
                      edge_med_unoriented=round(float(np.median(dun[m])), 2) if m.any() else None,
                      support4=round(float((dor[m] <= 4).mean()), 3) if m.any() else None, n_vis=int(m.sum()),
-                     n_all=int(len(m)), iou=round(iou, 3), groups={}, parts={}, branch_frac=r_br)
+                     n_all=int(len(m)), iou=round(iou, 3), groups={}, parts={}, branch_frac=r_br,
+                     sil=fit_diag.sil_diag(msil, ssil), limits=[float(a.edge_ok), float(a.iou_ok)])
             for gname in sorted(set(GROUPS) | set(groups.tolist())):
                 k = m & (groups == gname)
                 if k.sum() >= 10:
@@ -663,6 +672,7 @@ class Fit:
                 if k.sum() >= 10:
                     r["parts"][pn] = [round(float(np.median(dor[k])), 2), int(k.sum()), round(float((dor[k] <= 4).mean()), 3)]
             r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok)
+            r["why"] = fit_diag.frame_why(r)
             r["edges"] = {nm: round(float(np.median(dor[m & (sm["names"] == nm)])), 2)
                           for nm in np.unique(sm["names"][m]) if (m & (sm["names"] == nm)).sum() >= 5}
             res[fd["nm"]] = r
@@ -708,6 +718,8 @@ class Fit:
             med = [q[0] for q in v]
             self.log(f"   part {pn:16s} frames {len(v):2d} | median {np.median(med):.2f} px | worst {max(med):.2f} | "
                      f"<= 4 px in {sum(q <= 4 for q in med)}/{len(v)}")
+        for ln in fit_diag.summary(res):
+            self.log("   why: " + ln)
         return npass
 
     def save(self, x, tag):
@@ -779,6 +791,8 @@ class Fit:
             res = self.evaluate(x0, tag)
             npass = self.summary(res, tag)
             write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res)
+            if a.eval_only and not a.tag:      # the verdict on params.json, read by the factory and the gate
+                write_metrics(os.path.join(self.wd, "metrics.json"), res)
             if a.init:
                 self.save(x0, "init")
                 return 0

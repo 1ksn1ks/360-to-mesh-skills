@@ -230,7 +230,8 @@ def test_stale_metrics_must_not_fail_by_old_names():
         m = w / "metrics.json"
         _dump(m, {"badframe": {"pass": False}}, mtime=now)
         ok, line = ss.fit_result(b, since=now)
-        assert not ok and line == "fit: no metrics written this attempt", line
+        # the line now also names where the factory looked (shell-fit-and-infill-support.md); still no old frames
+        assert not ok and line.startswith("fit: no metrics written this attempt (looked in "), line
         assert "badframe" not in line
         _dump(m, {"badframe": {"pass": False}}, stamp=now - 1000, mtime=now)
         ok, line = ss.fit_result(b, since=now)
