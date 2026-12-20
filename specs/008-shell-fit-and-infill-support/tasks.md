@@ -33,4 +33,4 @@
 - [x] T011 [P] `tests/test_fit_diag.py` `test_stage_line_and_lookup` and example `eval_only_checks`: eval-only verdict, case-insensitive dir, searched places, diagnostic line
 - [x] T012 [P] `tests/test_support.py`: pocket and through opening pass; real top gap fails; waiver scope; invalid detail waiver; gate line order; floating recessed versus offset
 - [x] T013 Known-bad index, settings log row 119, SKILL text, HANDOFF.md
-- [ ] T014 CI green on `fix/shell-fit-and-infill-support`; fast-forward `main` only then
+- [x] T014 CI green on `fix/shell-fit-and-infill-support`; fast-forward `main` only then

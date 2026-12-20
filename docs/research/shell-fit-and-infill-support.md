@@ -2,7 +2,7 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: implemented on fix/shell-fit-and-infill-support (CI pending)
+Status: implemented in 828a86f (CI green on all 6 jobs, run 50671818477)
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Stress test on `main` at `8bcc935`: 2 of 4 buildings passed all 7 stages. The other 2 stopped at a stage gate
