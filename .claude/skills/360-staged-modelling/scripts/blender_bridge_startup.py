@@ -32,6 +32,13 @@ import traceback
 
 import bpy
 
+# Blender does not always put this script's directory on sys.path. Ping still
+# succeeds if a sibling import fails, because that import is inside try/except.
+# execute_code must find scene_modules.py beside this file.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 HOST = "127.0.0.1"
 TOKEN = os.environ.get("BLENDER_BRIDGE_TOKEN") or None
 _JOBS = queue.Queue()
@@ -135,6 +142,8 @@ def _execute(req):
     exit_code = 0
     claim, before, started = _claim_snapshot()
     try:
+        if _HERE not in sys.path:
+            sys.path.insert(0, _HERE)
         import scene_modules
         scene_modules.purge_scene_modules()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), _window_context():

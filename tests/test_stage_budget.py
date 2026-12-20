@@ -304,7 +304,14 @@ def test_bridge_execute_purges_before_the_script():
                 data = type("D", (), {"filepath": ""})()
 
             sys.modules["bpy"] = _Bpy()
+            if str(STAGED) not in sys.path:
+                sys.path.insert(0, str(STAGED))
             bridge = importlib.import_module("blender_bridge_startup")
+            # Blender does not guarantee the script directory stays on sys.path after startup.
+            staged = os.path.normcase(os.path.abspath(str(STAGED)))
+            sys.path[:] = [p for p in sys.path
+                           if os.path.normcase(os.path.abspath(p or ".")) != staged]
+            sys.modules.pop("scene_modules", None)
             code = (
                 "import json, sys\n"
                 f"sys.path.insert(0, {str(a2)!r})\n"

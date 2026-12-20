@@ -40,17 +40,31 @@ def purge_scene_modules(modules=None, path=None):
 
     drop = []
     for name, mod in list(modules.items()):
-        if name == "parts_lib" or name.startswith("parts_lib."):
-            drop.append(name)
+        try:
+            if name == "parts_lib" or (isinstance(name, str) and name.startswith("parts_lib.")):
+                drop.append(name)
+                continue
+            try:
+                file = getattr(mod, "__file__", None)
+            except Exception:
+                continue
+            if not isinstance(file, str) or not file:
+                continue
+            if os.path.basename(file) == "parts_lib.py" or under_building_scripts(file):
+                drop.append(name)
+        except Exception:
             continue
-        file = getattr(mod, "__file__", None)
-        if not file:
-            continue
-        if os.path.basename(file) == "parts_lib.py" or under_building_scripts(file):
-            drop.append(name)
     for name in drop:
         modules.pop(name, None)
-    path[:] = [entry for entry in path if not (entry and under_building_scripts(entry))]
+    kept = []
+    for entry in list(path):
+        try:
+            drop_entry = bool(entry) and under_building_scripts(entry)
+        except Exception:
+            drop_entry = False
+        if not drop_entry:
+            kept.append(entry)
+    path[:] = kept
     invalidate_caches()
 
 
