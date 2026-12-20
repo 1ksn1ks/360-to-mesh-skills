@@ -155,7 +155,7 @@ def _read_metrics(path):
 
 
 def _frame_map(obj):
-    return {k: v for k, v in obj.items() if isinstance(v, dict) and "pass" in v}
+    return metrics_file.frames_of(obj)
 
 
 def _score_frames(path, frames):

@@ -115,6 +115,17 @@ def test_check_fail_does_not_carry_the_timeout_count():
         assert saved["passed"] and saved["attempts"] == 1, saved
 
 
+def test_stamp_is_not_a_frame():
+    """A reader that ranks frames must not subscript `_written_at` (the example's pf_critic.pick)."""
+    doc = {"f1": {"pass": True, "edge_med": 1.2, "iou": 0.95},
+           "f2": {"pass": False, "edge_med": 9.0, "iou": 0.1},
+           metrics_file.STAMP: 123.0}
+    frames = metrics_file.frames_of(doc)
+    assert set(frames) == {"f1", "f2"}
+    ranked = sorted(frames, key=lambda k: -(frames[k]["edge_med"] if frames[k]["edge_med"] is not None else 99))
+    assert ranked[0] == "f2"
+
+
 def test_write_metrics_stamps_and_leaves_the_caller_dict():
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "metrics.json"

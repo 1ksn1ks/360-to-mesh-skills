@@ -24,6 +24,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import ModelError, load_frames, load_model, load_params, proj  # noqa: E402
+from metrics_file import frames_of  # noqa: E402
 import line_edges  # noqa: E402
 
 
@@ -89,7 +90,7 @@ def row_for(M, P, f, title, width, layer=None):
 
 def pick(metrics_path, n_worst, n_random, seed, names):
     with open(metrics_path, "r", encoding="utf-8") as fh:
-        res = json.load(fh)
+        res = frames_of(json.load(fh))
     score = lambda r: (r["edge_med"] if r["edge_med"] is not None else 99) / 4.0 + (1 - r["iou"]) * 10
     ranked = sorted(res, key=lambda k: -score(res[k]))
     worst = ranked[:n_worst]

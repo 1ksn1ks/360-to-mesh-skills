@@ -43,6 +43,8 @@ LINT = S / "360-scene-wiki" / "scripts" / "wiki_lint.py"
 OF = S / "360-outline-fit" / "scripts"
 sys.path.insert(0, str(TK))
 from frame import load_frames, project  # noqa: E402
+sys.path.append(str(OF))
+from metrics_file import frames_of  # noqa: E402
 
 WALLS = {  # outward normal = u x v; world coordinates (building centre 10, 5)
     "south": {"origin": [6.0, 2.5, 0.0], "u": [1, 0, 0], "v": [0, 0, 1], "width": 8.0, "height": 3.0},
@@ -118,7 +120,7 @@ def outline_fit(scene, b, qa, work):
                "--prefix", "b01/", "--out", scene / "raw" / "photo_index.json"], "4")
     photos = int(out.split("photos=")[1].split()[0])
     say(4, f"pf_critic sheet + photo_index.json written (b01 photos = {photos})")
-    metrics = json.loads((wd / "metrics.json").read_text(encoding="utf-8"))
+    metrics = frames_of(json.loads((wd / "metrics.json").read_text(encoding="utf-8")))
     return P, metrics, photos
 
 

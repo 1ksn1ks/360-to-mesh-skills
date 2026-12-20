@@ -13,6 +13,13 @@ import time
 STAMP = "_written_at"
 
 
+def frames_of(doc):
+    """Frame records only. STAMP is a float and is not a frame."""
+    if not isinstance(doc, dict):
+        return {}
+    return {k: v for k, v in doc.items() if isinstance(v, dict) and "pass" in v}
+
+
 def write_metrics(path, frames):
     """Write `frames` plus STAMP to `path`. The caller's dict is not modified.
 
