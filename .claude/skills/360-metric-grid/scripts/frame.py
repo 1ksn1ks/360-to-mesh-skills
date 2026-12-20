@@ -43,7 +43,24 @@ def load_frames(path):
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     base = os.path.dirname(os.path.abspath(path))
-    return {f["name"]: f for f in (_frame_from_dict(fr, data, base) for fr in data["frames"])}
+    frames = [_frame_from_dict(fr, data, base) for fr in data["frames"]]
+    # A repeated name used to replace the earlier frame without a word: the 12 views of one panorama
+    # (pano_camera<k>/<same file>) collapsed to one (docs/research/pano-downstream.md, rows 2-3).
+    names, bases = {}, {}
+    for f in frames:
+        names[f["name"]] = names.get(f["name"], 0) + 1
+        b = os.path.basename(f["file"])
+        if b:
+            bases[b] = bases.get(b, 0) + 1
+    dup = sorted(n for n, k in names.items() if k > 1)
+    if dup:
+        raise ValueError(f"{path}: {len(dup)} frame name(s) appear more than once, e.g. {dup[:3]}; each frame "
+                         "needs its own name (sparse_to_frames.py writes unique names for panorama rig views)")
+    shared = sorted(b for b, k in bases.items() if k > 1)
+    if shared:
+        print(f"frame.py: warning: {path}: {len(shared)} file basename(s) are shared by several frames, e.g. "
+              f"{shared[:3]}; photo_index.json and the photo lookups key by basename", file=sys.stderr)
+    return {f["name"]: f for f in frames}
 
 
 def camera_center(f):

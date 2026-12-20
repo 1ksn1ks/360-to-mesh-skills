@@ -104,6 +104,8 @@ jobs:
         run: python tests/test_scene_classify.py
       - name: Georeference from drone GPS, pure parts (SRT, time map, ENU, gate, rig readers, frame count, siblings, time sync)
         run: python tests/test_georef_sparse.py
+      - name: Georeferenced model to frames.json (rig views with unique names, single frames, unaligned/equirect/broken rig refused)
+        run: python tests/test_sparse_to_frames.py
       - name: Factory dry-run on the example
         run: |
           cp -r examples/synthetic_scene/scene "$RUNNER_TEMP/scene"
@@ -151,6 +153,8 @@ jobs:
           "$RUNNER_TEMP/mamba/envs/colmap4/bin/colmap" help | head -2
       - name: Rig known-good (150 panoramas x 12 views, rate from count, ffprobe), rig time sync, rig and single known-bad
         run: python tests/test_georef_sparse.py --colmap "$RUNNER_TEMP/mamba/envs/colmap4/bin/colmap" --require-rig
+      - name: Chain georef_sparse -> sparse_to_frames on the binary rig output (centres and points back at the truth)
+        run: python tests/test_sparse_to_frames.py --colmap "$RUNNER_TEMP/mamba/envs/colmap4/bin/colmap"
 
   claims-windows:
     name: swarm safety on Windows (leases, races, two runners, crash recovery)

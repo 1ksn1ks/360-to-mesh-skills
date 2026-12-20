@@ -1,6 +1,6 @@
 # Downstream support for the panorama rig georeference
 
-Status: method chosen
+Status: implemented on branch `pano-downstream` (CI pending)
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 Builds on [georef-pano.md](georef-pano.md) and [georef-sync.md](georef-sync.md). Spec: [specs/004-pano-downstream](../../specs/004-pano-downstream/spec.md).

@@ -37,6 +37,7 @@ One row per known-bad case: the rule it breaks, its research note and the test t
 | A bench with no frames is not placed | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_bench_without_frames` |
 | A constant kerb is not a kerb ramp | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_constant_kerb_is_not_a_ramp` |
 | A flat cloud with no kerb step is not a kerb ramp | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_flat_cloud_is_not_a_ramp` |
+| Views that share a file basename (the 12 views of one panorama) must not collapse into one frame: a repeated frame name raises in `frame.load_frames`, and `--link none` with shared basenames is refused | [pano-downstream.md](../../docs/research/pano-downstream.md) | `tests/test_sparse_to_frames.py` `test_known_bad` |
 | A wall whose base is 0.20 m above its support fails the gap check | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_gap_above_support` |
 | A wall 4 m high is not a low wall | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_taller_than_a_low_wall` |
 | A wall with one face keeps a null thickness | [street-measure.md](../../docs/research/street-measure.md) | `tests/test_street_measure.py` `test_wall_one_face` |

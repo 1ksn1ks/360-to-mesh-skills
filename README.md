@@ -79,6 +79,7 @@ Expected: `wrote examples/synthetic_scene/scene/work/grid_south_f0001.jpg` (960Ã
 1. Cut the equirectangular video at a known rate and keep the rate: `ffmpeg -i <video> -vf fps=1 -frame_pts 1 raw/frames/%06d.jpg`.
 2. Align with COLMAP's own `python/examples/panorama_sfm.py`, which renders 12 virtual views per panorama as a rig.
 3. Georeference from the drone's telemetry with [`georef_sparse.py`](.claude/skills/360-outline-fit/scripts/georef_sparse.py) (one reference per panorama; the rate from `--fps` or from the frame count and the video length; see [georef-pano.md](docs/research/georef-pano.md)).
+4. Write the scene's inputs with [`sparse_to_frames.py`](.claude/skills/360-outline-fit/scripts/sparse_to_frames.py) `--georef <dir> --images <run>/images --scene my_scene`. It writes `raw/frames.json`, with one record and one unique file name per view, plus `raw/frames/` and `raw/reconstruction/points.ply`. See [pano-downstream.md](docs/research/pano-downstream.md).
 
 The alternative is single cut frames (one perspective image per position), aligned with COLMAP or GLOMAP. The same script georeferences them (`--mode single`, chosen by itself; [georef-sparse.md](docs/research/georef-sparse.md)).
 
@@ -210,7 +211,7 @@ The factory kills a building at `timeout_sec` 5400 (90 minutes). Each repair att
 
 2. **`blender: command not found`**, or the client reports it cannot reach `127.0.0.1:9876`. Install Blender 4.2.0 and start the bridge in [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md). If the factory cannot reset Blender, the row becomes `NEEDS_REVIEW blender-reset-failed` and that building is not started.
 
-3. **An mp4 goes in and no mesh comes out.** Nothing in this repo extracts 360 frames or calls COLMAP/GLOMAP. The skills expect `raw/frames/` and `raw/frames.json` plus a cloud under `raw/reconstruction/`, scaled from the drone's GPS. Until those exist, an agent is guessing.
+3. **An mp4 goes in and no mesh comes out.** Nothing in this repo extracts 360 frames or calls COLMAP/GLOMAP. The skills expect `raw/frames/` and `raw/frames.json` plus a cloud under `raw/reconstruction/`, scaled from the drone's GPS. After a passing `georef_sparse.py`, `sparse_to_frames.py` writes all three. Until those exist, an agent is guessing.
 
 4. **The gate fails, or the sample warns about `b01_v1.blend`.** A FAIL lists the missing piece: `section`, `grid`, `critic` or `fit`, `sbs`, `walk`, fewer than 3 `.blend` files, fewer than 12 QA images, an empty handoff field, or side-by-side/walk images older than the newest `.blend`. Re-render after the last save. The sample's "newest is v1" line, followed by `result: PASS`, is the shared timestamp described in the quick start.
 
