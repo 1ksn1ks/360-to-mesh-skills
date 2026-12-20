@@ -2,7 +2,7 @@
 
 Copy of [TEMPLATE.md](TEMPLATE.md). Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: implemented (CI pending)
+Status: implemented in `efc1ffc` (CI run 50625688431 green). The real cloud rerun on `efc1ffc` meets the pass rule: no box exits 2, and 4 of 8 exit 0, where 0 of 8 did before
 Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
 
 The code follows section 3. `ransac_thr` stays 0.12 m and `normal_rms` stays 0.05 m. The dense path is the one that runs when the median occupied cell holds at least 6 points.
@@ -128,3 +128,22 @@ Known-bad (must fail; also indexed in `tests/known_bad/README.md`):
 CI names, in `tests/test_structure_card.py`: `test_sparse_flat_is_a_roof`, `test_sparse_gable_is_a_roof`, `test_sparse_wave_is_not_a_roof`, `test_negative_box_is_a_value`. The wave and the negative box are indexed in `tests/known_bad/README.md`.
 
 Where the heavy run goes: `HANDOFF.md`, "Run on Ubuntu". Pass rule: the bash block finishes without an argparse exit 2; CI's `test_structure_card.py` is green on the dense cases and on the two sparse lattices, and red would be a volume cloud that received a kit. Plane counts on the real cloud are recorded. A real cluster with no plane within 0.12 m stays at zero planes.
+
+## 5. Real-data result
+
+The owner reran the eight boxes on Ubuntu at `efc1ffc`. No box exited 2. 4 of 8 exited 0; before this change, 0 of 8 did.
+
+| Box | Exit | Planes | Parts | Kit | Roof points in planes |
+|---|---|---|---|---|---|
+| c01 | 0 | 7 | 2 | none, none | 0.097 |
+| c02 | 0 | 1 | 1 | `building.shed` | 0.112 |
+| c03 | 0 | 8 | 6 | none, 5 × `building.shed` | 0.239 |
+| c04 | 0 | 5 | 2 | `building.gable`, none | 0.158 |
+| c05 | 1 | 4 | 0 | none | 0.0 |
+| c06 | 1 | 0 | 0 | none | 0.0 |
+| c07 | 1 | 0 | 0 | none | 0.0 |
+| c08 | 1 | 0 | 0 | none | 0.0 |
+
+These are recorded, not judged. Two things are left open for the card review:
+- The four passing boxes have 0.10–0.24 of their roof points in planes. The synthetic flat lattice must reach 0.6.
+- c05 found 4 planes and made no part from them.

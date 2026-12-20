@@ -22,5 +22,5 @@
 ## Phase 4: Polish
 
 - [x] T009 `tests/known_bad/README.md` rows for the wave and the negative box. `docs/SETTINGS_AND_EXPERIMENTS_LOG.md` row 117 and the current-settings line. `.claude/skills/360-outline-fit/references/structure-card.md` plane step. Research note status set to implemented.
-- [ ] T010 Push `sparse-card-density` and confirm GitHub CI is green. Fast-forward `main` only then.
-- [ ] T011 Owner reruns the eight boxes on Ubuntu (`HANDOFF.md`, "Run on Ubuntu"). A code of 2 is a fail. A box with no plane within 0.12 m stays at 0 planes.
+- [x] T010 Push `sparse-card-density` and confirm GitHub CI is green. Fast-forward `main` only then.
+- [x] T011 Owner reruns the eight boxes on Ubuntu (`HANDOFF.md`, "Run on Ubuntu"). A code of 2 is a fail. A box with no plane within 0.12 m stays at 0 planes.
