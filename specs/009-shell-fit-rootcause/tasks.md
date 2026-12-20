@@ -26,4 +26,4 @@
 - [x] T011 `tests/test_shell_fit_rootcause.py` and the CI step
 - [x] T012 `run_example.py` card round trip
 - [x] T013 Known-bad index rows and settings log row 120
-- [ ] T014 Push, CI green, fast-forward `main`, Ubuntu block
+- [x] T014 Push, CI green, fast-forward `main`, Ubuntu block

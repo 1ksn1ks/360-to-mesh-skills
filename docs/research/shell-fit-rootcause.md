@@ -2,7 +2,7 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: method chosen
+Status: implemented in ab12a07 (CI green on all 6 jobs, run 50686988174)
 Fix attempts: 0 (spec 008 added diagnostics only; this note is the first fix of the fit itself)
 
 ## 1. Root cause
