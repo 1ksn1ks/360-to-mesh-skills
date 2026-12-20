@@ -32,7 +32,7 @@ Exterior walls: `normal` (or `u × v`) points out of the building, toward the dr
 6. After building, render the model from the same solved cameras with `360-visual-qa/scripts/render_cams.py --frames frames.json --frame <name>` and run `sbs.py` on photo + render to confirm the model matches (see `360-visual-qa`).
 
 ## Rules
-- **Source evidence = original uncropped solved photos only.** Never use a cropped or re-rendered image as evidence. Zooming/cropping is fine **only for viewing** inside a side-by-side QA image.
+- **Source evidence = original uncropped solved photos only.** On the panorama rig path these are the 12 views per panorama that COLMAP solved; `sparse_to_frames.py` links them into `raw/frames/` (owner decision 2026-12-20). Never use a cropped or re-rendered image as evidence. Zooming/cropping is fine **only for viewing** inside a side-by-side QA image.
 - Every visible facade gets a grid, not just the front. Save as `qa/grid_*.jpg` (the artifact gate requires at least one `grid` image).
 - A grid on a wrong plane lies convincingly: if gridlines don't sit on the wall edges/corners in the photo, fix the plane first.
 - Photos win over the brief: never add attachments or details that no photo shows.

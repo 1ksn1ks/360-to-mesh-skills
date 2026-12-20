@@ -8,7 +8,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 <scene>/
 ├── raw/                  # LAYER 1 — immutable. Never edit, never overwrite.
 │   ├── footage/          #   original drone 360 video + telemetry (GPS/SRT/EXIF)
-│   ├── frames/           #   original uncropped frames (the ONLY source evidence): equirectangular panoramas on the default 360 path, or cut frames
+│   ├── frames/           #   original uncropped frames (the ONLY source evidence): equirectangular panoramas plus their 12 solved views `<pano>_c<kk>` (from sparse_to_frames.py) on the default 360 path, or cut frames
 │   ├── reconstruction/   #   COLMAP/GLOMAP poses, the GPS-scaled sparse point cloud from the GLOMAP alignment (no dense step), LIMAP lines
 │   ├── photo_index.json  #   which frames show which part + % bounding box
 │   └── frames.json       #   per-frame cameras (name, file, intrinsics, c2w). Not the scene labels.

@@ -107,6 +107,8 @@ One thin converter, `360-outline-fit/scripts/sparse_to_frames.py`, sits between 
 - Rig pose agreement: centre within 1e-6 of the scene extent, rotation within 1e-6 rad. Text rounding at 9 or more significant digits stays far below this, and the synthetic writer keeps 12 digits. A larger gap means the files contradict each other.
 - Image size: exact. COLMAP projects with the camera's own width and height.
 
+**Owner decision (2026-12-20).** The 12 views per panorama that `panorama_sfm` rendered, saved and solved count as source photos. They are original frames under AGENTS.md, not re-renders: the cameras were solved on them, and the converter only links them. AGENTS.md, SCHEMA.md and the outline-fit and metric-grid skills say so. Any crop or re-render made after alignment is still for viewing only.
+
 **What it will not handle:**
 - Fisheye or other non-perspective models, unless undistorted first.
 - Panoramas aligned with the spherical pipeline, which has no perspective views.

@@ -50,7 +50,7 @@ python3 $O/photo_index.py --frames raw/frames.json --model wiki/b01/scripts/plan
   - Single cut frames go through the same command.
   - Details: [docs/research/pano-downstream.md](../../../docs/research/pano-downstream.md).
 - Poses and cloud: COLMAP or GLOMAP alignment → GPS-scaled sparse point cloud (no dense step). Wall planes: RANSAC. Edges: LIMAP 3D lines. Prefer these existing tools over home-made solvers; search for newer ones first and cite what you use.
-- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `photo_index.py` once a first outline exists, and use its photo count in the queue). Never use cropped/re-rendered images as source evidence.
+- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `photo_index.py` once a first outline exists, and use its photo count in the queue). On the panorama rig path, the 12 solved views per panorama (`<pano>_c<kk>`, written by `sparse_to_frames.py`) are original frames (owner decision 2026-12-20). Never use cropped/re-rendered images as source evidence.
 - 360 (equirectangular) footage: cut perspective frames first (cube-map or pinhole views), keep the originals untouched.
 
 ## 1. Point-cloud cross-sections FIRST
