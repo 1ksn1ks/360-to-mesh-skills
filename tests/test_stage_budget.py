@@ -94,6 +94,63 @@ def test_timeout_resumes_without_redoing_a_passed_stage():
         assert saved["card"]["passed"] and saved["shell"]["result"] == "timeout"
 
 
+def test_call_outcome_tells_the_stage_cap_from_the_building_clock():
+    assert ss.call_outcome(False, 2400, 2400) == "ok"
+    assert ss.call_outcome(True, 2400, 2400) == ss.STAGE_CAP          # stopped at its own 2400 s cap
+    assert ss.call_outcome(True, 774, 2400) == "timeout"              # stopped at the building time left
+    assert ss.call_outcome(False, 774, 2400) == "ok"
+
+
+def test_stage_cap_with_building_time_left_is_checked_not_ended():
+    """Known-bad (line-edges-view-budget.md): a call cut at the 2400 s cap ~49 min into a 10074 s building
+    ended the building as a timeout. It must be checked, and a pass moves on in the same claim."""
+    stages = [{"name": "card", "checks": ["c"]}, {"name": "shell", "checks": ["c"]},
+              {"name": "infill", "checks": ["c"]}]
+    calls = []
+
+    def start(stage, i, failures):
+        calls.append(stage["name"])
+        return ss.STAGE_CAP if stage["name"] == "shell" else "ok"
+
+    with tempfile.TemporaryDirectory() as d:
+        res = ss.run_building(d, stages, start, lambda k, s, t: (True, "ok"), 3, log=lambda m: None)
+        assert res["status"] == "done", res
+        assert calls == ["card", "shell", "infill"], calls
+        saved = json.loads((Path(d) / ss.STATE_FILE).read_text(encoding="utf-8"))["stages"]["shell"]
+        assert saved["passed"] and saved["result"] == ss.STAGE_CAP, saved
+
+
+def test_stage_cap_with_failing_checks_is_repaired_then_reviewed():
+    stages = [{"name": "shell", "checks": ["c"]}]
+    seen = []
+
+    def start(stage, i, failures):
+        seen.append(failures)
+        return ss.STAGE_CAP
+
+    def check(kind, stage, since):
+        return False, "edges: no edge overlay"
+
+    with tempfile.TemporaryDirectory() as d:
+        res = ss.run_building(d, stages, start, check, 3, log=lambda m: None)
+        assert res["status"] == "failed" and res["attempts"] == 3, res          # not "timeout": review, not resume
+        assert seen[0] is None and len(seen) == 3, seen
+        assert seen[1] == ["edges: no edge overlay", ss.STAGE_CAP_LINE], seen[1]
+        saved = json.loads((Path(d) / ss.STATE_FILE).read_text(encoding="utf-8"))["stages"]["shell"]
+        assert saved["result"] == ss.STAGE_CAP and not saved["passed"], saved
+
+    with tempfile.TemporaryDirectory() as d:                                     # the building clock still ends it
+        outs = iter([ss.STAGE_CAP, "timeout"])
+        res = ss.run_building(d, stages, lambda s, i, f: next(outs), check, 3, log=lambda m: None)
+        assert res["status"] == "timeout" and res["attempts"] == 2, res
+
+
+def test_build_in_stages_uses_call_outcome():
+    src = (FACTORY / "factory_runner.py").read_text(encoding="utf-8")
+    assert 'return "timeout" if timed_out else "ok"' not in src
+    assert "stage_sessions.call_outcome(timed_out, limit, stage_limit)" in src
+
+
 def test_check_fail_does_not_carry_the_timeout_count():
     stages = [{"name": "shell", "checks": ["c"]}]
     with tempfile.TemporaryDirectory() as d:

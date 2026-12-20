@@ -284,6 +284,11 @@ BUILDING_BUDGET_SEC = sum(tenths for _name, tenths in STAGE_MAX_TENTHS) * 6  # 1
 # Shortest stage that finished in that run: roof, 8.7 min. 4.6 min left did not.
 STAGE_START_FLOOR_SEC = 87 * 6  # 522
 RESUME_STATUS = "IN PROGRESS"
+# A call stopped by its own per-call cap (repair_timeout_sec / stage_timeout_sec) while building time is left.
+# It is a stage attempt like a failed check, not the building clock (docs/research/line-edges-view-budget.md).
+STAGE_CAP = "stage_cap"
+STAGE_CAP_LINE = ("stage call cap reached: the session was stopped at its per-call time limit before these checks "
+                  "passed. Finish only what they name; do not redo work that is already saved")
 
 
 def building_budget(level, run_timeout_sec, configured=0):
@@ -303,6 +308,18 @@ def stage_call_seconds(left, stage_limit, floor=STAGE_START_FLOOR_SEC):
     if left < floor:
         return None
     return int(min(int(stage_limit), left))
+
+
+def call_outcome(timed_out, limit, stage_limit):
+    """What an agent call that ended means for the stage loop.
+
+    ok        the call returned by itself.
+    stage_cap it was stopped at the per-call cap (limit == stage_limit): the building budget still had time.
+    timeout   it was stopped at a limit below the cap, which is the building time left: the building clock ran out.
+    """
+    if not timed_out:
+        return "ok"
+    return STAGE_CAP if int(limit) >= int(stage_limit) else "timeout"
 
 
 def timeout_queue_status(stage, attempts, max_attempts, wid, mins):
@@ -364,8 +381,10 @@ def check_lines(stage, rel, bid, gate_cmd="", skills=SKILLS):
 
 # ----------------------------------------------------------------------------- the loop
 def run_building(bdir, stages, start_session, run_check, max_attempts, log=print, hold=None, clock=time.time):
-    """Run every stage without a pass, in order. start_session(stage, index, failures) -> "ok" | "timeout" |
-    "llm_down" (the agent call); run_check(kind, stage, since) -> (ok, line); hold() -> reason or None (asked after
+    """Run every stage without a pass, in order. start_session(stage, index, failures) -> "ok" | "stage_cap" |
+    "timeout" | "llm_down" (the agent call). "stage_cap" (stopped at the per-call cap, building time left) is an
+    attempt: the checks run, and a failure is repaired with STAGE_CAP_LINE added. Only "timeout" (the building
+    clock) ends the building; run_check(kind, stage, since) -> (ok, line); hold() -> reason or None (asked after
     the card stage). Returns {"status": done|held|failed|timeout|llm_down|infra_error, "stage", "failures",
     "attempts"}. A check that returns ok None is an infra_error (a model did not load): the stage stops at once,
     with no repair session and no attempt counted against the building (docs/research/model-load-infra-error.md)."""
@@ -404,8 +423,12 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
                 log(f"stage {name}: infra_error {'; '.join(infra)[:300]} (no repair; status unchanged)")
                 return {"status": "infra_error", "stage": name, "failures": infra, "attempts": attempt - 1}
             failures = [line for _k, ok, line in results if not ok]
+            if out == STAGE_CAP and failures:
+                failures.append(STAGE_CAP_LINE)
             st[name] = {"passed": not failures, "attempts": attempt, "at": clock(),
                         "checks": {k: {"ok": ok, "line": line} for k, ok, line in results}}
+            if out == STAGE_CAP:
+                st[name]["result"] = STAGE_CAP
             save_state(bdir, state)
             log(f"stage {name} attempt {attempt}: {'PASS' if not failures else 'FAIL ' + '; '.join(failures)[:300]}")
             if not failures:

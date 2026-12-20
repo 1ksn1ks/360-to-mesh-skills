@@ -4,7 +4,7 @@
 
     pf_fit.py --model wiki/b01/scripts/planefit/model.py --frames raw/frames.json --points raw/reconstruction/points.ply
               --out-dir work/planefit/b01 [--overlay-dir wiki/b01/qa] [--ground ground.json]
-              [--init | --eval-only | --resume] [--max-frames 90] [--active yaw,u,v] [--radii 24,16,10,7,5,4,4]
+              [--init | --eval-only | --resume] [--max-frames 24] [--active yaw,u,v] [--radii 24,16,10,7,5,4,4]
 
 Model: a Python file with bounded PARAMS and build(P) -> faces + edges (format: references/model-format.md).
 Method (per round, coarse to fine): model edges are sampled every ~4 px in every frame; hidden samples are dropped
@@ -51,6 +51,7 @@ sys.path.insert(0, HERE)
 from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model, model_lint,  # noqa: E402
                    load_points, ModelError, proj)
 from metrics_file import write_metrics  # noqa: E402
+import view_budget  # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
@@ -58,6 +59,21 @@ ZS = 4                                   # occlusion z-buffer cell (px)
 GROUPS = ["verge", "eave", "fascia", "ridge", "hip", "valley", "wall_corner", "wall_top", "roof_wall", "ground", "chimney",
           "plinth_top", "flashing", "gutter", "downpipe", "window", "cornice", "cap", "skylight", "post", "step", "railing"]
 BR_WIN, BR_DENS, BR_COH, BR_FRAC, BR_OVL, BR_MIS = 15, 0.22, 0.32, 0.03, 9, 0.30
+
+
+def frame_score(o):
+    """The old sort key: sharp x unoccluded share x size (saturating at 900 px)."""
+    return float(o["sharp"]) * float(o["vis"]) * min(float(o["size"]) / 900, 1)
+
+
+def budget_frames(frames, FR, max_frames):
+    """frames sorted best first -> at most max_frames, spread over azimuth (view_budget.select).
+    max_frames or fewer -> unchanged. Frames missing from FR keep no centre."""
+    def centre(o):
+        f = FR.get(o["frame"])
+        return None if f is None else [float(v) for v in np.asarray(f["c2w"], float)[:3, 3]]
+    return view_budget.select(frames, max_frames, name=lambda o: o["frame"], az=lambda o: o.get("az") or 0.0,
+                              score=frame_score, centre=centre)
 
 
 def model_id(path):
@@ -84,7 +100,8 @@ def parse(argv):
     ap.add_argument("--no-eval", action="store_true")
     ap.add_argument("--reselect", action="store_true")
     ap.add_argument("--tag", default=None)
-    ap.add_argument("--max-frames", type=int, default=90)
+    ap.add_argument("--max-frames", type=int, default=view_budget.VIEW_BUDGET,
+                    help="view budget: above it, frames are picked across 30 deg azimuth sectors (view_budget.py)")
     ap.add_argument("--min-size", type=float, default=380, help="min projected building diagonal (px)")
     ap.add_argument("--max-dist", type=float, default=75, help="max camera distance from the building (m, horizontal)")
     ap.add_argument("--min-vis", type=float, default=0.5, help="min unoccluded share of edge samples")
@@ -295,8 +312,12 @@ class Fit:
             if o not in ok:
                 self.log("   drop", o)
         self.log(f"unoccluded >= {a.min_vis} and sharp >= {a.min_sharp}: {len(ok)} of {len(out)}")
-        ok.sort(key=lambda o: -o["sharp"] * o["vis"] * min(o["size"] / 900, 1))
-        return ok[:a.max_frames]
+        ok.sort(key=lambda o: -frame_score(o))
+        picked = budget_frames(ok, self.FR, a.max_frames)
+        if len(picked) < len(ok):
+            self.log(f"view budget: {len(picked)} of {len(ok)} frames, spread over "
+                     f"{view_budget.SECTOR_DEG:g} deg azimuth sectors")
+        return picked
 
     def load_frame_data(self):
         M = self.M
@@ -734,6 +755,11 @@ class Fit:
         fj = os.path.join(self.wd, "frames_used.json")
         if os.path.exists(fj) and not a.reselect and not a.init:
             self.FRAMES = json.load(open(fj, encoding="utf-8"))
+            if len(self.FRAMES) > a.max_frames:            # a cache written under the old 90-frame default
+                n0 = len(self.FRAMES)
+                self.FRAMES = budget_frames(self.FRAMES, self.FR, a.max_frames)
+                json.dump(self.FRAMES, open(fj, "w", encoding="utf-8"), indent=1)
+                self.log(f"view budget: cached frames_used.json {n0} -> {len(self.FRAMES)}")
         else:
             self.FRAMES = self.select_frames(x0)
             json.dump(self.FRAMES, open(fj, "w", encoding="utf-8"), indent=1)

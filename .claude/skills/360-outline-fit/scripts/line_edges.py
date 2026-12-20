@@ -18,6 +18,10 @@ always "no edge overlay". An outline-fit model, params or camera file that will 
 infra_error (docs/research/model-load-infra-error.md): the report carries the reason, the gate cannot
 pass, and the caller must not send the building to repair or change its status.
 
+Dense captures: at most view_budget.VIEW_BUDGET (24) views are audited, spread over 30 deg azimuth sectors;
+frames that cannot see the model are dropped before any image is read; pairs with no baseline are not
+triangulated. The report records views_total and views_budget (docs/research/line-edges-view-budget.md).
+
     line_edges.py --building wiki/b01 [--mode warn|block] [--limap FILE]
 Exit 0 when the gate does not fail, 1 on a hard fail or a block-mode miss, 2 on usage.
 """
@@ -30,6 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import load_frames, load_model, load_params, proj  # noqa: E402
+import view_budget  # noqa: E402
 
 NO_OVERLAY = "no edge overlay"
 INFRA_ERROR = "infra_error"
@@ -133,6 +138,30 @@ def on_face(A, B, faces, tol=FACE_TOL):
     return False
 
 
+def _pts_seg_dist(P, S):
+    """Points P (n, 2) against 2D segments S (m, 4) -> (n, m) distances. Same rule as _seg_dist_point."""
+    P = np.asarray(P, float).reshape(-1, 2)
+    S = np.asarray(S, float).reshape(-1, 4)
+    a, ab = S[:, :2], S[:, 2:] - S[:, :2]
+    L2 = np.einsum("ij,ij->i", ab, ab)
+    ap = P[:, None, :] - a[None, :, :]
+    t = np.einsum("nmj,mj->nm", ap, ab) / np.where(L2 > 1e-12, L2, 1.0)
+    t = np.where(L2[None, :] > 1e-12, np.clip(t, 0.0, 1.0), 0.0)
+    near = a[None, :, :] + t[..., None] * ab[None, :, :]
+    return np.linalg.norm(P[:, None, :] - near, axis=2)
+
+
+def _edge_proj(edges, frame):
+    """Model edges with both ends at depth >= 0.3 in this camera, as (m, 4) pixel segments."""
+    if not edges:
+        return np.zeros((0, 4))
+    E = np.asarray([[np.asarray(C, float), np.asarray(D, float)] for C, D in edges], float).reshape(-1, 2, 3)
+    uv, z = proj(frame, E.reshape(-1, 3))
+    uv, z = np.asarray(uv).reshape(-1, 2, 2), np.asarray(z).reshape(-1, 2)
+    ok = (z >= 0.3).all(axis=1)
+    return uv[ok].reshape(-1, 4)
+
+
 def _seg_dist_point(p, A, B):
     ab = B - A
     L2 = float(np.dot(ab, ab))
@@ -196,6 +225,7 @@ def unexplained(lines, edges, faces, ground_z, gsd, frames=None):
     longest = float(np.max(bb1 - bb0))
     length_cut = max(MIN_LENGTH_M, LENGTH_FRAC * longest)
     dist_cut = max(NEAR_M, 2.0 * float(gsd))
+    projected = [(f, _edge_proj(edges, f)) for f in frames] if frames else None
     bad = []
     for ln in lines:
         A, B = np.asarray(ln["a"], float), np.asarray(ln["b"], float)
@@ -209,7 +239,7 @@ def unexplained(lines, edges, faces, ground_z, gsd, frames=None):
         if length < length_cut:
             continue
         dist, parallel = edge_relation(A, B, edges)
-        dist_px = _pixel_gap(A, B, edges, frames) if frames else 1e9
+        dist_px = _pixel_gap(A, B, edges, frames, projected) if frames else 1e9
         if dist < dist_cut or parallel or dist_px <= PX_SLACK:
             continue
         ln["_bad"] = True
@@ -220,31 +250,26 @@ def unexplained(lines, edges, faces, ground_z, gsd, frames=None):
     return bad
 
 
-def _pixel_gap(A, B, edges, frames):
+def _pixel_gap(A, B, edges, frames, projected=None):
     """Median image distance to the nearest model edge, in the camera where that median is smallest.
 
-    One sample kissing a corner is not a 4 px alignment of the whole line.
+    One sample kissing a corner is not a 4 px alignment of the whole line. `projected` is
+    [(frame, _edge_proj(edges, frame))], computed once per frame by the caller.
     """
     best = 1e9
     A, B = np.asarray(A, float), np.asarray(B, float)
-    samples = [A * (1.0 - t) + B * t for t in (0.2, 0.5, 0.8)]
-    for f in frames or []:
-        dists = []
-        ok = True
-        for s in samples:
-            uv, z = proj(f, s)
-            if float(np.asarray(z).reshape(-1)[0]) < 0.3:
-                ok = False
-                break
-            near = 1e9
-            for C, D in edges:
-                pq, pz = proj(f, np.vstack([C, D]))
-                if np.any(pz < 0.3):
-                    continue
-                near = min(near, _seg_dist_point(np.asarray(uv).reshape(-1)[:2], pq[0], pq[1])[0])
-            dists.append(near)
-        if ok and dists:
-            best = min(best, float(np.median(dists)))
+    samples = np.vstack([A * (1.0 - t) + B * t for t in (0.2, 0.5, 0.8)])
+    if projected is None:
+        projected = [(f, _edge_proj(edges, f)) for f in frames or []]
+    for f, segs in projected:
+        uv, z = proj(f, samples)
+        if np.any(np.asarray(z).reshape(-1) < 0.3):
+            continue
+        if len(segs):
+            near = _pts_seg_dist(np.asarray(uv).reshape(-1, 2), segs).min(axis=1)
+        else:
+            near = np.full(3, 1e9)
+        best = min(best, float(np.median(near)))
     return best
 
 
@@ -336,34 +361,64 @@ def _dir_ok(A, B, frame, p, q):
     return cos >= 0.965  # about 15 degrees
 
 
-def triangulate_matches(per_view, min_px=18.0):
-    """LSD segments seen in two cameras -> 3D segments. per_view: [{frame, segs Nx4}]."""
+def _epi_matrix(F, P, Q):
+    """Distance of every point Q[j] to the epipolar line F @ P[i] -> (len P, len Q). Same rule as _epi_dist."""
+    P = np.asarray(P, float).reshape(-1, 2)
+    Q = np.asarray(Q, float).reshape(-1, 2)
+    L = np.c_[P, np.ones(len(P))] @ np.asarray(F, float).T
+    return np.abs(L @ np.c_[Q, np.ones(len(Q))].T) / (np.hypot(L[:, 0], L[:, 1])[:, None] + 1e-9)
+
+
+def _centre(frame):
+    if frame.get("c2w") is not None:
+        return np.asarray(frame["c2w"], float)[:3, 3]
+    w2c = np.asarray(frame["w2c"], float)
+    return -w2c[:3, :3].T @ w2c[:3, 3]
+
+
+def _pair_cost(F, sa, sb):
+    """Symmetric epipolar error of every segment pair, and whether b's segment runs the other way."""
+    S0, S1, T0, T1 = sa[:, :2], sa[:, 2:], sb[:, :2], sb[:, 2:]
+    e = (_epi_matrix(F, S0, T0) + _epi_matrix(F, S1, T1)
+         + _epi_matrix(F.T, T0, S0).T + _epi_matrix(F.T, T1, S1).T) / 4.0
+    e2 = (_epi_matrix(F, S0, T1) + _epi_matrix(F, S1, T0)
+          + _epi_matrix(F.T, T1, S0).T + _epi_matrix(F.T, T0, S1).T) / 4.0
+    flip = e2 < e
+    return np.minimum(e, e2), flip
+
+
+def triangulate_matches(per_view, min_px=18.0, max_epi=2.2):
+    """LSD segments seen in two cameras -> 3D segments. per_view: [{frame, segs Nx4}].
+
+    Each segment of view a takes the unused segment of view b with the smallest symmetric epipolar error
+    below max_epi (first index on a tie), as before; the errors are computed as one array per pair. A pair
+    whose camera centres coincide (rig views of one panorama) has F = 0 and no depth: it is skipped.
+    """
     lines = []
     for i in range(len(per_view)):
         for j in range(i + 1, len(per_view)):
             a, b = per_view[i], per_view[j]
             if len(a["segs"]) == 0 or len(b["segs"]) == 0:
                 continue
+            if np.linalg.norm(_centre(a["frame"]) - _centre(b["frame"])) < view_budget.SAME_CENTRE_M:
+                continue
             F = _fundamental(a["frame"], b["frame"])
-            used = set()
-            for s in a["segs"]:
-                if np.hypot(s[2] - s[0], s[3] - s[1]) < min_px:
+            sa = np.asarray(a["segs"], float).reshape(-1, 4)
+            sb = np.asarray(b["segs"], float).reshape(-1, 4)
+            ia = np.flatnonzero(np.hypot(sa[:, 2] - sa[:, 0], sa[:, 3] - sa[:, 1]) >= min_px)
+            ib = np.flatnonzero(np.hypot(sb[:, 2] - sb[:, 0], sb[:, 3] - sb[:, 1]) >= min_px)
+            if len(ia) == 0 or len(ib) == 0:
+                continue
+            cost, flips = _pair_cost(F, sa[ia], sb[ib])
+            free = np.ones(len(ib), bool)
+            for row, ai in enumerate(ia):
+                s = sa[ai]
+                cand = np.where(free, cost[row], np.inf)
+                col = int(np.argmin(cand))
+                if not cand[col] < max_epi:
                     continue
-                best, best_e, best_flip = None, 2.2, False
-                for k, t in enumerate(b["segs"]):
-                    if k in used or np.hypot(t[2] - t[0], t[3] - t[1]) < min_px:
-                        continue
-                    e = (_epi_dist(s[:2], F, t[:2]) + _epi_dist(s[2:], F, t[2:])
-                         + _epi_dist(t[:2], F.T, s[:2]) + _epi_dist(t[2:], F.T, s[2:])) / 4.0
-                    e2 = (_epi_dist(s[:2], F, t[2:]) + _epi_dist(s[2:], F, t[:2])
-                          + _epi_dist(t[2:], F.T, s[:2]) + _epi_dist(t[:2], F.T, s[2:])) / 4.0
-                    flip = e2 < e
-                    e = min(e, e2)
-                    if e < best_e:
-                        best, best_e, best_flip = k, e, flip
-                if best is None:
-                    continue
-                t = b["segs"][best]
+                best, best_flip = int(ib[col]), bool(flips[row, col])
+                t = sb[best]
                 p1, q1 = s[:2], s[2:]
                 p2, q2 = (t[2:], t[:2]) if best_flip else (t[:2], t[2:])
                 A, B = _triangulate(p1, a["frame"], p2, b["frame"]), _triangulate(q1, a["frame"], q2, b["frame"])
@@ -378,7 +433,7 @@ def triangulate_matches(per_view, min_px=18.0):
                     continue
                 if not all(_supported(A, B, other) for other in per_view):
                     continue
-                used.add(best)
+                free[col] = False
                 lines.append({"a": A, "b": B, "frames": [a["name"], b["name"]],
                               "px": [float(p1[0]), float(p1[1]), float(q1[0]), float(q1[1])]})
     return _merge_lines(lines)
@@ -398,18 +453,19 @@ def _supported(A, B, view, px=3.0):
     segs = view.get("segs")
     if segs is None or len(segs) == 0:
         return False
+    segs = np.asarray(segs, float).reshape(-1, 4)
     d3 = uv[1] - uv[0]
-    best = 1e9
-    for s in segs:
-        d2 = s[2:] - s[:2]
-        if np.linalg.norm(d2) < 8.0:
-            continue
-        cos = abs(float(np.dot(d3, d2)) / (np.linalg.norm(d3) * np.linalg.norm(d2)))
-        if cos < 0.94:
-            continue
-        dist = np.mean([_seg_dist_point(p, s[:2], s[2:])[0] for p in (uv[0], uv[1], (uv[0] + uv[1]) * 0.5)])
-        best = min(best, dist)
-    return best <= px
+    d2 = segs[:, 2:] - segs[:, :2]
+    n2 = np.linalg.norm(d2, axis=1)
+    keep = n2 >= 8.0
+    if not keep.any():
+        return False
+    cos = np.abs(d2[keep] @ d3) / (n2[keep] * np.linalg.norm(d3))
+    near = segs[keep][cos >= 0.94]
+    if len(near) == 0:
+        return False
+    pts = np.vstack([uv[0], uv[1], (uv[0] + uv[1]) * 0.5])
+    return float(_pts_seg_dist(pts, near).mean(axis=0).min()) <= px
 
 
 def _merge_lines(lines):
@@ -507,7 +563,6 @@ def raster_model(faces, frame):
     x0, y0, x1, y1 = _crop_box(np.vstack(clouds), W, H, pad)
     hh, ww = y1 - y0, x1 - x0
     zinv = np.zeros((hh, ww), np.float32)
-    gu, gv = np.meshgrid(np.arange(ww) + x0, np.arange(hh) + y0)
     for _name, poly in faces:
         p = np.asarray(poly, float)
         for t in range(1, len(p) - 1):
@@ -516,15 +571,21 @@ def raster_model(faces, frame):
             if np.any(z < 0.3):
                 continue
             coef = np.linalg.lstsq(np.c_[uv, np.ones(3)], 1.0 / z, rcond=None)[0]
-            mask = np.zeros((hh, ww), np.uint8)
-            cv2.fillConvexPoly(mask, np.round(uv - [x0, y0]).astype(np.int32), 1)
-            k = mask.astype(bool)
-            if not k.any():
+            pts = np.round(uv - [x0, y0]).astype(np.int64)
+            bx0, by0 = max(0, int(pts[:, 0].min())), max(0, int(pts[:, 1].min()))
+            bx1, by1 = min(ww - 1, int(pts[:, 0].max())), min(hh - 1, int(pts[:, 1].max()))
+            if bx1 < bx0 or by1 < by0:
                 continue
-            zi = (coef[0] * gu[k] + coef[1] * gv[k] + coef[2]).astype(np.float32)
-            closer = zi > zinv[k]
-            idx = np.flatnonzero(k.ravel())[closer]
-            zinv.ravel()[idx] = zi[closer]
+            # the same pixels as filling the whole crop: an integer shift, clipped to the crop
+            mask = np.zeros((by1 - by0 + 1, bx1 - bx0 + 1), np.uint8)
+            cv2.fillConvexPoly(mask, (pts - [bx0, by0]).astype(np.int32), 1)
+            ys, xs = np.nonzero(mask)
+            if len(ys) == 0:
+                continue
+            ys, xs = ys + by0, xs + bx0
+            zi = (coef[0] * (xs + x0) + coef[1] * (ys + y0) + coef[2]).astype(np.float32)
+            closer = zi > zinv[ys, xs]
+            zinv[ys[closer], xs[closer]] = zi[closer]
     if not np.any(zinv > 0):
         return None
     return {"zinv": zinv, "origin": (x0, y0), "gsd": gsd, "box": (x0, y0, x1, y1)}
@@ -547,16 +608,11 @@ def visible_segments(edges, frame, ras):
         pts = A + (B - A) * ts[:, None]
         uv, z = proj(frame, pts)
         pi = np.round(uv).astype(int)
+        c, r = pi[:, 0] - x0, pi[:, 1] - y0
+        idx = np.flatnonzero((z >= 0.3) & (c >= 0) & (r >= 0) & (c < ww) & (r < hh))
         vis = np.zeros(n, bool)
-        for i in range(n):
-            if z[i] < 0.3:
-                continue
-            c, r = pi[i, 0] - x0, pi[i, 1] - y0
-            if c < 0 or r < 0 or c >= ww or r >= hh:
-                continue
-            zi = near[r, c]
-            if zi > 0 and (1.0 / z[i]) >= zi * 0.985 - 1e-4:
-                vis[i] = True
+        zi = near[r[idx], c[idx]]
+        vis[idx] = (zi > 0) & ((1.0 / z[idx]) >= zi * 0.985 - 1e-4)
         i = 0
         while i < n:
             if not vis[i]:
@@ -786,10 +842,11 @@ def _lift_2d(views, faces, edges, ground_z, gsd):
     out = []
     polys = [p for _n, p in faces]
     for v in views:
-        for s in v.get("segs") or []:
+        projected = _edge_proj(edges, v["cam"])
+        for s in v.get("segs") if v.get("segs") is not None else []:
             length_px = float(np.hypot(s[2] - s[0], s[3] - s[1]))
             length_m = length_px * gsd
-            dist_px = _pixel_gap_2d(s, edges, v["cam"])
+            dist_px = _pixel_gap_2d(s, edges, v["cam"], projected)
             dist_m = dist_px * gsd
             A, B = _backproject_ends(s, v, ground_z)
             ln = {"a": A, "b": B, "frames": [v["frame"]],
@@ -819,16 +876,12 @@ def _lift_2d(views, faces, edges, ground_z, gsd):
     return out
 
 
-def _pixel_gap_2d(seg, edges, frame):
-    best = 1e9
+def _pixel_gap_2d(seg, edges, frame, projected=None):
     a, b = np.asarray(seg[:2], float), np.asarray(seg[2:], float)
-    for C, D in edges:
-        pq, pz = proj(frame, np.vstack([C, D]))
-        if np.any(pz < 0.3):
-            continue
-        for s in (a, b, (a + b) * 0.5):
-            best = min(best, _seg_dist_point(s, pq[0], pq[1])[0])
-    return best
+    segs = _edge_proj(edges, frame) if projected is None else projected
+    if len(segs) == 0:
+        return 1e9
+    return float(_pts_seg_dist(np.vstack([a, b, (a + b) * 0.5]), segs).min())
 
 
 def _backproject_ends(seg, view, ground_z):
@@ -1067,6 +1120,65 @@ def find_metrics_names(bdir):
     return None
 
 
+def _triangles(faces):
+    tris = []
+    for _name, poly in faces:
+        p = np.asarray(poly, float)
+        for t in range(1, len(p) - 1):
+            tris.append(p[[0, t, t + 1]])
+    return np.asarray(tris, float).reshape(-1, 3, 3)
+
+
+def view_size(faces, frame, tris=None):
+    """Projected size (px, box diagonal inside the image) of the model in this camera, or None when the camera
+    cannot see it. Necessary for raster_model to draw anything: some face wholly in front (depth >= 0.3) and some
+    triangle wholly in front whose box meets the image. No image is read."""
+    if not any(np.all(np.asarray(proj(frame, poly)[1]) >= 0.3) for _n, poly in faces):
+        return None
+    tris = _triangles(faces) if tris is None else tris
+    if len(tris) == 0:
+        return None
+    uv, z = proj(frame, tris.reshape(-1, 3))
+    uv, z = np.asarray(uv).reshape(-1, 3, 2), np.asarray(z).reshape(-1, 3)
+    W, H = int(frame["W"]), int(frame["H"])
+    lo, hi = uv.min(axis=1), uv.max(axis=1)
+    ok = (z >= 0.3).all(axis=1) & (hi[:, 0] >= -1) & (lo[:, 0] <= W) & (hi[:, 1] >= -1) & (lo[:, 1] <= H)
+    if not ok.any():
+        return None
+    lo = np.clip(lo[ok].min(axis=0), 0, [W, H])
+    hi = np.clip(hi[ok].max(axis=0), 0, [W, H])
+    return float(np.linalg.norm(hi - lo))
+
+
+def budget_views(names, frames, faces, from_frames, log=print, budget=None):
+    """(names to audit, views_total). A frame with no usable camera stays (it is a missing overlay). Without a
+    metrics list, frames that cannot see the model are dropped first, before any image is read. Above the budget,
+    view_budget.select keeps an azimuth-spread set (score: projected size)."""
+    budget = view_budget.VIEW_BUDGET if budget is None else int(budget)
+    tris = _triangles(faces)
+    bb0, bb1 = building_bounds(faces) if faces else (np.zeros(3), np.zeros(3))
+    mid = (bb0 + bb1) * 0.5
+    broken, items = [], []
+    for name in names:
+        f = frames.get(name)
+        if f is None or not _camera_ok(f):
+            broken.append(name)
+            continue
+        size = view_size(faces, f, tris)
+        if size is None and from_frames:
+            continue
+        C = _centre(f)
+        items.append({"name": name, "az": view_budget.azimuth_deg(C[:2], mid[:2]), "score": size or 0.0,
+                      "centre": [float(v) for v in C]})
+    total = len(items) + len(broken)
+    keep = {it["name"] for it in view_budget.select(items, budget)}
+    if len(keep) < len(items):
+        log(f"line_edges: view budget {len(keep)} of {len(items)} views "
+            f"({view_budget.SECTOR_DEG:g} deg azimuth sectors)")
+    out = [n for n in names if n in keep or n in broken]
+    return out, total
+
+
 def _read_image(frame):
     path = frame.get("file")
     if not path or not os.path.isfile(path):
@@ -1128,10 +1240,10 @@ def audit_building(bdir, mode="warn", limap=None, log=print):
         log(f"line_edges: {INFRA_ERROR}: {reason}")
         return {"overlay_ok": False, "lines_ok": False, "bad": [], "messages": [NO_OVERLAY],
                 "dem": None, "views": [view], "mode": mode, INFRA_ERROR: reason}
-    names = find_metrics_names(bdir)
-    if not names:
-        names = list(frames)
+    metrics_names = find_metrics_names(bdir)
+    names = metrics_names or list(frames)
     faces, edges, R, T = world_faces_edges(M, P)
+    names, views_total = budget_views(names, frames, faces, metrics_names is None, log)
     loaded = []
     visible_names = []
     for name in names:
@@ -1145,7 +1257,7 @@ def audit_building(bdir, mode="warn", limap=None, log=print):
             continue
         # without a metrics list, a camera that does not see the building is not photo-matched
         ras = raster_model(faces, f)
-        if names and find_metrics_names(bdir) is None and ras is None:
+        if names and metrics_names is None and ras is None:
             continue
         loaded.append({"frame": name, "overlay": "pending", "cam": f, "image": im})
         visible_names.append(name)
@@ -1177,6 +1289,8 @@ def audit_building(bdir, mode="warn", limap=None, log=print):
     report = audit_arrays(loaded, faces, edges, ground, limap_lines, dem_xyz, log)
     report["mode"] = mode
     report["ground_z"] = ground
+    report["views_total"] = views_total
+    report["views_budget"] = view_budget.VIEW_BUDGET
     _write_outputs(bdir, report, loaded)
     return report
 
@@ -1210,6 +1324,7 @@ def _write_outputs(bdir, report, loaded):
     doc = {"mode": report.get("mode", "warn"), "overlay_ok": report["overlay_ok"],
            "lines_ok": report["lines_ok"] if report["overlay_ok"] else False,
            "dem": report.get("dem"),
+           "views_total": report.get("views_total"), "views_budget": report.get("views_budget"),
            "unexplained": [{k: ln.get(k) for k in ("a", "b", "length_m", "dist_m", "frames", "px")}
                            for ln in report.get("bad") or []],
            "views": report["views"]}

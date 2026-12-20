@@ -1572,7 +1572,11 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         first[0] = False
         if rc == LLM_DOWN_RC:
             return "llm_down"
-        return "timeout" if timed_out else "ok"
+        out = stage_sessions.call_outcome(timed_out, limit, stage_limit)
+        if out == stage_sessions.STAGE_CAP:
+            log(f"[W{wid}] {bid} stage {stage['name']} call stopped at the {stage_limit} s call cap; "
+                f"{budget - (time.time() - t0):.0f} s of the building budget left: checking it as an attempt")
+        return out
 
     res = stage_sessions.run_building(bdir, stages, start, check, max_attempts,
                                       log=lambda m: log(f"[W{wid}] {bid} {m}"), hold=lambda: card_hold(cfg, bdir))

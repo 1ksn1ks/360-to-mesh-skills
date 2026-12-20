@@ -2,7 +2,7 @@
 
 Copy of [TEMPLATE.md](TEMPLATE.md). Line numbers are from `9d738ec` (origin/main when this note was written).
 
-Status: method chosen
+Status: implemented (CI pending)
 Fix attempts: 0
 
 ## 1. Root cause
