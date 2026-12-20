@@ -2,8 +2,8 @@
 
 Copy of [TEMPLATE.md](TEMPLATE.md). Line numbers are from `4944e87` (origin/main when this note was written), unless a later section says the code has moved.
 
-Status: method chosen
-Fix attempts: 0
+Status: implemented
+Fix attempts: 1
 
 ## 1. Root cause
 

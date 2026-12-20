@@ -9,7 +9,9 @@ critic log.
 
 After each stage session the FACTORY (not the agent) runs that stage's checks:
   card        structure.json exists, parses and has the structure-card schema
-  fit         the newest outline-fit metrics.json (pf_fit.py) was written during this stage and every frame passes
+  fit         metrics.json stamped during this attempt (pf_fit.py _written_at), every frame passing;
+              or an earlier all-PASS whose model.py and params.json are not newer than that stamp.
+              A pre-existing failing file is not this attempt's verdict.
   mesh        mesh_check.py on the newest .blend (hygiene + roof_logic + support contact)
   card:shell  card_check.py --stage shell against the approved card
   card:roof   card_check.py --stage roof
@@ -25,10 +27,15 @@ loop: register a check in CHECKS.
 """
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]
+_OUTLINE = SKILLS / "360-outline-fit" / "scripts"
+if str(_OUTLINE) not in sys.path:
+    sys.path.insert(0, str(_OUTLINE))
+import metrics_file  # noqa: E402
 STATE_FILE = "stage_state.json"
 CARRY = ("HANDOFF.md", "structure.json")
 
@@ -118,10 +125,10 @@ def newest(paths):
 
 
 def critic_log(bdir):
-    """the latest critic evidence: pf_fit's fit.log next to the newest metrics.json, else the newest critic sheet."""
-    m = newest(fit_metrics_files(bdir))
-    if m is not None and (m.parent / "fit.log").is_file():
-        return m.parent / "fit.log"
+    """the latest critic evidence: pf_fit's fit.log next to the chosen metrics.json, else the newest critic sheet."""
+    choice, _err = metrics_choice(bdir)
+    if choice is not None and (choice[0].parent / "fit.log").is_file():
+        return choice[0].parent / "fit.log"
     return newest(list((Path(bdir) / "qa").glob("*critic*")))
 
 
@@ -135,24 +142,174 @@ def fit_metrics_files(bdir):
     return found
 
 
-def fit_result(bdir, since=None):
-    """(ok, line) from the newest metrics.json: every frame must pass; with since, it must be newer."""
-    m = newest(fit_metrics_files(bdir))
-    if m is None:
-        return False, "fit: no outline-fit metrics.json (pf_fit.py) for this building"
-    if since is not None and m.stat().st_mtime < since:
-        return False, f"fit: newest metrics ({m}) is older than this stage: re-run pf_fit.py after the change"
+def _read_metrics(path):
     try:
-        res = json.loads(m.read_text(encoding="utf-8"))
+        obj = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        return False, f"fit: {m} unreadable ({exc})"
-    frames = {k: v for k, v in res.items() if isinstance(v, dict) and "pass" in v}
+        return None, None, exc
+    if not isinstance(obj, dict):
+        return None, None, ValueError("not a JSON object")
+    raw = obj.get(metrics_file.STAMP)
+    stamp = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else None
+    return obj, stamp, None
+
+
+def _frame_map(obj):
+    return {k: v for k, v in obj.items() if isinstance(v, dict) and "pass" in v}
+
+
+def _score_frames(path, frames):
     if not frames:
-        return False, f"fit: {m} has no scored frames"
+        return False, f"fit: {path} has no scored frames"
     bad = sorted(k for k, v in frames.items() if not v["pass"])
     if bad:
-        return False, f"fit: {len(bad)}/{len(frames)} frames FAIL in {m.name}: " + ", ".join(bad[:8])
-    return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({m})"
+        return False, f"fit: {len(bad)}/{len(frames)} frames FAIL in {Path(path).name}: " + ", ".join(bad[:8])
+    return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
+
+
+def _outline_newer(bdir, metrics, stamp):
+    """True when model.py or params.json is newer than the metrics stamp.
+
+    Those are the outline inputs pf_fit reads. A Blender-only roof edit does not touch them.
+    """
+    bdir = Path(bdir)
+    metrics = Path(metrics)
+    candidates = (
+        metrics.parent / "params.json",
+        metrics.parent / "model.py",
+        bdir / "scripts" / "planefit" / "model.py",
+        bdir / "scripts" / "planefit" / "params.json",
+    )
+    for p in candidates:
+        try:
+            if p.is_file() and p.stat().st_mtime > stamp:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def metrics_choice(bdir):
+    """The metrics.json a check should read, or (None, (path, error)).
+
+    A `_written_at` stamp beats a newer mtime. Among unstamped files, newest mtime wins.
+    Files with no scored frames are skipped.
+    """
+    rows = []
+    first_err = None
+    for path in fit_metrics_files(bdir):
+        obj, stamp, err = _read_metrics(path)
+        if err is not None:
+            if first_err is None:
+                first_err = (path, err)
+            continue
+        frames = _frame_map(obj)
+        if not frames:
+            continue
+        when = stamp if stamp is not None else path.stat().st_mtime
+        rows.append((path, obj, stamp, when, frames))
+    if not rows:
+        return None, first_err
+    stamped = [row for row in rows if row[2] is not None]
+    pool = stamped or rows
+    return max(pool, key=lambda row: row[3]), None
+
+
+def _attempt_file(bdir, since):
+    """The metrics file stamped at or after `since`, or None.
+
+    The greatest stamp wins, including a file with no scored frames. That file is
+    this attempt's verdict and must not fall through to an older PASS.
+    """
+    best = None
+    for path in fit_metrics_files(bdir):
+        obj, stamp, err = _read_metrics(path)
+        if err is not None or stamp is None or stamp < since:
+            continue
+        frames = _frame_map(obj)
+        if best is None or stamp >= best[0]:
+            best = (stamp, path, frames)
+    if best is None:
+        return None
+    return best[1], best[2]
+
+
+def fit_result(bdir, since=None):
+    """(ok, line) for the outline fit.
+
+    With `since` (a stage attempt): a file stamped at or after `since` is the verdict, pass or fail.
+    Otherwise an earlier all-PASS is accepted when model.py and params.json are not newer than its
+    stamp. A pre-existing failing file is not this attempt: the line is
+    "fit: no metrics written this attempt" and does not name the old frames.
+    Without `since` (the gate): the same chosen file is scored. A PASS older than the outline files
+    fails asking for a new pf_fit, and a real FAIL names its frames.
+    """
+    if since is not None:
+        fresh = _attempt_file(bdir, since)
+        if fresh is not None:
+            path, frames = fresh
+            return _score_frames(path, frames)
+    choice, err = metrics_choice(bdir)
+    if choice is None:
+        if err is not None:
+            path, exc = err
+            return False, f"fit: {path} unreadable ({exc})"
+        return False, "fit: no outline-fit metrics.json (pf_fit.py) for this building"
+    path, _obj, stamp, when, frames = choice
+    if since is not None and stamp is not None and stamp >= since:
+        return _score_frames(path, frames)
+    passed = all(v["pass"] for v in frames.values())
+    if passed and not _outline_newer(bdir, path, when):
+        return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
+    if since is not None:
+        return False, "fit: no metrics written this attempt"
+    if passed:
+        return False, "fit: metrics.json is older than model.py or params.json: re-run pf_fit.py"
+    return _score_frames(path, frames)
+
+
+# Measured on one low-detail per-stage run, three buildings (docs/research/stage-budget-hygiene.md).
+# Tenths of a minute. Shell 43.3 and roof 15.3 already include one failed attempt each.
+# Ends and attachments were seen once. Final was not finished; its ceiling is the longest measured stage.
+STAGE_MAX_TENTHS = (
+    ("card", 210),
+    ("shell", 433),
+    ("infill", 170),
+    ("roof", 153),
+    ("ends", 123),
+    ("attachments", 157),
+    ("final", 433),
+)
+BUILDING_BUDGET_SEC = sum(tenths for _name, tenths in STAGE_MAX_TENTHS) * 6  # 10074
+# Shortest stage that finished in that run: roof, 8.7 min. 4.6 min left did not.
+STAGE_START_FLOOR_SEC = 87 * 6  # 522
+RESUME_STATUS = "IN PROGRESS"
+
+
+def building_budget(level, run_timeout_sec, configured=0):
+    """Seconds for one per-stage building.
+
+    Low: the measured sum, unless the run timeout is already longer.
+    High: the run timeout the caller already multiplied by time_factor. 10074 is not scaled.
+    """
+    if level == "high":
+        return int(run_timeout_sec)
+    measured = int(configured or BUILDING_BUDGET_SEC)
+    return max(int(run_timeout_sec), measured)
+
+
+def stage_call_seconds(left, stage_limit, floor=STAGE_START_FLOOR_SEC):
+    """Seconds to give the agent, or None when the building time left is under `floor`."""
+    if left < floor:
+        return None
+    return int(min(int(stage_limit), left))
+
+
+def timeout_queue_status(stage, attempts, max_attempts, wid, mins):
+    """IN PROGRESS while a timed-out stage can still be resumed; otherwise NEEDS_REVIEW."""
+    if int(attempts) < int(max_attempts):
+        return RESUME_STATUS
+    return f"NEEDS_REVIEW timeout stage-{stage} (W{wid}, {mins:.0f}m)"
 
 
 # ----------------------------------------------------------------------------- prompts
@@ -185,7 +342,9 @@ The factory re-runs these checks itself and does not start the next stage until 
 
 CHECK_HINTS = {
     "card": "python3 {skills}/360-outline-fit/scripts/structure_card.py --cloud <dense cloud> --box=<x0,y0,x1,y1> --id {id} --out {rel}/structure.json",
-    "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... (every frame must PASS)",
+    "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
+           "Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files "
+           "are unchanged. A metrics.json from another attempt is not this attempt's result.",
     "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --support",
     "card:shell": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage shell",
     "card:roof": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage roof",
@@ -222,6 +381,12 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
                     return {"status": "held", "stage": name, "failures": [why], "attempts": 0}
             continue
         failures, attempt = None, 0
+        prev = st.get(name) or {}
+        if prev.get("result") == "timeout":
+            attempt = int(prev.get("attempts") or 0)
+            if attempt >= max(1, int(max_attempts)):
+                log(f"stage {name}: timeout budget spent ({attempt})")
+                return {"status": "timeout", "stage": name, "failures": [], "attempts": attempt}
         while attempt < max(1, int(max_attempts)):
             attempt += 1
             t0 = clock()

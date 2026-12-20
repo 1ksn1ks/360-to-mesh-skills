@@ -6,9 +6,10 @@
 Fake sessions and fake checks: stages run in order; a failed stage gets a repair session with the failures and
 never lets the next stage start; max_attempts counts per stage; the card stage holds until the card is approved;
 a rerun resumes at the first stage without a pass; a timeout or a dead LLM stops at that stage. The prompt holds
-only the stage's skill sections, the carried-over files, the sbs crop and the critic log. The fit check reads the
-newest pf_fit metrics: a failing frame or a result older than the stage fails, a file that merely exists does not
-pass. The gate's --require-fit-pass uses the same reader.
+only the stage's skill sections, the carried-over files, the sbs crop and the critic log. The fit check scores a
+metrics.json stamped during this attempt. An earlier all-PASS still passes when model.py and params.json are not
+newer than that file. A failing file does not pass just because it exists, and a stale FAIL does not name its
+frames on a new attempt. The gate's --require-fit-pass uses the same reader.
 """
 import json
 import os
@@ -124,7 +125,7 @@ def test_fit_result_needs_a_fresh_passing_result():
         old = time.time() - 3600
         os.utime(m, (old, old))
         ok, line = ss.fit_result(b, since=time.time() - 60)
-        assert not ok and "older than this stage" in line, line
+        assert ok and "PASS" in line, line          # outline files unchanged: an earlier PASS still counts
 
 
 def test_gate_require_fit_pass_and_config():
@@ -142,6 +143,7 @@ def test_gate_require_fit_pass_and_config():
     assert not ss.enabled({}) and ss.enabled({"sessions": {"per_stage": True}})
     tpl = json.loads((ROOT / ".claude/skills/360-build-factory/templates/factory.config.json").read_text(encoding="utf-8"))
     assert tpl["sessions"]["per_stage"] is True and tpl["gate"]["require_fit_pass"] is True
+    assert tpl["sessions"]["building_timeout_sec"] == ss.BUILDING_BUDGET_SEC
     assert ss.stages_of(tpl) == ss.DEFAULT_STAGES
 
 

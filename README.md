@@ -203,7 +203,7 @@ disown
 
 The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, lint, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.
 
-The factory kills a building at `timeout_sec` 5400 (90 minutes). Each repair attempt is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Detail level `high` multiplies the build cap by 4 (6 hours) and sets the repair cap to 5400 seconds. Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
+The factory kills a single-session building at `timeout_sec` 5400 (90 minutes). A low-detail per-stage run uses a building budget of 10074 seconds (the measured stage maxima, with the unfinished final stage bounded by the longest measured stage) and does not start a stage when less than 522 seconds remain. Each repair or stage call is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Detail level `high` multiplies the single-session build cap by 4 (6 hours) and sets the repair cap to 5400 seconds; that multiplied cap is also the per-stage building budget at high. Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
 
 ## Troubleshooting
 

@@ -135,6 +135,8 @@ def _execute(req):
     exit_code = 0
     claim, before, started = _claim_snapshot()
     try:
+        import scene_modules
+        scene_modules.purge_scene_modules()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), _window_context():
             try:
                 exec(compile(code, "<bridge>", "exec"), {"__name__": "__main__", "bpy": bpy})

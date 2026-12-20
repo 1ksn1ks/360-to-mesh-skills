@@ -1342,6 +1342,10 @@ def worker_loop(cfg, queue, worker, qualities, timeout_sec, max_n, pass2, only):
                 log(f"[W{wid}] circuit breaker: LLM endpoint failed {trips} run(s) in a row; stopping this worker")
                 return
             continue
+        if result == "resume":                              # passed stages kept; claim this building again
+            skip.discard(bid)
+            trips = 0
+            continue
         trips = 0
         done_n += 1
 
@@ -1545,18 +1549,26 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
     ccfg = dict(cfg, _gate_check=lambda b: gate_check(cfg, b))
     check = stage_sessions.make_checker(bdir, artifact_gate, ccfg)
     stage_limit = int((cfg.get("sessions") or {}).get("stage_timeout_sec") or cfg["repair_timeout_sec"])
+    budget = stage_sessions.building_budget(
+        cfg.get("_detail_level") or "low", timeout_sec,
+        int((cfg.get("sessions") or {}).get("building_timeout_sec") or 0))
+    log(f"[W{wid}] {bid} per-stage building budget {budget} s, stage call <= {stage_limit} s, "
+        f"no new stage under {stage_sessions.STAGE_START_FLOOR_SEC} s left")
     t0, first = time.time(), [True]
 
     def start(stage, i, failures):
         lines = stage_sessions.check_lines(stage, f"{wiki}/{low}", bid, gate_cmd(cfg, f"{wiki}/{low}"))
         prompt = stage_sessions.stage_prompt(header, stage, i, len(stages), bdir, lines, failures)
-        left = timeout_sec - (time.time() - t0)
-        if left < 60:
+        left = budget - (time.time() - t0)
+        limit = stage_sessions.stage_call_seconds(left, stage_limit)
+        if limit is None:
+            log(f"[W{wid}] {bid} stage {stage['name']} not started: {left:.0f} s of the building budget left "
+                f"(under {stage_sessions.STAGE_START_FLOOR_SEC} s)")
             return "timeout"
         with STATE_LOCK:
             RECORDS[bid]["state"] = f"STAGE {stage['name']}{' REPAIR' if failures else ''}"
         write_report(cfg, queue)
-        rc, timed_out = run_agent(cfg, worker, prompt, lf, int(min(stage_limit, left)), not first[0], row, lease)
+        rc, timed_out = run_agent(cfg, worker, prompt, lf, limit, not first[0], row, lease)
         first[0] = False
         if rc == LLM_DOWN_RC:
             return "llm_down"
@@ -1569,11 +1581,20 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
     if res["status"] == "infra_error":
         return infra_back(cfg, queue, worker, row, lease, res["attempts"], res["failures"])
     mins = (time.time() - t0) / 60.0
-    state, status = {
-        "done": ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)"),
-        "held": ("CARD REVIEW", f"NEEDS_REVIEW card (W{wid})"),
-        "timeout": ("TIMEOUT", f"NEEDS_REVIEW timeout stage-{res['stage']} (W{wid}, {mins:.0f}m)"),
-    }.get(res["status"], ("NEEDS_HUMAN", f"NEEDS_REVIEW stage-{res['stage']} x{res['attempts']} (W{wid}, {mins:.0f}m)"))
+    if res["status"] == "timeout":
+        status = stage_sessions.timeout_queue_status(res["stage"], res["attempts"], max_attempts, wid, mins)
+        state = "IN PROGRESS" if status == stage_sessions.RESUME_STATUS else "TIMEOUT"
+        outcome = "resume" if status == stage_sessions.RESUME_STATUS else "timeout"
+    else:
+        outcome = res["status"]
+        state, status = {
+            "done": ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)"),
+            "held": ("CARD REVIEW", f"NEEDS_REVIEW card (W{wid})"),
+        }.get(res["status"], ("NEEDS_HUMAN",
+                              f"NEEDS_REVIEW stage-{res['stage']} x{res['attempts']} (W{wid}, {mins:.0f}m)"))
+    if outcome == "resume":
+        log(f"[W{wid}] {bid} stage {res['stage']} stopped with the building clock; passed stages stay passed "
+            f"({res['attempts']}/{max_attempts})")
     if lease.lost:
         log(f"[W{wid}] WARNING: lost the lease on {bid} during the run; leaving its queue row to the new holder")
     else:
@@ -1582,7 +1603,7 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         RECORDS[bid].update(state=state, minutes=mins)
     write_report(cfg, queue)
     log(f"[W{wid}] finished {bid} -> {state} at stage {res['stage']} in {mins:.1f} min")
-    return res["status"]
+    return outcome
 
 
 def main(argv=None):

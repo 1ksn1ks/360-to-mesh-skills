@@ -19,6 +19,8 @@ import os
 import socket
 import sys
 
+import scene_modules
+
 WRAP = """import sys as _bc_sys
 _bc_old = _bc_sys.argv
 _bc_sys.argv = ["blender", "--"] + {args!r}
@@ -33,8 +35,10 @@ finally:
 # A clean, empty, unsaved scene (bpy.data.filepath == ""): nothing of the previous building can leak into the next
 # .blend, and a bare save cannot overwrite the previous building's file. read_homefile keeps the user's preferences
 # and add-ons (read_factory_settings would reset them in a live GUI) and runs from the bridge's timer as well as
-# headless; whatever an app template or startup file brings along is removed afterwards. Prints RESET_OK or fails.
-RESET_CODE = """import bpy
+# headless; whatever an app template or startup file brings along is removed afterwards. The prefix drops parts_lib
+# and any module loaded from wiki/<id>/scripts (scene_modules.py): a fresh globals dict does not clear sys.modules.
+# Prints RESET_OK or fails.
+RESET_CODE = scene_modules.reset_prefix() + """import bpy
 _wm = bpy.context.window_manager
 _win = _wm.windows[0] if (_wm is not None and len(_wm.windows)) else None
 if _win is not None:

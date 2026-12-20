@@ -553,8 +553,9 @@ def main(argv=None):
                     help="the newest .blend against the building's structure.json (card_check.py): auto = when the "
                          "file exists, require = fail without it (default off)")
     ap.add_argument("--require-fit-pass", action="store_true",
-                    help="the newest outline-fit metrics.json (pf_fit.py; in the building folder or "
-                         "<scene>/work/planefit/<id>/) must exist with every frame PASS: a critic image alone is not proof")
+                    help="the outline-fit metrics.json (pf_fit.py; a _written_at stamp wins over a touched mtime; "
+                         "in the building folder or <scene>/work/planefit/<id>/) must exist with every frame PASS: "
+                         "a critic image alone is not proof")
     ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
                     help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")

@@ -50,6 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model, model_lint,  # noqa: E402
                    load_points, ModelError, proj)
+from metrics_file import write_metrics  # noqa: E402
 
 CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
 PUSH = os.path.join(HERE, "pf_push_blender.py")
@@ -751,7 +752,7 @@ class Fit:
             tag = a.tag or ("init" if a.init else "eval")
             res = self.evaluate(x0, tag)
             npass = self.summary(res, tag)
-            json.dump(res, open(os.path.join(self.wd, f"metrics_{tag}.json"), "w", encoding="utf-8"), indent=1)
+            write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res)
             if a.init:
                 self.save(x0, "init")
                 return 0
@@ -796,8 +797,8 @@ class Fit:
             return 0
         res = self.evaluate(x, tag)
         npass = self.summary(res, tag)
-        json.dump(res, open(os.path.join(self.wd, "metrics.json"), "w", encoding="utf-8"), indent=1)
-        json.dump(res, open(os.path.join(self.wd, f"metrics_{tag}.json"), "w", encoding="utf-8"), indent=1)
+        write_metrics(os.path.join(self.wd, "metrics.json"), res)
+        write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res)
         return 0 if npass == len(res) else 1
 
 
