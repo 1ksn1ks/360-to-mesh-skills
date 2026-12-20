@@ -1,7 +1,12 @@
 # Downstream support for the panorama rig georeference
 
 Status: implemented on branch `pano-downstream` (CI pending)
-Fix attempts: 0 (after 2 failed attempts, rewrite section 1 before trying again)
+Fix attempts: 1 (after 2 failed attempts, rewrite section 1 before trying again)
+
+Attempt 1 (CI run 50619812671, `34de19c`). Both new steps failed, for two reasons:
+- `f"{p[0]!r}"` on a NumPy 2 float writes `np.float64(0.88...)`. The test's `points3D.txt` became unreadable, both for the converter and for COLMAP's `ReadPoints3DText`. The converter's own PLY writer had the same bug.
+- The rig pose check measured the rotation as `acos((trace - 1) / 2)`. Near zero, that turns 1e-12 rounding into 2.4e-6 rad, over the 1e-6 bound. It now uses `atan2(|skew part|, (trace - 1) / 2)`, which is accurate near zero.
+A review of the test found two more problems. The projection points were added to the camera centre along the wrong axis. The chain compared with the truth at a borrowed 0.5 m: it now checks that the converted centres equal the georeference's aligned centres (1e-6 m), and compares with the truth at the georeference gate's own 1.58 m median. The bounds are unchanged.
 
 Builds on [georef-pano.md](georef-pano.md) and [georef-sync.md](georef-sync.md). Spec: [specs/004-pano-downstream](../../specs/004-pano-downstream/spec.md).
 

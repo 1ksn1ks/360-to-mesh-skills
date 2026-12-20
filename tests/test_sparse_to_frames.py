@@ -90,7 +90,7 @@ def rig_case(tmp, name, n=N_PANOS):
         encoding="utf-8")
     pts = [tg.S_TRUE * tg.R_TRUE @ (p + np.array([0.0, 0.0, -30.0])) + tg.T_TRUE for p in enu]
     (model / "points3D.txt").write_text("# 3D point list\n" + "".join(
-        f"{i + 1} {p[0]!r} {p[1]!r} {p[2]!r} 100 110 120 0.5\n" for i, p in enumerate(pts)), encoding="utf-8")
+        f"{i + 1} {float(p[0])!r} {float(p[1])!r} {float(p[2])!r} 100 110 120 0.5\n" for i, p in enumerate(pts)), encoding="utf-8")
     for f, pano in enumerate(panos):
         for k in range(tg.N_VIEWS):
             save_png(case / "run" / "images" / f"pano_camera{k}" / pano, (SIZE, SIZE), colour(f, k))
@@ -154,8 +154,8 @@ def test_rig_good(tmp):
             stem = os.path.splitext(pano)[0] + f"_c{k:02d}"
             fr = FR[stem]
             r, t = true_cam_from_world(f, k, enu)
-            X = (-r.T @ t) + r.T @ np.array([[0.1, -0.2, 1.0], [-0.3, 0.25, 2.0], [0.0, 0.0, 0.5]]).T
-            X = X.T
+            ahead = np.array([[0.1, -0.2, 1.0], [-0.3, 0.25, 2.0], [0.0, 0.0, 0.5]])   # camera frame, z > 0
+            X = (ahead - t) @ r                                                         # world: r.T @ (x - t)
             pc = X @ r.T + t
             want = np.stack([FOCAL * pc[:, 0] / pc[:, 2] + SIZE / 2, FOCAL * pc[:, 1] / pc[:, 2] + SIZE / 2], 1)
             uv, _ = pflib.proj(fr, X)
@@ -353,7 +353,7 @@ def test_colmap_chain(tmp, colmap):
     (model / "images.txt").write_text("\n".join(out) + "\n")
     pts = [tg.S_TRUE * tg.R_TRUE @ g + tg.T_TRUE for g in ground]
     (model / "points3D.txt").write_text("# 3D point list\n" + "".join(
-        f"{j + 1} {p[0]!r} {p[1]!r} {p[2]!r} 100 110 120 0.5 {img_of[j + 1]} 0\n"
+        f"{j + 1} {float(p[0])!r} {float(p[1])!r} {float(p[2])!r} 100 110 120 0.5 {img_of[j + 1]} 0\n"
         for j, p in enumerate(pts)), encoding="utf-8")
     for k in range(tg.N_VIEWS):
         for f, pano in enumerate(panos):
@@ -377,9 +377,15 @@ def test_colmap_chain(tmp, colmap):
         lat, lon, h = pymap3d.enu2geodetic(q[:, 0], q[:, 1], q[:, 2], o["lat0"], o["lon0"], o["h0"])
         return np.column_stack(pymap3d.geodetic2enu(lat, lon, h, tg.LAT0, tg.LON0, 0.0))
 
-    cents = to_truth_frame([FR[os.path.splitext(p)[0] + "_c00"]["c2w"][:3, 3] for p in panos])
-    err = np.linalg.norm(cents - np.array(enu_true), axis=1)
-    check(float(np.median(err)) < 0.5, f"converted panorama centres at the truth: median {np.median(err):.3f} m")
+    conv = np.array([FR[os.path.splitext(p)[0] + "_c00"]["c2w"][:3, 3] for p in panos])
+    refs, _ = tg.gs.references(tg.gs.read_model_txt(run_dir / "georef" / "aligned_txt"), "rig")
+    geo = np.array([refs[f"pano_camera0/{p}"] for p in panos])
+    same = float(np.abs(conv - geo).max())
+    check(same < 1e-6, f"converted centres equal the georeference's aligned centres: worst {same:.2e} m")
+    err = np.linalg.norm(to_truth_frame(conv) - np.array(enu_true), axis=1)
+    bound = float(np.hypot(tg.gs.GPS_H_ACC_M, tg.gs.GPS_V_ACC_M))   # the georef gate's median bound (1.58 m)
+    check(float(np.median(err)) <= bound,
+          f"converted panorama centres at the truth: median {np.median(err):.3f} m (georef gate {bound:.2f} m)")
     spread = max(float(np.linalg.norm(FR[os.path.splitext(panos[40])[0] + f"_c{k:02d}"]["c2w"][:3, 3]
                                       - FR[os.path.splitext(panos[40])[0] + "_c00"]["c2w"][:3, 3]))
                  for k in range(tg.N_VIEWS))
@@ -388,7 +394,7 @@ def test_colmap_chain(tmp, colmap):
     check(orth < 1e-6, f"c2w rotations stay orthonormal after the similarity: worst {orth:.2e}")
     cloud = to_truth_frame(pflib.load_points(str(scene / "raw" / "reconstruction" / "points.ply")))
     perr = np.min(np.linalg.norm(cloud[:, None, :] - np.array(ground)[None], axis=2), axis=1)
-    check(len(cloud) == n and float(np.median(perr)) < 0.5,
+    check(len(cloud) == n and float(np.median(perr)) <= bound,
           f"sparse_points.ply copied and at the true ground points: {len(cloud)} points, median {np.median(perr):.3f} m")
     rep2 = json.loads((scene / "raw" / "frames_report.json").read_text())
     annotate("notice", f"chain: georef scale {rep['scale_m_per_unit']:.5f} m/unit, {rep2['n_panoramas']} panoramas, "

@@ -146,8 +146,11 @@ def text_model(model_dir, colmap, work):
 
 # --- Poses --------------------------------------------------------------------------------------------
 def rot_angle(a, b):
-    c = (np.trace(a[:3, :3].T @ b[:3, :3]) - 1.0) / 2.0
-    return float(math.acos(max(-1.0, min(1.0, c))))
+    """Angle of a^T b. atan2(|skew part|, (trace - 1) / 2) stays accurate near zero, where acos of the trace
+    turns 1e-12 rounding into 1e-6 rad (CI run 50619812671)."""
+    r = a[:3, :3].T @ b[:3, :3]
+    s = 0.5 * math.sqrt((r[2, 1] - r[1, 2]) ** 2 + (r[0, 2] - r[2, 0]) ** 2 + (r[1, 0] - r[0, 1]) ** 2)
+    return float(math.atan2(s, (np.trace(r) - 1.0) / 2.0))
 
 
 def centre(cam_from_world):
@@ -284,7 +287,7 @@ def write_ply(path, xyz, rgb):
     with open(path, "w", encoding="ascii", newline="\n") as fh:
         fh.write(head)
         for p, c in zip(xyz, rgb):
-            fh.write(f"{p[0]!r} {p[1]!r} {p[2]!r} {int(c[0])} {int(c[1])} {int(c[2])}\n")
+            fh.write(f"{float(p[0])!r} {float(p[1])!r} {float(p[2])!r} {int(c[0])} {int(c[1])} {int(c[2])}\n")
 
 
 def ply_vertex_count(path):
