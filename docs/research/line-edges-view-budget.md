@@ -2,7 +2,7 @@
 
 Copy of [TEMPLATE.md](TEMPLATE.md). Line numbers are from `9d738ec` (origin/main when this note was written).
 
-Status: implemented (CI pending)
+Status: implemented in b6cd65a (CI run 235 green, fast-forwarded to main)
 Fix attempts: 0
 
 ## 1. Root cause

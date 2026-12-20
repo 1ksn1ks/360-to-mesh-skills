@@ -25,4 +25,4 @@
 - [x] T007 [P] `tests/test_view_budget.py` (budget, pf_fit cache, 300-view line_edges timing, zero baseline); CI step
 - [x] T008 [P] `tests/test_stage_budget.py` stage-cap regression
 - [x] T009 Known-bad index, settings log row 118, SKILL text, HANDOFF.md Ubuntu block
-- [ ] T010 CI green on `line-edges-view-budget`; fast-forward `main` only then
+- [x] T010 CI green on `line-edges-view-budget`; fast-forward `main` only then
