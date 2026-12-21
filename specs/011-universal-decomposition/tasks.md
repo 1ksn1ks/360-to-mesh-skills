@@ -27,4 +27,4 @@
 
 - [x] T010 L1 / L2 checks `tests/test_udecomp_licences.py`; research-first rule covers `udecomp/`
 - [x] T011 CI job `udecomp`; settings log row 122
-- [ ] T012 Push, all CI jobs green, fast-forward `main`, Ubuntu block
+- [x] T012 Push, all CI jobs green, fast-forward `main`, Ubuntu block (CI run 50872756328, 8/8; main 5cc3ce0)
