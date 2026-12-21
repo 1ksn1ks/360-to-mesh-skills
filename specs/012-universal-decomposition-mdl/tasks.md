@@ -23,4 +23,4 @@
 ## Phase 4: CI and release
 
 - [x] T010 Settings log row 123; CI steps in job `udecomp`
-- [ ] T011 Push, all CI jobs green, fast-forward `main`, Ubuntu block
+- [x] T011 Push, all CI jobs green, fast-forward `main`, Ubuntu block
