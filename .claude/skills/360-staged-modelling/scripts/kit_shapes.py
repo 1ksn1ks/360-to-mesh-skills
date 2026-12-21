@@ -228,7 +228,9 @@ def shapes(kind, v):
             faces.append((remap[i], A, At, remap[i] + m))
         elif loop[i] is None and loop[j] is not None:
             faces.append((A, remap[j], remap[j] + m, At))
-    roof = _compact(verts, faces)
+    # the lists above wind every face inward (the underside's normal points up): turned over, so the solid's normals
+    # point out as roof_kit's other solids do (outward winding is checked by signed volume in the tests)
+    roof = _compact(verts, [tuple(reversed(f)) for f in faces])
     # edges
     wr = _wall_ring_with_axis(ring, back)
     nw = len(wr)
@@ -336,6 +338,18 @@ def view_edges(kind, v, C, cut_h=0.3):
         if _in_arc(deg, v):
             out.append(("vgen_" + nm, "hip", (0.0, 0.0, az), (x, y, ze)))
     return out
+
+
+def signed_volume(verts, faces):
+    """volume of a closed face list: positive when every face winds outward (counter-clockwise seen from outside)."""
+    s = 0.0
+    for f in faces:
+        a = verts[f[0]]
+        for i in range(1, len(f) - 1):
+            b, c = verts[f[i]], verts[f[i + 1]]
+            s += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                  + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0
+    return s
 
 
 def closed(faces):

@@ -980,12 +980,19 @@ def revolution_fit(Q, o, rng=None):
     if zt - zl < 2 * thr or r0 < 2 * cell:
         return None, f"cap {zt - zl:.2f} m high, {r0:.2f} m radius: below what the {cell} m grid resolves"
     s = np.linspace(0.0, 1.0, 25)
+    zmin = float(Q[:, 2].min())
     res = {}
     for fam in ("cone", "dome", "onion"):
         def f(p, fam=fam):
+            # the part is a shaft + a cap (roof_kit.dome_house / cone_house): the meridian profile is the vertical line
+            # r = R below the cap's base, then the cap. top_points keeps up to top_band of the shaft's (or fascia's)
+            # face in the cells along the rim; with no shaft in the profile those points can only be met by a lower,
+            # wider cap, and a dome meets its shaft tangentially, so its base then slides by h sqrt(2 ransac_thr / R)
+            # inside the inlier band (docs/research/roof-kit-primitives.md, CI round 1)
             b = p[5] if fam == "onion" else 1.0
             r = np.hypot(Q[:, 0] - p[0], Q[:, 1] - p[1])
-            return meridian_dist(r, Q[:, 2], _profile(fam, s, p[4], b), p[2] + s * p[3])
+            pr, pz = _profile(fam, s, p[4], b), p[2] + s * p[3]
+            return meridian_dist(r, Q[:, 2], np.r_[p[4], pr], np.r_[min(zmin, p[2]), pz])
         lo = [a0[0] - r0, a0[1] - r0, zl - (zt - zl) - cell, 2 * thr, 2 * cell]
         hi = [a0[0] + r0, a0[1] + r0, zt - 2 * thr, 2 * (zt - zl) + 2 * cell, 2 * r0 + cell]
         x0 = [a0[0], a0[1], zl, zt - zl, r0]
@@ -1003,11 +1010,19 @@ def revolution_fit(Q, o, rng=None):
     if fam is None:
         return None, f"no cap of revolution explains {need:.0%} of the points within {thr} m ({shares})"
     share, p, d = res[fam]
-    inl = d <= thr
+    inl = (d <= thr) & (Q[:, 2] >= p[2] - thr)           # the cap's own inliers: the shaft says nothing about the cap
     sq = np.clip((Q[inl, 2] - p[2]) / p[3], 0.0, 0.999)
     quarters = len(np.unique((sq * 4).astype(int)))
     if quarters < 3:
         return None, f"{fam} inliers cover {quarters} of 4 quarters of the cap height (a ring, not a cap)"
+    # the same 3-of-4 rule across the plan radius: a cap seen from above fills its disc, a ring of eave or wall-top
+    # points only its rim. Needed because a ring fits a cap as low as h's bound (2 x ransac_thr), where the height
+    # quarters lie inside one inlier band and say nothing.
+    rmax = float(np.max(_profile(fam, s, p[4], p[5] if fam == "onion" else 1.0)))
+    rq = np.clip(np.hypot(Q[inl, 0] - p[0], Q[inl, 1] - p[1]) / max(rmax, 1e-9), 0.0, 0.999)
+    rquarters = len(np.unique((rq * 4).astype(int)))
+    if rquarters < 3:
+        return None, f"{fam} inliers cover {rquarters} of 4 quarters of the cap radius (a ring, not a cap)"
     ang = np.sort(np.degrees(np.arctan2(Q[inl, 1] - p[1], Q[inl, 0] - p[0])) % 360.0)
     cover = 30.0 * len(np.unique((ang // 30.0).astype(int)))
     out = {"family": fam, "axis": (float(p[0]), float(p[1])), "zb": float(p[2]), "h": float(p[3]), "R": float(p[4]),
@@ -1067,6 +1082,26 @@ def revolution_part(pid, Q, P, ground, o, rv, need_walls=False):
             "joint": "rigid", "symmetry": [], "fit": fit}
 
 
+def under_roof(R, planes, group, o):
+    """roof points a kit volume already explains although RANSAC left them out: inside the plan hull of its plane
+    inliers grown by one cell (the grid's resolution) and no higher than its roof surface + ransac_thr (the plane
+    inlier band). The surface of a kit roof is convex (gable, hip, shed, flat, pyramid, cone), so its height over a
+    point is the lowest of its planes there. These are the eave band, wall tops and fascias under the roof's edge:
+    left in, a ring of them fits a cap of revolution as low as the fit's bounds allow (docs/research/
+    roof-kit-primitives.md, CI round 1). A tower or spire rising out of the roof stays out: it is above the planes."""
+    idx = np.concatenate([planes[k][2] for k in group])
+    h = _hull(R[idx, :2])
+    if h is None:
+        return np.zeros(len(R), bool)
+    inside = -(R[:, :2] @ h.equations[:, :2].T + h.equations[:, 2]).max(1) >= -o["cell"]
+    z = np.full(len(R), np.inf)
+    for k in group:
+        n, d = planes[k][0], planes[k][1]
+        if abs(n[2]) > 1e-6:
+            z = np.minimum(z, -(R[:, :2] @ n[:2] + d) / n[2])
+    return inside & (R[:, 2] <= z + o["ransac_thr"])
+
+
 def cap_parts(oid, R, P, planes, group_parts, ground, o, vi):
     """The revolution fit on (a) every kit-null volume's points plus the unexplained roof points over it and (b)
     clusters of roof points no volume explains (area >= min_part_m2; these need a wall under them).
@@ -1076,6 +1111,9 @@ def cap_parts(oid, R, P, planes, group_parts, ground, o, vi):
     for group, part in group_parts:
         for k in group:
             (kit_pts if part["kit"] else null_pts)[planes[k][2]] = True
+    for group, part in group_parts:
+        if part["kit"]:
+            kit_pts |= under_roof(R, planes, group, o)
     claimed = np.zeros(len(R), bool)
     replaced, added = {}, []
     for group, part in group_parts:

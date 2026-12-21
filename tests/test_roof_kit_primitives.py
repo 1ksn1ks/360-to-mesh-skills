@@ -65,6 +65,8 @@ def test_kit_shapes():
         wv, wf = sh["walls"]
         rv, rf = sh["roof"]
         check(kit_shapes.closed(wf) and kit_shapes.closed(rf), tag + ": walls and roof are closed solids")
+        check(kit_shapes.signed_volume(wv, wf) > 0 and kit_shapes.signed_volume(rv, rf) > 0,
+              tag + ": walls and roof wind outward (positive signed volume: normals point out of the solid)")
         zw = [p[2] for p in wv]
         check(abs(min(zw)) < 1e-9, tag + ": walls stand on the part's ground (z 0)")
         if kind == "dome":
@@ -218,8 +220,23 @@ def sample_faces(verts, faces, dens):
     return np.vstack(out) if out else np.zeros((0, 3))
 
 
+def up_faces(verts, faces):
+    """the faces of an outward-wound solid that a camera above can see: outward normal pointing up. A convex roof
+    solid shows only these; its underside and fascias never reach the cloud (the slab is 0.15 m / cos(pitch) thick,
+    more than the card's 0.12 m inlier band, so a sampled underside would be a second, parallel roof)."""
+    V = np.asarray(verts, float)
+    out = []
+    for f in faces:
+        P = V[list(f)]
+        n = np.cross(P, np.roll(P, -1, 0)).sum(0)            # Newell normal
+        if np.linalg.norm(n) > 1e-12 and n[2] / np.linalg.norm(n) > 0.05:
+            out.append(f)
+    return out
+
+
 def from_above(Q, cell=0.1, band=0.05):
-    """the roof as a drone sees it: per 0.1 m plan cell only the points near the cell's top."""
+    """the roof as a drone sees it: per 0.1 m plan cell only the points near the cell's top (occlusion between
+    volumes; within one solid up_faces already keeps only the visible skin)."""
     k = np.floor(Q[:, :2] / cell).astype(np.int64)
     _, inv = np.unique(k[:, 0] * 1_000_003 + k[:, 1], return_inverse=True)
     top = np.full(inv.max() + 1, -np.inf)
@@ -246,7 +263,8 @@ def volume(kind, cx, cy, yaw, v, ground=0.0, dens=60, skip_back=False):
     if skip_back:                                        # the back of an apse stands against its parent
         sides = [f for f in sides if not all(abs(wv[i][0]) < 1e-6 for i in f)]
     W = sample_faces(wv, sides, dens / 3.0)
-    Rf = from_above(sample_faces(*sh["roof"], dens))
+    rv, rf = sh["roof"]
+    Rf = from_above(sample_faces(rv, up_faces(rv, rf), dens))
     y = math.radians(yaw)
     Rm = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
     return np.vstack([W, Rf]) @ Rm.T + np.array([cx, cy, ground])
@@ -401,14 +419,17 @@ def shade(name, n, rnd):
     h = math.hypot(n[0], n[1])
     if rnd:
         return (175.0 + 40.0 * nl) if wall else (75.0 + 30.0 * nl)
-    off = SECTOR[int(round(math.degrees(math.atan2(n[1], n[0])) / 45.0)) % 8] if h > 0.2 else 0.0
+    # 45 deg sectors starting at 10 deg: a face whose direction is a multiple of 7.5 deg (any regular polygon up to
+    # 24 sides at such a yaw) never sits on a sector boundary. Sectors centred on the axes put an octagon's faces at
+    # +-22.5 deg on the boundary, where round() (half to even) gave two neighbouring faces one shade and no edge.
+    off = SECTOR[int(math.floor((math.degrees(math.atan2(n[1], n[0])) - 10.0) / 45.0)) % 8] if h > 0.2 else 0.0
     return (175.0 + 10.0 * nl + off) if wall else (75.0 + 5.0 * nl + 0.75 * off)
 
 
-def render(faces, c2w):
+def render(faces, c2w, edges=()):
     """grey image of world faces [(name, N x 3, round)] by a z-buffer: per pixel, the depth of the face's plane
     along the pixel ray (camera frame, OpenCV; pixel u = fx x / z + cx as in pflib.proj). Faces are clipped at
-    0.5 m in front of the camera."""
+    0.5 m in front of the camera. edges: [(A, B)] world creases drawn where the z-buffer shows them (crease())."""
     w2c = np.linalg.inv(c2w)
     C = c2w[:3, 3]
     img = np.full((HI, WI), SKY)
@@ -449,7 +470,37 @@ def render(faces, c2w):
         cur[win] = t[win]
         im[m] = vals
         z[m] = cur
+    crease(img, zb, edges, w2c)
     return np.clip(img, 0, 255).astype(np.uint8)
+
+
+CREASE = 70.0       # grey step of a drawn crease: pf_fit's Canny (30 / 80 after a 1.2 px blur) needs >= ~37 on a
+                    # vertical line (measured), and flat shading cannot give it everywhere: walls, fascias, roof
+                    # facets, ground and sky would need ~10 levels 40 apart in 0..255 for every pair that can meet
+
+
+def crease(img, zb, edges, w2c):
+    """draw each visible model crease (a corner, eave, hip, verge or ridge) as a 1 px line CREASE levels off the
+    face colour under it (darker on light faces, lighter on dark ones), the way trim, shadow lines and fascia
+    boards show on a real building. A sample is visible when it is not behind the z-buffer by more than 2 % of
+    its depth + 3 cm (the edge lies on its own faces' boundary, so it ties with them); hidden creases stay hidden,
+    so a wrong card still fails on its own volumes."""
+    for A, B in edges:
+        a, b = w2c[:3, :3] @ np.asarray(A, float) + w2c[:3, 3], w2c[:3, :3] @ np.asarray(B, float) + w2c[:3, 3]
+        if a[2] < 0.5 or b[2] < 0.5:
+            continue
+        ua = np.array([FX * a[0] / a[2] + WI / 2, FX * a[1] / a[2] + HI / 2])
+        ub = np.array([FX * b[0] / b[2] + WI / 2, FX * b[1] / b[2] + HI / 2])
+        n = int(np.ceil(np.linalg.norm(ub - ua) * 2)) + 2
+        t = np.linspace(0.0, 1.0, n)
+        X = a[None] + t[:, None] * (b - a)[None]
+        u = np.round(FX * X[:, 0] / X[:, 2] + WI / 2).astype(int)
+        v = np.round(FX * X[:, 1] / X[:, 2] + HI / 2).astype(int)
+        ok = (u >= 0) & (u < WI) & (v >= 0) & (v < HI)
+        u, v, d = u[ok], v[ok], X[ok, 2]
+        vis = d <= zb[v, u] * 1.02 + 0.03
+        u, v = u[vis], v[vis]
+        img[v, u] = np.where(img[v, u] > 127.0, img[v, u] - CREASE, img[v, u] + CREASE)
 
 
 def clip_ground(F):
@@ -467,8 +518,9 @@ def make_scene(d, card):
     """frames.json + JPGs + points.npz + ground.json of the true card, ground sloped."""
     parts, params = card_outline.model_spec(card)
     P = {nm: x0 for nm, x0, lo, hi in params}
-    F, _E = card_outline.build_parts(parts, P)
+    F, E = card_outline.build_parts(parts, P)
     F = clip_ground(F)
+    creases = [(A, B) for _nm, g, A, B in E if g != "ground"]     # the ground line is the wall / ground step
     rnd = {s["tag"] for s in parts if s["kind"] in ("cone", "dome") and int(s["const"].get("sides") or 0) < 3}
     Fr = [(nm, Q, nm.split("_", 1)[0] in rnd) for nm, Q in F]
     g = 40.0
@@ -480,7 +532,7 @@ def make_scene(d, card):
         loc = np.array([34.0 * math.cos(a), 34.0 * math.sin(a), 0.0])
         loc[2] = gz(loc[0], loc[1]) + 11.0
         c2w = look(loc, [0.0, 0.0, gz(0, 0) + 5.0])
-        img = render(ground + Fr, c2w)
+        img = render(ground + Fr, c2w, creases)
         name = "f{:04d}".format(i + 1)
         cv2.imwrite(str(d / "frames" / (name + ".jpg")), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
         frames.append({"name": name, "file": "frames/{}.jpg".format(name), "width": WI, "height": HI, "fx": FX,

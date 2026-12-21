@@ -371,9 +371,12 @@ for var in variants:
         S["logic_exempt"] = "eave: test case, the photos show this side flush"
     walls("B01_walls", apex_y=0.3 if var == "apex" else 0.0,
           apex_z={"gap": H + W * T - 0.4, "poke": H + W * T + 0.5}.get(var))
-    slab("B01_roof_S", -1, **S)
+    # flush: the roof ends in the east gable's face plane (no verge, as at the back of a part-cone apse); short: it
+    # stops 0.3 m before that gable, so the gable's rakes have no roof over them
+    xe = {"flush": L, "short": L - 0.3}.get(var, L + 0.3)
+    slab("B01_roof_S", -1, x1=xe, **S)
     slab("B01_roof_N", 1, lift=0.10 if var == "step" else 0.0, pitch=math.radians(40) if var == "pitch" else P,
-         x1=L + 4.0 if var == "stretch" else L + 0.3)
+         x1=L + 4.0 if var == "stretch" else xe)
     if var == "lean":
         walls("B01_wall_yard", lean=math.tan(math.radians(3.0))).location = (0, -9, 0)
     if var == "cap":
@@ -403,7 +406,8 @@ print("GABLE_OK")
 # variant -> the rule that must fail (None = must pass); every case must fail ONLY for its planted problem
 GABLE_CASES = {"good": None, "step": "ridge", "pitch": "pitch", "lean": "level", "cap": "level", "apex": "gable",
                "gap": "gable", "poke": "gable", "stretch": "stretch", "overlap": "overlap", "eave0": "eave",
-               "pipe": "downpipe", "mirror": "mirror", "scene": "scene bleed", "name": "scene bleed", "exempt": None}
+               "pipe": "downpipe", "mirror": "mirror", "scene": "scene bleed", "name": "scene bleed", "exempt": None,
+               "flush": None, "short": "gable"}
 GABLE_ALSO = {"step": {"gable"}, "pitch": {"gable"}}             # knock-on fails a lifted / steeper plane really causes
 
 

@@ -2,9 +2,9 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: method chosen
-Fix attempts: 0 (spec 009 made the outline model come from the card; this note adds the volume types the card could
-not name)
+Status: implemented (CI round 1 fixes: R5-R9 below)
+Fix attempts: 1 (CI run #249: a flush verge, the eave band fitted as a cap, the cap base on the shaft, inside-out
+apex roofs, and test fixtures that could not show what they claimed)
 
 ## 1. Root cause
 
@@ -109,6 +109,104 @@ part: 20 px of outline at 2 px steps) visible scored samples must meet the same 
 (`volumes_bad` in each record; fit_diag names the volume). No new number. Hand-written models keep the old rule
 (their parts can be small details). Known-bad test: tests/test_roof_kit_primitives.py (tower 1.5 m low, dome
 1.5 m sideways: the volume is named).
+
+### CI round 1 (fix attempt 1): run #249 on `d2fb341`, four failures and their causes
+
+Run #249: 4 of 6 jobs passed. `Build hygiene` failed on one kit build (the apse), and
+`tests/test_structure_card.py` failed three cases, which skipped every later step, `Roof kit primitives` included.
+Running the skipped steps locally found three more causes (R7 to R9).
+
+**R5. A flush verge reads as "no roof above the gable".** The apse's back wall rises to the apex like a gable, and
+its roof ends in that wall's face plane: no verge overhang. The rake probes sit exactly on the roof's edge, so the
+vertical ray grazes it and misses.
+
+```python
+# .claude/skills/360-staged-modelling/scripts/roof_logic.py:454-467  (check_gables)
+            # rakes: points along the two sloped top edges must sit just under (or inside) the roof
+                    p = a.lerp(b, k / 10.0)
+                    hits, q = [], p + Vector((0, 0, 0.001))
+                    ...
+                    if not hits:
+                        poke = max(poke, 1.0)
+```
+
+Fix: the rake is the boundary of the wall's top, and the top lies on one side of the face. Each probe is moved 1 cm
+to both sides of the face (the same 1 cm the poke test already allows), and the side under the roof counts.
+Vertical faces carry no reliable inside/outside orientation there, so both sides are tried. A roof that stops more
+than 1 cm short of the face still leaves both probes bare. New hygiene cases: `flush` (roof ends in the gable's
+face plane) must pass, and `short` (roof stops 0.3 m before the gable) must fail for `gable` only.
+
+**R6. The eave band under a gable or hip roof fits a cap of revolution.** RANSAC leaves the eave band, wall tops
+and fascias out of the roof planes: 185 points on the clean gable cloud, 304 on the hip, all 2.4–2.9 m high and
+0.15–0.45 m from the nearest plane. `cap_parts` fits caps to every roof point no plane holds:
+
+```python
+# .claude/skills/360-outline-fit/scripts/structure_card.py:1074, 1100  (cap_parts)
+    kit_pts = np.zeros(len(R), bool)                  # only the planes' RANSAC inliers
+    rest = np.flatnonzero(~kit_pts & ~null_pts & ~claimed)
+```
+
+A ring of those points fits a cap as low as the height bound allows (h = 2 × `ransac_thr` = 0.24 m), where the
+3-of-4 height-quarter test (:1009) sits inside one inlier band and rejects nothing. The result was
+`building.cone` / `building.dome` next to the gable and the hip. Fix, two geometric rules, no new number:
+- `under_roof`: a point inside the plan hull of a kit volume's plane inliers, grown by one cell, and no higher than
+  that roof's surface + `ransac_thr` belongs to that volume. A kit roof is convex, so its height over a point is the
+  lowest of its planes. A tower or spire rising out of the roof stays out, because it is above the planes.
+- The same 3-of-4 rule across the plan radius: a cap seen from above fills its disc, a ring only fills its rim.
+
+**R7. The cap base slides down the shaft.** On the dome tower the fit put the cap base 0.83 m low (wall 7.17,
+cap 3.88; truth 8.0, 3.0). `top_points` keeps up to `top_band` (0.6 m) of the shaft's face in the cells along the
+rim, down to z 4.15 in the corner cells. The meridian profile had no shaft:
+
+```python
+# .claude/skills/360-outline-fit/scripts/structure_card.py:988  (revolution_fit)
+            return meridian_dist(r, Q[:, 2], _profile(fam, s, p[4], b), p[2] + s * p[3])
+```
+
+so those points could only be met by a lower, wider cap. A dome meets its shaft tangentially, so inside the
+0.12 m band its base is fixed only to h·√(2·`ransac_thr`/R) = 3·√(0.24/3) = 0.85 m: the error seen. Every start
+converged to the same wrong minimum, so the cause is the model, not the optimiser. Fix: the meridian profile is the
+part's own shape, a shaft plus a cap (`roof_kit.dome_house` / `cone_house`): the vertical line r = R below the
+base, then the cap. The shaft pins R, and the cap's curvature then sets the base (wall 7.93, cap 3.07). The ring
+tests count only the cap's inliers (z ≥ base − `ransac_thr`).
+
+**R8. The apex roof solids were wound inside out.** `kit_shapes` wound every pyramid and cone roof face inward:
+signed volume −14.3 m³ for the 9 × 6 pyramid, and negative for every cone. Walls and domes were right.
+
+```python
+# .claude/skills/360-staged-modelling/scripts/kit_shapes.py:222, 231
+        faces.append((remap[i], remap[j], A))                       # underside facet (normal points up)
+    roof = _compact(verts, faces)
+```
+
+Blender never saw it, because `roof_kit._solid` recalculates the normals. The numpy consumers did, and so does any
+test that asks which faces look up. Fix: the faces are reversed. New test: every kit solid has a positive signed
+volume.
+
+**R9. The test fixtures could not show what they claimed to show.** These were found running the skipped step.
+- `from_above` (tests/test_roof_kit_primitives.py:221) kept the top of each 0.1 m cell. At 60 points/m² a cell
+  holds 0.6 points on average, so nothing hid the slab's underside: 25–50 % of the "roof" points sat 0.21 m below
+  the top, more than the 0.12 m inlier band. RANSAC split every facet into parallel planes, cell normals turned
+  non-planar (rms up to 0.11 m), and the pyramid lost a facet (3 planes, read as a cone). Fix: sample only the
+  faces whose outward normal points up (`up_faces`). A convex roof solid shows only those to a camera above, which
+  is now well defined because R8 fixed the winding.
+- The renderer shaded faces by 45° sector (`off = SECTOR[int(round(az / 45)) % 8]`, :404). The faces of an octagon
+  at yaw 0 point at ±22.5°, on a sector boundary, and `round()` (half to even) put two neighbouring faces in one
+  sector: one shade, no edge.
+- Faces one sector apart differ by 20 grey levels, a facet and its fascia by 5–15. pf_fit scores against
+  `Canny(blur σ 1.2, 30, 80)`. A vertical step needs about 37 levels before Canny seeds it (measured: 34 none,
+  40 found). So the known-good apse failed the per-volume gate on edges the "photo" could not show, while the card
+  matched the photo to the pixel (checked by projecting the card's edges onto the frame).
+- No flat-shading palette fixes that. Walls, fascias, roof facets, ground and sky would need about 10 levels 40
+  apart in 0..255 for every pair that can meet (≈ 360 levels).
+- Fix: sectors start at 10° (`floor`), so no face at a multiple of 7.5° sits on a boundary. The renderer also
+  draws every model crease (not the ground line) that its own z-buffer shows, as a 1 px line 70 levels off the
+  face under it: the line that trim, shadow and fascia boards make on a real building. Hidden creases stay hidden,
+  so the known-bad cards (tower low, dome moved) still fail on their own volumes.
+- `tests/test_shell_fit_rootcause.py:186` asked for more than a fixed 10 % of points outside when a volume is
+  missing. R3 dropped the default parapet from flat roofs, so the wing's surface, and its share, fell to exactly
+  10.0 %. The check now asks for the share it can derive: the building's points beyond the main volume's plan edge
+  + tol, with that edge moved one audit cell (0.1 m) either way (9.7 %–10.0 %; the audit reports 10.0 %).
 
 ## 2. Prior art
 

@@ -183,9 +183,16 @@ def test_card_selection_and_audit():
           "the card selects all of it ({:.0%})".format(by_hull.mean(), by_card.mean()))
     check(not sil_ref.in_card(prisms, neighbour).any(), "a neighbour outside every card part is not selected")
     a_miss = sil_ref.cloud_audit(main_only, cloud_b)
-    check(a_miss["outside"] > 0.1 and a_miss.get("outside_dy", 0) > 2.0 and abs(a_miss.get("outside_dx", 9)) < 0.5,
-          "known-bad: model one volume short: {:.0%} of the building's points outside, centre dy {:+.1f} m "
-          "(the wing's side)".format(a_miss["outside"], a_miss.get("outside_dy", 0)))
+    # the share the audit must report: the building's points beyond the main volume's plan edge + tol (the wing
+    # stands north of it), with that edge moved one audit cell either way (the audit's grid). Not a fixed share:
+    # the wing's surface, and so its share, follows the flat kit's numbers (roof-kit-primitives R3)
+    ymax, tol, c = float(allv[:, 1].max()), a_miss["tol_m"], sil_ref.AUDIT_CELL
+    lo_exp, hi_exp = (float((cloud_b[:, 1] > ymax + tol + c).mean()), float((cloud_b[:, 1] > ymax + tol - c).mean()))
+    check(lo_exp > 0.05 and lo_exp - 0.001 <= a_miss["outside"] <= hi_exp + 0.001
+          and a_miss.get("outside_dy", 0) > 2.0 and abs(a_miss.get("outside_dx", 9)) < 0.5,
+          "known-bad: model one volume short: {:.1%} of the building's points outside (the wing beyond the main "
+          "footprint + {} m: {:.1%}..{:.1%}), centre dy {:+.1f} m (the wing's side)".format(
+              a_miss["outside"], tol, lo_exp, hi_exp, a_miss.get("outside_dy", 0)))
     a_ok = sil_ref.cloud_audit(faces_of(card), cloud_b)
     check(a_ok["outside"] <= 0.01 and a_ok["above"] <= 0.01,
           "known-good: the full card model explains its points (outside {}, above {})".format(

@@ -451,33 +451,21 @@ class Checker:
                 if d > o["peak_m"]:
                     self.fail("gable", parts, f"gable apex of {w.name} is {d * 100:.0f} cm beside the ridge "
                               f"(max {o['peak_m'] * 100:.0f} cm); the gable peak sits under the ridge")
-            # rakes: points along the two sloped top edges must sit just under (or inside) the roof
+            # rakes: points along the two sloped top edges must sit just under (or inside) the roof. The rake is the
+            # boundary of the wall's top: a flush verge (roof edge in the wall's face plane, as at the back of a part-
+            # cone apse) puts every probe on the roof's own edge, where a vertical ray grazes it. Each point is probed
+            # inset 1 cm to both sides of the face (the same 1 cm the poke test allows) and the side under the roof
+            # counts: the wall's top lies on one side of its face, and vertical faces carry no reliable inside/outside
+            # orientation here. A roof that stops short of the face by more than 1 cm still leaves both probes bare.
             worst_gap, poke = 0.0, 0.0
+            side = Vector((pl.n.x, pl.n.y, 0.0))
+            side = side.normalized() * 0.01 if side.length > 1e-9 else Vector((0, 0, 0))
             for a, b in ((endl, apex), (apex, endr)):
                 for k in range(1, 10):
-                    p = a.lerp(b, k / 10.0)
-                    hits, q = [], p + Vector((0, 0, 0.001))
-                    for _ in range(16):                              # all roof surfaces straight above this point
-                        h = rtree.ray_cast(q, Vector((0, 0, 1)), 3.0)
-                        if h[0] is None:
-                            break
-                        hits.append(h[0].z - p.z)
-                        q = h[0] + Vector((0, 0, 1e-4))
-                    if not hits:
-                        poke = max(poke, 1.0)
-                        continue
-                    down, q = 0, p + Vector((0, 0, 0.001))
-                    for _ in range(16):
-                        h = rtree.ray_cast(q, Vector((0, 0, -1)), 3.0)
-                        if h[0] is None:
-                            break
-                        down += 1
-                        q = h[0] - Vector((0, 0, 1e-4))
-                    if len(hits) % 2 == 0 or down % 2 == 0:          # not inside a closed roof solid: an air gap
-                        worst_gap = max(worst_gap, hits[0])          # (parity both ways: winding and open sheets ok)
-                    top = rtree.ray_cast(p + Vector((0, 0, 20.0)), Vector((0, 0, -1)), 40.0)
-                    if top[0] is not None and top[0].z < p.z - 0.01:
-                        poke = max(poke, p.z - top[0].z)
+                    pc = a.lerp(b, k / 10.0)
+                    pk, g = min(self._rake_probe(rtree, pc + side), self._rake_probe(rtree, pc - side))
+                    poke = max(poke, pk)
+                    worst_gap = max(worst_gap, g)
             if worst_gap > o["gap_m"]:
                 self.fail("gable", [w] + roofs, f"gap of {worst_gap * 100:.0f} cm between the top of gable {w.name} "
                           f"and the roof underside (max {o['gap_m'] * 100:.0f} cm)")
@@ -485,6 +473,35 @@ class Checker:
                 msg = ("part of its top has no roof above it" if poke >= 1.0 else
                        f"it pokes {poke * 100:.0f} cm out through the roof surface")
                 self.fail("gable", [w] + roofs, f"gable {w.name} does not sit under the roof: {msg}")
+
+    @staticmethod
+    def _rake_probe(rtree, p):
+        """(how far p pokes out through the roof top (1.0 = no roof above p at all), air gap from p up to the roof
+        underside (0 inside a closed roof solid))."""
+        hits, q = [], p + Vector((0, 0, 0.001))
+        for _ in range(16):                                  # all roof surfaces straight above this point
+            h = rtree.ray_cast(q, Vector((0, 0, 1)), 3.0)
+            if h[0] is None:
+                break
+            hits.append(h[0].z - p.z)
+            q = h[0] + Vector((0, 0, 1e-4))
+        if not hits:
+            return 1.0, 0.0
+        down, q = 0, p + Vector((0, 0, 0.001))
+        for _ in range(16):
+            h = rtree.ray_cast(q, Vector((0, 0, -1)), 3.0)
+            if h[0] is None:
+                break
+            down += 1
+            q = h[0] - Vector((0, 0, 1e-4))
+        gap = 0.0
+        if len(hits) % 2 == 0 or down % 2 == 0:              # not inside a closed roof solid: an air gap
+            gap = hits[0]                                    # (parity both ways: winding and open sheets ok)
+        poke = 0.0
+        top = rtree.ray_cast(p + Vector((0, 0, 20.0)), Vector((0, 0, -1)), 40.0)
+        if top[0] is not None and top[0].z < p.z - 0.01:
+            poke = p.z - top[0].z
+        return poke, gap
 
     def check_gable_pairs(self):
         o = self.o
