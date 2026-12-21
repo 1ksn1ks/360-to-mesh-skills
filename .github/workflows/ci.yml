@@ -134,7 +134,7 @@ jobs:
             pins: "numpy scipy"
           - label: "Python 3.10, numpy 1.x"
             python: "3.10"
-            pins: "numpy<2 scipy<1.12"
+            pins: "'numpy<2' 'scipy<1.12'"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
