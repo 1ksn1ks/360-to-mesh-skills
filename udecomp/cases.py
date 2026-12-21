@@ -5,8 +5,8 @@
     cloud = cases.make("G5", sigma=0.02)
 
 CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
-Stages 3 (Spec 011), 4 and 5 (Spec 012) are asserted now. Cases owned by later stages are generated and
-sanity-checked by tests/test_udecomp_synth.py and listed as pending, so a later spec only has to add the assertions.
+Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) are asserted now. Cases owned by stages 6 and 7
+(build, gate) are generated and sanity-checked by tests/test_udecomp_synth.py and listed as pending.
 """
 import math
 
@@ -319,6 +319,92 @@ def b12(sigma=S.SIGMA, seed=212, h=S.H):
     return c
 
 
+STRIPE_Z = (1.4, 1.7)     # B11: painted band on the wall, lines at both edges
+
+
+def b11(sigma=S.SIGMA, seed=211, h=S.H, variant="stripe", width=6.0, height=3.0, fold_deg=25.0, step=0.10):
+    """Flat wall (normal -y) with a painted stripe that arrives as two noisy 3D lines and as a chromaticity band.
+    variant "fold": the wall above the lower line turns back by fold_deg about that line (a real crease);
+    variant "step": the wall above the lower line stands step metres forward, with its riser (a real depth jump).
+    Labels: 0 wall below the lower line, 1 wall above it, 2 riser. Extra keys: lines (2, 2, 3), chroma (n, 2)."""
+    rng = _rng(seed)
+    p = S.Parts()
+    z0, z1 = STRIPE_Z
+    n = int(round(width * height / (h * h)))
+    x = rng.uniform(-width / 2, width / 2, n)
+    z = rng.uniform(0.0, height, n)
+    P = np.column_stack([x, np.zeros(n), z])
+    Nn = np.tile([0.0, -1.0, 0.0], (n, 1))
+    up = z >= z0
+    if variant == "fold":
+        a = math.radians(fold_deg)
+        dz = z[up] - z0
+        P[up, 1] = dz * math.sin(a)
+        P[up, 2] = z0 + dz * math.cos(a)
+        Nn[up] = [0.0, -math.cos(a), math.sin(a)]
+    elif variant == "step":
+        P[up, 1] = -step
+        m = int(round(width * step / (h * h)))
+        R = np.column_stack([rng.uniform(-width / 2, width / 2, m), -rng.uniform(0, step, m), np.full(m, z0)])
+        p.add(R, np.tile([0.0, 0.0, 1.0], (m, 1)), 2)
+    p.add(P[~up], Nn[~up], 0)
+    p.add(P[up], Nn[up], 1)
+    c = S.finalize(p, rng, sigma=sigma, cap=0.0,
+                   gt={"variant": variant, "stripe_z": [z0, z1],
+                       "must": "one patch" if variant == "stripe" else "cut at the lower line"})
+    Pc = c["points"]
+    zc = Pc[:, 2] if variant != "fold" else np.where(Pc[:, 1] > 0, z0 + (Pc[:, 2] - z0) / math.cos(math.radians(fold_deg)), Pc[:, 2])
+    band = (zc >= z0) & (zc <= z1)
+    base = np.array([0.33, 0.33])
+    paint = np.array([0.45, 0.30])
+    c["chroma"] = np.where(band[:, None], paint, base) + rng.normal(size=(len(Pc), 2)) * 0.01
+    lines = []
+    for zl in (z0, z1):
+        if variant == "fold" and zl > z0:
+            a = math.radians(fold_deg)
+            y, zz = (zl - z0) * math.sin(a), z0 + (zl - z0) * math.cos(a)
+        else:
+            y, zz = (-step if (variant == "step" and zl > z0) else 0.0), zl
+        seg = np.array([[-width / 2 + 0.2, y, zz], [width / 2 - 0.2, y, zz]]) + rng.normal(size=(2, 3)) * sigma
+        lines.append(seg)
+    c["lines"] = np.array(lines)
+    return c
+
+
+FRAME_SPACING = 1.2
+FRAME_COUNT = 8
+FRAME_SIZE = (0.8, 0.12, 1.2)       # width (x), depth (y), height (z)
+WALL_BAND = (3.4, 3.7)              # only this band of the wall face is seen
+WALL_SIGMA = 0.08
+WALL_H = 0.15
+OUTLIER_PAD = 1.0                   # floaters fill a 1 m margin around the flat scene, not a sheet on the wall
+
+
+def wall_frames(sigma=S.SIGMA, seed=301, h=S.H, variant="good", standoff=0.5, tilt_deg=10.0):
+    """Parent-plane lock case (section 15.4). A wall face (normal -y through y = 0, 10 m wide) seen only as a thin
+    noisy band (sigma 8 cm, spacing 15 cm), and a row of 8 window frames 1.2 m apart whose back faces touch the
+    wall (unseen). variant "fence": the frames stand `standoff` in front of the wall; "tilt": the row and each
+    frame turn by tilt_deg about the vertical. Labels: wall 0, frame j = 10 + 10 j + face."""
+    rng = _rng(seed)
+    p = S.Parts()
+    m = int(round(10.0 * (WALL_BAND[1] - WALL_BAND[0]) / WALL_H ** 2))
+    W = np.column_stack([rng.uniform(-5, 5, m), np.zeros(m), rng.uniform(*WALL_BAND, m)])
+    p.add(W, np.tile([0.0, -1.0, 0.0], (m, 1)), 0)
+    fw, fd, fh = FRAME_SIZE
+    yaw = math.radians(tilt_deg) if variant == "tilt" else 0.0
+    y0 = -standoff if variant == "fence" else 0.0
+    R = S.rot_z(yaw)
+    for j in range(FRAME_COUNT):
+        x = (j - (FRAME_COUNT - 1) / 2) * FRAME_SPACING
+        c = R @ np.array([x, y0 - fd / 2, 0.0]) + np.array([0, 0, 1.2])
+        S.sample_box(p, FRAME_SIZE, h, rng, center=c, yaw=yaw, label0=10 + 10 * j, skip=(2, 5))
+    return S.finalize(p, rng, sigma=lambda X: np.where(np.abs(X[:, 1]) < 1e-9, WALL_SIGMA, sigma), cap=0.0,
+                      outlier_pad=OUTLIER_PAD,
+                      gt={"variant": variant, "wall_normal": [0.0, -1.0, 0.0], "wall_offset": 0.0,
+                          "count": FRAME_COUNT, "spacing": FRAME_SPACING,
+                          "must": "lock" if variant == "good" else "refuse the lock"})
+
+
 # ----------------------------------------------------------------------------- registry
 
 CASES = {
@@ -339,13 +425,15 @@ CASES = {
     "B3": ("elliptic cylinder 1.10 / 1.00 m, sigma 1 cm", b3, "tests/test_kinematic.py", 3),
     "B4": ("elliptic cylinder, sigma 8 cm", b4, "tests/test_kinematic.py", 3),
     "B5": ("G5 + wavy wire 2 cm off the surface", b5, "tests/test_ngon_merge.py", 3),
-    "B6": ("two coplanar slabs, gap 1.5 sigma", b6, "repair tree: stage 8", 8),
-    "B7": ("cone, fit forced to start as prism", b7, "repair tree: stage 8", 8),
+    "B6": ("two coplanar slabs, gap 1.5 sigma", b6, "tests/test_repair_e2e.py", 8),
+    "B7": ("cone, fit forced to start as prism", b7, "tests/test_repair_e2e.py", 8),
     "B8": ("gate with 3 bars missing", b8, "tests/test_arrays.py", 4),
     "B9": ("G4 + oversized proposal (R + 30 cm)", b9, "tests/test_mdl.py (hard reject); test_ngon_merge.py (rays)", 5),
     "B10": ("wall seen by MVS and by bowed learned depth", b10, "tests/test_noise_model.py", 3),
     "B12": ("G1 with 2DGS-smoothed normals near edges", b12, "tests/test_kinematic.py", 3),
     "B13": ("G1 box vs a 6-vertex-per-face mesh of the same box", b13, "tests/test_mdl.py", 5),
+    "B11": ("flat wall, painted stripe reported as 3D lines and a colour band", b11, "tests/test_segment.py", 2),
+    "W1": ("noisy wall sliver + row of 8 window frames (parent lock)", wall_frames, "tests/test_parent_lock.py", 4),
 }
 
 

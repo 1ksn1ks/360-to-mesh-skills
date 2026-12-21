@@ -59,6 +59,8 @@ name parts, tag clutter and suggest splits; they never supply a number or choose
 | 3 | Patches to parts by local convexity (LCCP); tubes are whole parts | §15.3 |
 | 4 | Parent plane locked to a child array's support plane when MDL agrees | §15.3 |
 | 5 | Repair tree: family action refits all top-k families (B7 in 1 action); stop rules of §8 | §15.3 |
+| 6 | Found while coding: a second, bilaterally filtered pass of the edge odds; per-point spacing h; robust tube PCA; a width-based strip test; a density-contrast cluster pass; convex-cell assembly with a touch rule | §15.5 |
+| 7 | Found while coding: two fit fixes (unobserved prism faces re-measured in the refined frame; round outlines need curvature above noise), fit at a part's own noise and price at the scene's | §15.5 |
 
 ---
 
@@ -1037,28 +1039,35 @@ LR_δ = N(δ; 0, σ_i² + σ_j²) / (1 / 2d_ij),   δ = (p_j − p_i) · n̄  sa
 - Adjacent patches (≥ 5 graph edges between them) join one part when their junction is convex: the median of
   (n_i − n_j) · (p_i − p_j) over the joining edges is > 0 (LCCP). A concave junction separates parts: a dormer
   on a roof, a rail entering a post, an onion bulb on its neck.
-- A tube patch is a whole thin part and never merges.
-- Curved parts on one axis then merge as in §14.4 (coaxial). N-gon parts merge only when they have the same N.
+- A patch only partly inside the part's convex cell is split where the part's faces end on its plane (the touch
+  rule of §15.5); collinear tube pieces merge into one thin part; a tube that is the narrow face of a surface part
+  joins it (§15.5). Clusters are their own parts.
+- Curved parts on one axis then merge as in §14.4 (coaxial), kept only when one revolve over the union codes
+  them in fewer bits than the pieces (`pipeline.run`).
 - Each part then gets the existing grouping on its own patches only: codirectional extrusion, N-gon facets, or
   a prism. Candidates are fitted on the part's points, and MDL picks (§14), as before.
 - 5 edges is far below a real seam (a 3 h seam carries about 18) and above stray links, because outliers stay
   unassigned.
 
 **Stage 4b. Parent-plane lock from repeated children** (fixes 15.1-5). This is `coplanar.lock_parent`.
-- **Support plane.** A translational array's members are aligned and pooled (§14.4). The pooled base's face whose
-  normal is within τ of a parent face normal, and nearest to it, is the contact face. Its plane is fitted
-  through all members' points within 3σ̄ of that face. For an unseen contact face it comes from the members'
-  side faces, as in `fit_prism`. Its normal is made perpendicular to the lattice generator g, so the plane
-  contains the row.
-- **Proximity.** The parent must be adjacent: the members' contact faces lie within the parent's extent grown by
-  the member size.
-- **Locked model.** The parent face is rotated about n_parent × n_support onto the support normal and moved to the
-  support offset. The opposite face stays put, so the thickness absorbs the move.
+- **Parent face.** The parent's points whose normals lie within τ of a base face normal (≥ 30 points). Its normal
+  is whichever estimate is better known: positions (SVD; tilt error σ / (s₂√m), s₂ the smaller in-plane spread)
+  or the mean point normal (σ_n / √m). A band narrower than its noise cannot fix a normal from positions; its
+  normals still can.
+- **Support plane.** A translational array's members are aligned and pooled (§14.4). Of the pooled base prism's
+  two faces on that axis, the one nearer the parent face is the contact face. Its normal is made perpendicular to
+  the lattice generator g, so the plane holds the whole row; its offset is the mean over the members' contact
+  faces. An unseen contact face (frames touching a wall) comes from the extent of the members' side faces.
+- **Proximity.** The support plane must pass within one member size of the parent face.
+- **Locked model.** The parent's selected model, whatever its family, moves rigidly so that its face lies on the
+  support plane: the rotation taking the face normal onto the support normal about the face centroid, then the
+  shift along the normal. A locked revolve axis refits the profile on the new axis, because the profile had
+  absorbed the old one (GlobFit: enforce the relation, re-optimise the free parameters).
 - **MDL test.** A locked plane no longer pays its own normal (2 angles) or offset (1 length), because the array
   already codes them. The lock is kept only if
   `DL(parent locked) − (2 log2(2πR/σ̄) + log2(R/σ̄)) ≤ DL(parent free)`.
-  A wrong support (a fence in front of the wall, a tilted row) loses thousands of bits in L_3D and is refused.
-- **Rotational arrays.** These lock the parent's axis instead, under the same test.
+  A wrong support (a fence in front of the wall, a tilted row) loses hundreds of bits in L_3D and is refused.
+- **Rotational arrays.** These lock a revolve parent's axis under the same test (2 angles and 2 lengths saved).
 
 **Stage 8. Repair tree** (section 8; fixes 15.1-4). This is `repair.repair`.
 - **Diagnosis** on a node's points against its model:
@@ -1106,6 +1115,80 @@ and crease terms need per-part attribution of image evidence, which comes with t
 | | B6: two coplanar slabs, gap 1.5σ, 3 seeds | terminates within the limits; same part count and families for every seed; no repeated cycle hash | oscillate |
 | | Pure noise on a fitted plane | no action accepted (relative-gain stop) | split noise |
 | | End to end: G1, G8, B8 gate, wall with frames | from the raw cloud, without labels: prism; prism + N = 8 helm + dormers with locked welds; posts, rail and one array of 14 with mask [5, 6, 7]; wall locked; every card valid | read a label |
+
+### 15.5 Measured results and what changed while coding
+
+Local runs on Windows (Python 3.12), the same scripts CI runs on Ubuntu.
+
+| Test | Result |
+|---|---|
+| B11 stripe (two 3D lines and a colour band on a flat wall) | one patch holds 100 % of the wall; the soft boundaries were seen (line and chroma edges > 0) |
+| B11 fold 25° and step 10 cm | cut into two patches, purity 1.0 |
+| G1, G2, G3, G4, G5, G9, B4 (σ = 8 cm) | every surface patch purity ≥ 0.95 (all 1.0); no two touching patches of one true surface; ≥ 90 % of points assigned |
+| G7 helix | ≥ 90 % of the handrail in tube segments (5 tubes; 3 short strips stay surfaces) |
+| G6 and B8 gates | 2 posts, 1 rail, one tube per observed bar (purity ≥ 0.9), no bar merged with the rail |
+| G8 | tower, helm and the 3 visible dormers as separate parts |
+| B1 noise cube | nothing |
+| W1 wall + 8 frames | locked wall within 0.024° and 0.09 cm of the truth; free fit 0.23° and 0.17 cm; 37 bits saved |
+| W1 fence (0.5 m in front) / tilted row (10°) | refused: the lock costs 998 / 577 bits more |
+| Ring of 12 pillars on a revolve fitted on a 2° tilted axis | axis locked onto the ring axis; a ring 0.4 m off refused |
+| B7 cone started as a prism | smooth `ngon_revolve` in 1 accepted action (family) |
+| B6, seeds 206, 1206, 2206 | same parts and families for every seed; total DL strictly decreasing; no repeated state |
+| Noise on a fitted plane | no action (noise-only gate) |
+| End to end, no labels | G1: one box 2.5 × 3 × 4 m within 5 cm; G8: box tower, N = 8 helm, 3 dormers, all with locked welds; B8: posts, rail, one array of 14 with mask [5, 6, 7]; W1: wall locked to its row; every card valid and round-trips |
+
+Method changes found while coding (each fixed a measured failure, none tunes a threshold):
+
+- **Second pass of the edge odds.** Three noise-tail edges (θ ≈ 13°) chained the two sides of the 25° fold. The
+  test is repeated on bilaterally filtered normals (mean of the first-pass neighbours, error σ_n/√m), robust local
+  planes (median offset, error 1.2533σ/√m) and a curvature allowance (median θ/d along accepted edges).
+- **Per-point spacing.** 3D nearest-neighbour distances were inflated by noise along the normal (h 2.9 cm for a
+  2 cm cloud). h is measured in each point's tangent plane, per point, so a far 15 cm wall and close 2 cm parts
+  each keep their own graph radius.
+- **Robust tube PCA.** Single outliers inside the 10σ̄ window inflated λ2 and broke bars into pieces; one bar
+  chained into the rail at a T-junction. The perpendicular spread is now a median, and the axis is refitted twice
+  on the neighbours within 3σ of it, so the axis flips sharply at a junction.
+- **Width-based strip test.** Curved strips along the helix passed the global span test. A patch is a strip when
+  more than half of its sampled points have a local width below r/2 in a window r = max(6σ̄, 3h); 6σ̄ keeps a
+  12 cm frame side (a 10σ̄ window broke it).
+- **Cluster pass with a density contrast.** A 6 cm rail is neither a surface nor a tube at 1 cm noise, so dense
+  leftovers become a cluster (DBSCAN idea, radius 6σ̄). A core point needs more neighbours than the Poisson tail
+  of the leftovers' own background rate allows (false-alarm rate 1/n): at σ̄ = 8 cm a 48 cm radius had turned
+  uniform outliers into a cluster (B4).
+- **Convex-cell assembly with a touch rule.** A flush top over two posts and a rail is one correct patch over three
+  solids. A candidate patch only partly inside the part's convex cell is split, but only where the part's faces
+  end on its plane (their 5th highest point within 3σ̄ + h). A tower corner poking through a helm facet fails
+  that test. A tube that is the narrow face of a surface part (a rail face a few h wide) joins it when it touches
+  the part, runs along one of its edges (n_a × n_b within τ) and lies in its convex cell; a bar ending on the rail
+  runs across it and stays separate.
+- **Outlier sheet in a flat scene.** The generator's 2 % outlier box took the noiseless bounding box; for a flat
+  wall scene that box was 14 cm thick, so the outliers formed a sheet inside the wall's noise band and took 31 %
+  of the wall points' neighbours. The W1 case now pads the outlier box by at least 1 m (`outlier_pad`; other cases
+  unchanged).
+- **Unobserved prism faces in the refined frame.** `fit_prism` measured an unseen face's extent in its first axis
+  guess and never again; a 1° guess error over a 0.8 m frame moved the unseen back face by 0.7–1.9 cm. The extent
+  is now re-measured after every refinement (frame depth 0.120 m instead of 0.101 m).
+- **Curvature above noise.** A wall band won as a circular extrusion of radius 407 m. A round outline is now offered
+  only when its sagitta over the part's own chord exceeds 3σ of the part (Occam: below that the arc is a plane).
+- **Fit at the part's noise, price at the scene's.** `fit_prism` with the scene σ̄ (1 cm) found no face in a band at
+  σ = 8 cm. Fitting windows use max(scene σ̄, the part's median σ); every DL is still priced in the scene's σ̄, R
+  and L_out, so parts compare.
+- **Rigid lock, any family.** The parent's selected model may be an extrusion or a revolve, not only a prism, so
+  the lock is a rigid move of that model (and a profile refit for a revolve axis).
+
+Known limits: a band only ~2 h wide is effectively 1D-sampled, and the 3h graph cut can split it at a random gap.
+G7 keeps 3 short surface strips (≤ 74 points each) next to its tubes. In G8 and G1, MDL may write a box as a
+4-gon revolve or a 4-sided polygon extrusion when that codes the observed area in fewer bits (398 bits for G1);
+the tests accept any of the three box forms and check the dimensions.
+
+### 15.6 Not in this spec (Spec 014)
+
+- The Blender / manifold3d builder that turns `card.json` into closed solids (union, weld, locked seams).
+- A real multi-view renderer with per-part attribution of silhouettes and creases; until then the pipeline uses
+  only the per-part free-space reject from evidence.
+- A real-cloud CLI (COLMAP / 2DGS point clouds with per-source σ, LIMAP lines, image chromaticity) feeding
+  `pipeline.run`.
+- The recess / opening action of §8 (a `subtract` join) and the missing-volume proposals from views.
 
 ## Sources
 

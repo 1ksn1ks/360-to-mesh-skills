@@ -83,24 +83,36 @@ def fit_prism(P, N, sigma_bar, rng=None, max_normals=1500):
                 members.append((k, cand & (np.abs(proj[:, k] - c) <= 3 * sigma_bar)))
     lo, hi, unobserved = np.zeros(3), np.zeros(3), []
     for k in range(3):
-        support = np.zeros(len(P), bool)
-        for kk, mem in members:
-            if kk != k:
-                support |= mem
-        x = proj[support, k] if support.sum() >= 10 else proj[:, k]
         for j, sgn, store in ((0, 1.0, hi), (1, -1.0, lo)):
             if np.isfinite(off[k, j]):
                 store[k] = off[k, j]
             else:
-                store[k] = float(np.quantile(x, 0.999 if sgn > 0 else 0.001))
                 unobserved.append(("+" if sgn > 0 else "-") + "xyz"[k])
     observed = np.isfinite(off)
+    support = [np.zeros(len(P), bool) for _ in range(3)]
+    for k in range(3):
+        for kk, mem in members:
+            if kk != k:
+                support[k] |= mem
+    _unobserved_extents(P @ axes, support, observed, lo, hi)
     for _ in range(REFITS):                                  # least squares on the face inliers
         axes, lo, hi = _refine_box(P, N, axes, lo, hi, observed, sigma_bar)
+        _unobserved_extents(P @ axes, support, observed, lo, hi)   # in the refined frame, not the first guess
     center = axes @ ((lo + hi) / 2)
     m = Prism(center, hi - lo, axes)
     m.unobserved = unobserved
     return m
+
+
+def _unobserved_extents(proj, support, observed, lo, hi):
+    """An unobserved face takes the extent (0.1 / 99.9 % quantile) of the other faces' inliers along its axis.
+    Taken in the current frame: a 1 deg error of the first axis guess moves it by 1.7 cm per metre of face."""
+    for k in range(3):
+        x = proj[support[k], k] if support[k].sum() >= 10 else proj[:, k]
+        if not observed[k, 0]:
+            hi[k] = float(np.quantile(x, 0.999))
+        if not observed[k, 1]:
+            lo[k] = float(np.quantile(x, 0.001))
 
 
 def _refine_box(P, N, axes, lo, hi, observed, sigma_bar):
@@ -197,6 +209,27 @@ def fit_extrusion_round(P, N, direction, sigma_bar, kind="circle"):
     s0, s1 = float(np.quantile(sg, 0.001)), float(np.quantile(sg, 0.999))
     o = c[0] * u + c[1] * v + s0 * t
     return Extrusion(o, t, uu, s1 - s0, kind, outline)
+
+
+def curvature_seen(m, P, sigma):
+    """A round outline needs curvature above the noise: its sagitta over the part's own chord (the 2-98 % extent
+    of the points across the extrusion direction, at most the diameter) must exceed INLIER_K sigma. Below that
+    the arc is a plane within noise (a 10 m wall band at sigma 8 cm fits a 400 m radius), and a plane family
+    should code it (Occam)."""
+    from .mdl import INLIER_K
+    u, v = basis(m.t)
+    Q = np.column_stack([P @ u, P @ v])
+    Q = Q - Q.mean(0)
+    w = np.linalg.svd(Q, full_matrices=False)[2][0]
+    x = Q @ w
+    chord = float(np.quantile(x, 0.98) - np.quantile(x, 0.02))
+    if m.kind == "circle":
+        r = float(m.outline)
+    else:
+        a, b = sorted(m.outline)[::-1]
+        r = a * a / max(b, 1e-12)                          # flattest radius of curvature of the ellipse
+    half = min(chord / 2, r)
+    return r - math.sqrt(max(r * r - half * half, 0.0)) > INLIER_K * sigma
 
 
 # ----------------------------------------------------------------------------- revolves
@@ -323,8 +356,12 @@ def candidates(P, N, sigma, sigma_n, sigma_bar, rng=None):
     add(fit_prism, P, N, sigma_bar, rng)
     t = unit(cl["translation"] if cl["translation"] is not None else
              np.linalg.eigh((N.T @ N))[1][:, 0])
-    add(fit_extrusion_round, P, N, t, sigma_bar, "circle")
-    add(fit_extrusion_round, P, N, t, sigma_bar, "ellipse")
+    sig_med = float(np.median(np.broadcast_to(np.asarray(sigma, float), (len(P),))))
+    for kind in ("circle", "ellipse"):
+        n0 = len(models)
+        add(fit_extrusion_round, P, N, t, sigma_bar, kind)
+        if len(models) > n0 and not curvature_seen(models[-1], P, sig_med):
+            models.pop()
     rot = cl["rotation"]
     if rot is not None:
         ap = cl["frame"]["s"] * rot["point"] + cl["frame"]["mu"]

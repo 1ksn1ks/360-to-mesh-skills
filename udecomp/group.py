@@ -494,3 +494,210 @@ class Union:
 
     def n_params(self):
         return sum(m.n_params() for m in self.models)
+
+
+# ----------------------------------------------------------------------------- stage 2c: patches to parts
+
+VIOL = 0.05               # a join may leave <= 5 % of points outside (the 5 % of the free-space reject, section 6)
+CELL_K = 3.0              # outside a member plane: more than 3 sigma_i in front of it
+
+
+def _patch_info(P, N, idx, tau):
+    Nn = unit(N[idx].mean(0))
+    spread = math.sqrt(float(np.mean(np.linalg.norm(np.cross(N[idx], Nn), axis=1) ** 2)))
+    planar = spread <= tau
+    return {"n": Nn, "d": float(np.median(P[idx] @ Nn)), "planar": planar}
+
+
+def _outside(P, sig, idx, members, info, sigma_bar, h, tau):
+    """Points of idx outside the convex cell of the member patches: in front of a member plane by > 3 sigma_i, or
+    near a member plane (within 3 h) but beyond that member's extent along the edge they would share (adjacent
+    faces of a convex solid share their common edge)."""
+    out = np.zeros(len(idx), bool)
+    X = P[idx]
+    for m in members:
+        f = info[m]
+        if not f["planar"]:
+            continue
+        s = X @ f["n"] - f["d"]
+        out |= s > CELL_K * sig[idx]
+        near = np.abs(s) <= 3 * h
+        if near.any():
+            e = np.cross(f["n"], unit(np.mean(f["normals_c"], 0)) if "normals_c" in f else f["n"])
+            if np.linalg.norm(e) < math.sin(tau):
+                continue
+            e = unit(e)
+            lo, hi = np.quantile(P[f["idx"]] @ e, [0.02, 0.98])
+            t = X[near] @ e
+            tol = CELL_K * sigma_bar + h
+            bad = np.zeros(len(idx), bool)
+            bad[np.flatnonzero(near)] = (t < lo - tol) | (t > hi + tol)
+            out |= bad
+    return out
+
+
+def _touches(P, info, members, fc, sigma_bar, h, tau):
+    """A patch may be split by a part only where the part's faces end on its plane (a flush top over posts and
+    a rail): every planar member not parallel to the patch reaches the patch plane, its 5th highest point within
+    3 sigma_bar + h of the plane. A face poking through the plane (a tower corner through a roof) fails."""
+    from . import segment as SG
+    tol = CELL_K * sigma_bar + h
+    for m in members:
+        f = info[m]
+        if not f["planar"] or abs(float(f["n"] @ fc["n"])) >= math.cos(tau):
+            continue
+        v = np.sort(P[f["idx"]] @ fc["n"] - fc["d"])
+        top = float(v[-min(SG.CONTACT_MIN, len(v))])         # the face's 5th highest point: robust, scale-free
+        if abs(top) > tol:
+            return False
+    return True
+
+
+def merge_collinear_tubes(P, idxs, sigma_bar, tau):
+    """Tube pieces of one thin part: axes within tau, each axis line within 3 sigma_bar of the other's centre, and
+    the gap between their extents along the axis no longer than the tube PCA window (BAND_WINDOW sigma_bar)."""
+    from .kinematic import BAND_WINDOW
+    geo = []
+    for idx in idxs:
+        X = P[idx]
+        c = X.mean(0)
+        d = np.linalg.eigh((X - c).T @ (X - c))[1][:, 2]
+        geo.append((c, d))
+    uf = _UnionFind(len(idxs))
+    for i in range(len(idxs)):
+        for j in range(i + 1, len(idxs)):
+            (ci, di), (cj, dj) = geo[i], geo[j]
+            if _angle(di, dj) > tau or max(_line_gap(ci, di, cj), _line_gap(cj, dj, ci)) > 3 * sigma_bar:
+                continue
+            si, sj = P[idxs[i]] @ di, P[idxs[j]] @ di
+            gap = max(float(sj.min() - si.max()), float(si.min() - sj.max()), 0.0)
+            if gap <= BAND_WINDOW * sigma_bar:
+                uf.union(i, j)
+    return uf.groups()
+
+
+def _edge_host(P, sig, tube, groups, info, adj, sigma_bar, h, tau):
+    """A tube that is the narrow face of a surface part (a rail face only a few h wide, seen as a line): it
+    touches the part in the graph (>= CONTACT_MIN edges), its axis runs along an edge of the part (n_a x n_b of
+    two member planes, within tau) and <= 5 % of it lies outside the part's convex cell. A bar ending on the
+    rail runs across the rail's edges, so it stays its own part. Returns the group index or None."""
+    from . import segment as SG
+    idx = np.concatenate([info[k]["idx"] for k in tube])
+    X = P[idx]
+    d = np.linalg.eigh(np.cov((X - X.mean(0)).T))[1][:, 2]
+    for gi, g in enumerate(groups):
+        touch = sum(e["edges"] for (a, b), e in adj.items() if (a in tube and b in g) or (b in tube and a in g))
+        if touch < SG.CONTACT_MIN:
+            continue
+        pl = [info[m]["n"] for m in g if info[m]["planar"]]
+        along = any(_angle(d, np.cross(a, b)) <= tau for i, a in enumerate(pl) for b in pl[i + 1:]
+                    if np.linalg.norm(np.cross(a, b)) >= math.sin(tau))
+        if along and _outside(P, sig, idx, g, info, sigma_bar, h, tau).mean() <= VIOL:
+            return gi
+    return None
+
+
+def assemble(cloud, seg, tau=None):
+    """Stage 2c (section 15.3): patches to parts. Tubes (collinear pieces merged) and clusters are whole parts.
+    Surface patches grow into parts from
+    the largest unassigned patch: an adjacent patch with a convex junction (LCCP, Stein et al. 2014) joins when
+    the part stays one convex cell; a patch only partly inside the cell is split (a flush top spanning a rail and
+    two posts). Returns parts [{points, normals, sigma, sigma_n, index, patches, kind}] and the final labels."""
+    from . import segment as SG
+    P = np.asarray(cloud["points"], float)
+    N = unit(np.asarray(cloud["normals"], float))
+    n = len(P)
+    sig = np.broadcast_to(np.asarray(cloud["sigma"], float), (n,)).astype(float)
+    sgn = np.broadcast_to(np.asarray(cloud["sigma_n"], float), (n,)).astype(float)
+    if tau is None:
+        tau = TAU_FACTOR * float(np.median(sgn))
+    labels = seg["labels"].copy()
+    kinds = list(seg["kind"])
+    I, J = seg["edges"]
+    sb, h = seg["sigma_bar"], seg["h"]
+    info = {}
+
+    def refresh(k):
+        idx = np.flatnonzero(labels == k)
+        if len(idx) == 0:
+            info.pop(k, None)
+            return
+        info[k] = dict(_patch_info(P, N, idx, tau), idx=idx)
+
+    for k in range(len(kinds)):
+        refresh(k)
+    adj = SG.adjacency(P, N, labels, I, J)
+    group_of = {}
+    groups = []
+    while True:
+        free = [k for k in info if k not in group_of and kinds[k] == "surface"]
+        if not free:
+            break
+        seed = max(free, key=lambda k: (len(info[k]["idx"]), -k))
+        g = [seed]
+        group_of[seed] = len(groups)
+        while True:
+            cands = set()
+            for (a, b), e in adj.items():
+                if e["convex"] <= 0:
+                    continue
+                for x, y in ((a, b), (b, a)):
+                    if x in g and y in info and y not in group_of and kinds[y] == "surface":
+                        cands.add(y)
+            added = False
+            for c in sorted(cands, key=lambda k: (-len(info[k]["idx"]), k)):
+                idx = info[c]["idx"]
+                for m in g:
+                    info[m]["normals_c"] = N[idx]
+                out = _outside(P, sig, idx, g, info, sb, h, tau)
+                for m in g:
+                    info[m].pop("normals_c", None)
+                gidx = np.concatenate([info[m]["idx"] for m in g])
+                fc = info[c]
+                back = (gidx.size == 0 or not fc["planar"]
+                        or np.mean(P[gidx] @ fc["n"] - fc["d"] > CELL_K * sig[gidx]) <= VIOL)
+                if not back:
+                    continue
+                if out.mean() <= VIOL:
+                    g.append(c)
+                    group_of[c] = group_of[seed]
+                    added = True
+                    break
+                if (~out).sum() >= SG.MIN_POINTS and fc["planar"] and _touches(P, info, g, fc, sb, h, tau):
+                    rest = idx[out]
+                    if len(rest) >= SG.MIN_POINTS:
+                        labels[rest] = len(kinds)
+                        kinds.append("surface")
+                        refresh(len(kinds) - 1)
+                    else:
+                        labels[rest] = -1
+                    refresh(c)
+                    g.append(c)
+                    group_of[c] = group_of[seed]
+                    adj = SG.adjacency(P, N, labels, I, J)
+                    added = True
+                    break
+            if not added:
+                break
+        groups.append(g)
+    tubes = sorted(k for k in info if kinds[k] == "tube")
+    for t in merge_collinear_tubes(P, [info[k]["idx"] for k in tubes], sb, tau):
+        t = [tubes[i] for i in t]
+        host = _edge_host(P, sig, t, groups, info, adj, sb, h, tau)
+        if host is None:
+            groups.append(t)
+        else:
+            groups[host].extend(t)
+    for k in sorted(k for k in info if kinds[k] == "cluster"):
+        groups.append([k])
+    parts = []
+    for g in groups:
+        idx = np.sort(np.concatenate([info[k]["idx"] for k in g]))
+        if len(idx) < SG.MIN_POINTS:
+            continue
+        pats = [{"points": P[info[k]["idx"]], "normals": N[info[k]["idx"]], "sigma": sig[info[k]["idx"]],
+                 "sigma_n": sgn[info[k]["idx"]], "index": info[k]["idx"], "kind": kinds[k],
+                 "planar": bool(info[k]["planar"])} for k in g]
+        parts.append({"points": P[idx], "normals": N[idx], "sigma": sig[idx], "sigma_n": sgn[idx], "index": idx,
+                      "patches": pats, "kind": kinds[g[0]]})
+    return parts, labels

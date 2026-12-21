@@ -156,6 +156,12 @@ jobs:
         run: python tests/test_mdl.py
       - name: Step 5, grouping, arrays and card.json (G6, B8, ring, coaxial, G2, G8)
         run: python tests/test_arrays.py
+      - name: Spec 013 step 1, segmentation without labels (B11 stripe/fold/step, smooth and noisy cases, gate, G8, W1, B1)
+        run: python tests/test_segment.py
+      - name: Spec 013 step 2, parent-plane and axis lock from repeated children (W1 good, fence, tilt; ring axis)
+        run: python tests/test_parent_lock.py
+      - name: Spec 013 step 3, repair tree (B6, B7, noise plane) and the pipeline end to end (G1, G8, B8, W1)
+        run: python tests/test_repair_e2e.py
 
   georef:
     name: georeference from drone GPS (COLMAP model_aligner, synthetic known-good and known-bad)

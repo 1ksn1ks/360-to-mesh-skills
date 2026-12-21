@@ -4,8 +4,9 @@
     python tests/test_udecomp_synth.py
 
 Every G / B case builds, is identical for the same seed, and carries the degradation of section 10: noise along
-the normal with the requested sigma, 2 % outliers, no underside, one occlusion cap. Cases owned by stages after
-5 (Spec 012) are listed as pending with their stage. numpy + scipy only.
+the normal with the requested sigma, 2 % outliers, no underside, one occlusion cap (B11 and W1 have none: they
+model their own occlusion). Cases owned by stages 6 and 7 (build, gate) are listed as pending with their stage.
+numpy + scipy only.
 Research note: docs/research/universal-decomposition.md
 """
 import math
@@ -17,7 +18,8 @@ from udecomp import cases, synth as S
 from udecomp.noise import robust_sigma
 
 SURFACE_CASES = [k for k in cases.CASES if k not in ("B1", "B10")]
-ASSERTED_STAGE = 5            # stages 3 (Spec 011), 4 and 5 (Spec 012) have their assertions
+ASSERTED_STAGES = {2, 3, 4, 5, 8}   # 3 (Spec 011), 4-5 (Spec 012), 2 and 8 (Spec 013) have their assertions
+NO_CAP = ("B11", "W1")             # their occlusion is part of the case (painted wall, wall sliver)
 
 
 def _same(a, b):
@@ -42,6 +44,9 @@ def test_every_case_builds_and_is_deterministic():
         nt = a["normals_true"][surf & (L != S.CLUTTER)]
         check((nt[:, 2] >= S.UNDERSIDE_NZ - 1e-12).all(), f"{cid}: underside points kept")
         cd = a["cap_dir"]
+        if cid in NO_CAP:
+            check(cd is None, f"{cid}: must not carry a random occlusion cap")
+            continue
         check(cd is not None and abs(cd[2]) < 1e-12 and abs(np.linalg.norm(cd) - 1) < 1e-12,
               f"{cid}: occlusion cap direction must be horizontal")
 
@@ -120,7 +125,7 @@ def test_registry_is_complete():
         first = owner.split()[0]
         if first.startswith("tests/"):
             check((ROOT / first).exists(), f"{cid}: owner {first} does not exist")
-        if stage > ASSERTED_STAGE:
+        if stage not in ASSERTED_STAGES:
             pending.append(f"{cid} (stage {stage}: {owner})")
     print("   pending, generated and checked here only:", "; ".join(pending))
 

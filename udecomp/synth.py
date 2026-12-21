@@ -266,9 +266,10 @@ def perturb_normals(N, sigma_n, rng):
 
 
 def finalize(parts, rng, sigma=SIGMA, sigma_n=SIGMA_N, outliers=OUTLIERS, cap=CAP, underside=True, src="mvs",
-             gt=None, extra=None):
+             gt=None, extra=None, outlier_pad=0.0):
     """Degrade sampled surfaces into a cloud. sigma may be a number or a callable(points_clean) -> array.
-    extra: optional (P, N, label) clutter added after the cap and before the noise."""
+    extra: optional (P, N, label) clutter added after the cap and before the noise. outlier_pad: least padding (m)
+    of the outlier box on every axis, so a flat scene's floaters fill a volume and not a sheet on the surface."""
     P, N, L, C = parts.arrays()
     keep = np.ones(len(P), bool)
     if underside:
@@ -292,7 +293,7 @@ def finalize(parts, rng, sigma=SIGMA, sigma_n=SIGMA_N, outliers=OUTLIERS, cap=CA
     Nn = perturb_normals(N, sigma_n, rng)
     n_out = int(round(outliers * n / (1 - outliers))) if outliers > 0 else 0
     lo, hi = P.min(0), P.max(0)
-    pad = 0.1 * (hi - lo) + 1e-3
+    pad = np.maximum(0.1 * (hi - lo), outlier_pad) + 1e-3
     Po = rng.uniform(lo - pad, hi + pad, size=(n_out, 3))
     No = unit(rng.normal(size=(n_out, 3)))
     sig_med = float(np.median(sig)) if n else float(np.asarray(sigma if not callable(sigma) else SIGMA))
