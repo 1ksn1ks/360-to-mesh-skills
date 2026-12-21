@@ -5,8 +5,8 @@
     cloud = cases.make("G5", sigma=0.02)
 
 CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
-Stage 3 cases are asserted now (Spec 011). Cases owned by later stages are generated and sanity-checked by
-tests/test_udecomp_synth.py and listed as pending, so a later spec only has to add the assertions.
+Stages 3 (Spec 011), 4 and 5 (Spec 012) are asserted now. Cases owned by later stages are generated and
+sanity-checked by tests/test_udecomp_synth.py and listed as pending, so a later spec only has to add the assertions.
 """
 import math
 
@@ -110,6 +110,28 @@ def gate(sigma=S.SIGMA, seed=106, h=S.H, missing=()):
 
 def g6(sigma=S.SIGMA, seed=106, h=S.H):
     return gate(sigma=sigma, seed=seed, h=h)
+
+
+RING_SLOTS = 12
+RING_RADIUS = 3.0
+
+
+def ring(sigma=S.SIGMA, seed=1061, h=S.H, missing=(3, 7)):
+    """Rotational array: 12 square pillars 0.3 x 0.3 x 2 m on a circle of radius 3 m about +Z, each turned with
+    its slot (yaw = slot angle + 5 deg), two slots empty. Pillar j = labels 10 j + 0..5."""
+    rng = _rng(seed)
+    p = S.Parts()
+    a0 = math.radians(5.0)
+    for j in range(RING_SLOTS):
+        if j in missing:
+            continue
+        a = a0 + 2 * math.pi * j / RING_SLOTS
+        S.sample_box(p, (0.3, 0.3, 2.0), h, rng, center=(RING_RADIUS * math.cos(a), RING_RADIUS * math.sin(a), 0.0),
+                     yaw=a, label0=10 * j)
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": "array", "kind": "rotate", "count": RING_SLOTS, "radius": RING_RADIUS,
+                          "angle": 2 * math.pi / RING_SLOTS, "missing": list(missing),
+                          "parts": "pillar j = labels 10 j + 0..5"})
 
 
 def g7(sigma=S.SIGMA, seed=107, h=S.H):
@@ -242,6 +264,14 @@ def b9(sigma=S.SIGMA, seed=209, h=S.H):
     return c
 
 
+def b13(sigma=S.SIGMA, seed=213, h=S.H):
+    """Mesh-pricing check (section 10): the G1 box, to be priced as a prism and as meshes of the same surface."""
+    c = g1(sigma=sigma, seed=seed, h=h)
+    c["gt"]["must"] = "prism beats a 6-vertex-per-face mesh of the same box (36 vertices) by >= 30 bits"
+    c["gt"]["mesh_vertices"] = 36
+    return c
+
+
 def b10(seed=210, f=1000.0, W=1000, H=600, dist=30.0, yaw_deg=20.0, sigma_mvs=0.01, sigma_learned=0.02,
         bow=0.01, scale=1.03, n_anchor=300, anchor_sigma=0.005, ground=5.0, max_depth=60.0):
     """A 20 x 10 m wall 30 m from a pinhole camera, yawed 20 degrees, standing on the ground 5 m below the camera,
@@ -299,21 +329,23 @@ CASES = {
     "G5": ("octagonal onion dome, N 8, theta0 10 deg", g5, "tests/test_ngon_merge.py", 3),
     "G5b": ("G5 with 3 adjacent facets missing", g5b, "tests/test_ngon_merge.py", 3),
     "G5h": ("hexagonal onion dome, N 6, theta0 25 deg", g5h, "tests/test_ngon_merge.py", 3),
-    "G6": ("gate: 2 posts, 14 bars r 12 mm at 120 mm, rail", g6, "tests/test_kinematic.py (bars); arrays: stage 4", 4),
+    "G6": ("gate: 2 posts, 14 bars r 12 mm at 120 mm, rail", g6, "tests/test_arrays.py (array); test_kinematic.py (bars)", 4),
+    "G6r": ("ring of 12 pillars about a vertical axis, 2 missing", ring, "tests/test_arrays.py", 4),
     "G7": ("helical handrail, pitch 3 m, radius 1.2 m, tube 25 mm", g7, "tests/test_kinematic.py", 3),
-    "G8": ("box tower + octagonal helm + 4 dormers", g8, "tests/test_kinematic.py (parts); joins: stage 6", 6),
-    "G9": ("organic blob, 12 Gaussian bumps", g9, "tests/test_kinematic.py (freeform); mesh: stage 5", 5),
-    "B1": ("uniform noise cloud in a 3 m cube", b1, "tests/test_kinematic.py (freeform); stage 5", 5),
-    "B2": ("G1 with face +x unobserved", b2, "tests/test_kinematic.py (faces); flag: stage 5", 5),
+    "G8": ("box tower + octagonal helm + 4 dormers", g8, "tests/test_arrays.py (card, joins); build: stage 6", 6),
+    "G9": ("organic blob, 12 Gaussian bumps", g9, "tests/test_mdl.py (mesh); test_kinematic.py (freeform)", 5),
+    "B1": ("uniform noise cloud in a 3 m cube", b1, "tests/test_mdl.py (no primitive); test_kinematic.py", 5),
+    "B2": ("G1 with face +x unobserved", b2, "tests/test_mdl.py (prism, face flagged); test_kinematic.py", 5),
     "B3": ("elliptic cylinder 1.10 / 1.00 m, sigma 1 cm", b3, "tests/test_kinematic.py", 3),
     "B4": ("elliptic cylinder, sigma 8 cm", b4, "tests/test_kinematic.py", 3),
     "B5": ("G5 + wavy wire 2 cm off the surface", b5, "tests/test_ngon_merge.py", 3),
     "B6": ("two coplanar slabs, gap 1.5 sigma", b6, "repair tree: stage 8", 8),
     "B7": ("cone, fit forced to start as prism", b7, "repair tree: stage 8", 8),
-    "B8": ("gate with 3 bars missing", b8, "arrays: stage 4", 4),
-    "B9": ("G4 + oversized proposal (R + 30 cm)", b9, "tests/test_ngon_merge.py (free-space rays); MDL: stage 5", 3),
+    "B8": ("gate with 3 bars missing", b8, "tests/test_arrays.py", 4),
+    "B9": ("G4 + oversized proposal (R + 30 cm)", b9, "tests/test_mdl.py (hard reject); test_ngon_merge.py (rays)", 5),
     "B10": ("wall seen by MVS and by bowed learned depth", b10, "tests/test_noise_model.py", 3),
     "B12": ("G1 with 2DGS-smoothed normals near edges", b12, "tests/test_kinematic.py", 3),
+    "B13": ("G1 box vs a 6-vertex-per-face mesh of the same box", b13, "tests/test_mdl.py", 5),
 }
 
 

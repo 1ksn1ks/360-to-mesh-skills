@@ -1,7 +1,8 @@
 # Universal decomposition: calibrated views → metric procedural mesh
 
-Status: architecture proposal, revision 3 · 2026-12-21. Revision 3 verifies the remaining licences
-against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13).
+Status: architecture proposal, revision 4 · 2026-12-21. Revision 3 verifies the remaining licences
+against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13). Revision 4 implements
+steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14).
 
 **Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
 normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
@@ -37,6 +38,16 @@ name parts, tag clutter and suggest splits; they never supply a number or choose
 | 1 | COLMAP, Open3D, gsplat, QuadriFlow and SuperDec read from their own LICENSE files | §9 |
 | 2 | SuperDec: code MIT, released checkpoints trained on ShapeNet (non-commercial terms), so the weights are excluded | §6, §9 |
 | 3 | Spec 011: synthetic generator, noise model, kinematic classifier, N-gon estimator, with three method refinements found while testing | §13 |
+
+### Changes in revision 4
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Spec 012: every family priced on the same thinned points; hard free-space reject; 30-bit tie rule; λ grid | §14.1–14.3 |
+| 2 | L_3D codes an inlier's position on the observed part of the surface and an inlier/outlier flag per point | §14.3 |
+| 3 | Silhouette term codes the observed contour; crease term is two-sided | §14.3 |
+| 4 | Arrays found from family-free descriptors; the base family is chosen on the pooled members | §14.4 |
+| 5 | `card.json` emitter and validator with locked welded seams and a manifold3d build block | §14.5 |
 
 ---
 
@@ -743,6 +754,196 @@ Open questions added for reviewers:
    Huber at the 3–6σ clutter that cables and light strings make?
 6. Should the coverage normalisation of the spectrum count points per facet-sized α window instead of per 1° bin?
 
+## 14. Spec 012: build steps 4–5 as a library (implemented)
+
+Spec: [specs/012-universal-decomposition-mdl](../../specs/012-universal-decomposition-mdl/spec.md). Code: `udecomp/`,
+still MIT, numpy and scipy only, no Blender, no GPU. Section 11 lists MDL as step 6. We built it together with
+grouping (step 5) because arrays are kept only when they lower the description length.
+
+| Module | Section | What it does |
+|---|---|---|
+| `models.py` | 1, 6 | Families as models: prism (box), extrusion (polygon, circle, ellipse outline), ngon_revolve (smooth or N-gon, closed profile with caps), sweep (helix tube), loft (star sections), array (translation or rotation, missing-member mask), mesh (same-surface copy or octree proxy). Each gives distance, surface samples, creases with both face normals, area, parameter counts, rigid moves |
+| `fit.py` | 4 | Least-squares fit of every family for one part, from the kinematic classifier's directions and axes |
+| `views.py` | 6 | Ring cameras, view subsample (≥ 15° apart, ≤ 24), splat rendering, observed evidence (free-space distance, contour samples, 2D crease edges) |
+| `mdl.py` | 6 | Thinning, L_family, L_params, L_3D, L_sil, L_free, L_crease, hard reject, tie rule, λ calibration |
+| `group.py` | 5 | Coaxial revolves, codirectional extrusion outlines, N-gon facets, translational and rotational arrays |
+| `card.py` | 1 | `card.json` emitter, join inference, build order, validator, strict JSON |
+
+Tests: `tests/test_mdl.py` (thinning and terms, G3 tie, G9, B1, B2, B9, B13, creases, λ) and `tests/test_arrays.py`
+(G6, B8, rotational ring with missing members, pairs and dissimilar parts, coaxial merge, G2 outline, G8 card, broken
+cards, array part in a card), in the CI job `udecomp` on both matrix rows.
+
+### 14.1 Prior art used (ideas only, no code copied)
+
+- **Two-part MDL**: Rissanen 1978; Grünwald 2007. Parameters are quantised at σ̄, so a length costs log2(R/σ̄).
+- **Mesh price**: Touma and Gotsman 1998 (parallelogram prediction, 12–16 bits/vertex at σ̄ quantisation) and
+  Edgebreaker (Rossignac 1999, about 2 bits/vertex of connectivity), the 17 bits/vertex of section 6.
+- **Repeated parts**: transformation voting (Mitra et al. 2006, partial and approximate symmetry; Pauly et al.
+  2008, regular structures in 3D geometry). Votes are clustered by mean-shift (Comaniciu and Meer 2002). We
+  implement the flat-kernel version in 20 lines rather than import scikit-learn's `MeanShift` (BSD-3, but a
+  large dependency for one function).
+- **Global relations between primitives**: GlobFit (Li et al. 2011). It suggests coaxial and codirectional
+  merges; we keep the section 5 rules and do not use its full relation graph.
+- **Booleans**: manifold3d (Apache-2.0, section 9). The card names it as the stage 6 engine; this library does
+  not import it.
+
+### 14.2 How a part is priced
+
+1. **Thin** the part's points by Poisson-disk sampling at h = max(h_input, 2σ_xy) (`noise.poisson_thin`).
+   Every term uses these points.
+2. **Fit every family** (`fit.candidates`): prism, round extrusions (circle, ellipse) along the classifier's
+   translation, smooth and (when the spectrum finds facets) N-gon revolves about its rotation axis, a sweep when the
+   helix explains the normals better than the revolve, a loft, and the octree mesh proxy on the thinned points.
+   The classifier orders the work. It never removes a family from the price list.
+3. **Score** each candidate: DL = L_family + L_params + L_3D + L_sil + L_free + L_crease, with the changes of 14.3.
+   A candidate with free-space violations on more than 5 % of its surface samples in at least 3 views is
+   rejected outright.
+4. **Select**: within 30 bits of the lowest DL, the candidate with fewer parameters wins. "No part", which codes
+   every point and every observed contour and edge raw, is always a candidate.
+5. **λ**: grid 0.25 … 4 (9 values). The selector must agree with hand labels (primitive or organic). Ties go
+   to the λ closest to 1.
+
+Parts of one scene share the scene's R and L_out (section 6 defines both on the scene extent). Priced in its own
+tight box, a 12 mm bar codes a raw point in 12.8 bits, below its own surface code (about 14 bits).
+
+### 14.3 Method changes found by the tests
+
+Each change came from a test that failed with the section 6 formulas as written. Each is a general rule, not a
+tuned number.
+
+1. **An inlier codes its position on the surface, and every point codes its inlier flag.** Section 6 codes only
+   the normal offset of an inlier. Then a box drawn through the B1 noise cube catches about 6 % of the points
+   in its ±3σ shell, and each one saves about 21 bits against raw coding: the box beats "no part". The fix adds
+   two terms.
+   - Each inlier also costs log2(A/σ̄²) for its foot point on the surface.
+   - Every point costs one inlier/outlier flag, n · H2(outlier fraction).
+   - Outliers code inside the part's box: L_out = Σ log2(extent/σ̄), which is 3 log2(R/σ̄) for a cube.
+
+   Result: B1 → no part (the best primitive is 371 bits worse).
+2. **The surface area is the observed part only, counted on a fixed lattice.** Over the whole model area, each
+   unseen face costs every point log2(A_model/A_seen) bits. That penalty grows with point density, so a mesh of
+   the seen part beat the B2 box. The fix counts only the model surface within 5 h of the data. Random model
+   samples made this count noisy: about ±70 bits on the G3 cylinder, more than the 30-bit tie window. Nodes
+   of a fixed world lattice (cell c = 2.5 h, nodes within c/2 of the surface, c² each) give the same area for the
+   same surface, whichever family writes it. The same cylinder written as an extrusion and as a revolve now
+   differs by 5.3 bits in total, parameters included.
+3. **The silhouette term codes the observed contour.** Section 6 sums over the model's contour samples, so "no
+   part" pays nothing in that term and beat the G9 mesh (whose underside is missing). The fix uses observed
+   contour samples, spaced ≥ 2σ_xy apart at the contour depth, against the model's contour. Every candidate then
+   codes the same samples. A model contour lying outside the object is already charged by L_free.
+4. **The crease term is two-sided, and visibility is strict only for the penalty.** Charging only model creases
+   lets every crease-free candidate (mesh proxy, smooth revolve) win that term for free. The term has two parts.
+   - Observed edge samples cost the Gaussian pixel code against the nearest visible model crease, or L_out2D
+     when nothing is near.
+   - Model creases more than 3σ_px from every observed edge cost L_out2D each.
+
+   Visibility needed care. A cap seen at a 3° grazing angle spans 25 cm of depth per pixel, so a strict depth
+   test hides one copy of a rim and keeps the other: a 5 mm change in length gave 209 "unseen" creases. Observed
+   edges, and the model creases that may explain them, now use a lenient depth tolerance (5 % of the depth). Only
+   the unseen-crease penalty uses the strict one.
+5. **A mesh-proxy leaf must be a surface patch, and V counts a quad grid.** A plane through a strand thinner than
+   the noise band fits any orientation, so each 12 mm bar was a one-vertex mesh. A planar leaf now has to span
+   ≥ 6σ̄ in both in-plane directions. With F planar leaves as faces of a square quad grid, V = (√F + 1)². That is
+   4 for one leaf and +7 % for 800 leaves, instead of 1 vertex per face.
+6. **Fits had to be robust to the cases' 2 % outliers.**
+   - Profile bins built from outliers past the ends kept the revolve 28 cm too long. The profile is now refitted
+     on the inliers of the lateral profile (caps excluded), and its end nodes sit at the bin edges, not the
+     centres.
+   - A box face now needs a dense plane: its densest 6σ̄ window must hold ≥ 50 points and ≥ 25 % of the
+     normal-agreeing points. An unseen face takes the extent of the other faces' inliers.
+   - In the box refinement, face inliers also need normal agreement, and each fitted face normal is weighted by
+     its information in the Procrustes step. Without the normal test the edge bands shrank the box by 5 mm.
+     With equal weights the small top face tilted the axes by 0.17°.
+7. **Arrays are found without families.** One 12 mm bar at 1 cm noise cannot tell a cylinder from a square
+   bar. Per-bar selection split the gate into prisms, circle extrusions and revolves, and no array formed. The
+   pipeline now runs in four steps.
+   - Similar parts are grouped by family-free descriptors: cross-section extents for elongated parts, all
+     three extents otherwise.
+   - Their anchors vote for the lattice.
+   - The members are aligned onto one site and pooled; MDL chooses the base family once, on 14× the evidence.
+   - A part cut by the occlusion cap (smaller descriptor) still joins an empty site if the member there
+     explains ≥ 80 % of its points.
+
+   The array is kept only if it codes the members' points in fewer bits than separate copies of the base at
+   their measured positions.
+
+### 14.4 Grouping rules as built
+
+- **Coaxial**: revolve, sweep and loft models with axes within τ and axis lines ≤ 3σ̄ apart. The merged revolve
+  uses the point-weighted mean axis and refits the profile on the union.
+- **Codirectional**: plane patches whose normals are perpendicular to one direction t (within τ). t comes from the
+  cross product of two normals, maximising the side count; caps are planes with normals along t. A side joins
+  only if ≥ 50 % of its extent along t overlaps the consensus, and the extrusion spans the members' union. The
+  outline is the polygon of consecutive side lines, sorted by normal angle (convex outlines only). Where
+  consecutive normals turn by ≥ 180° − τ no corner is observed: the segment ends close the outline and that edge
+  is listed in `unobserved_edges` (a floor seen from above).
+- **N-gon**: section 5 unchanged (ruling merge, axis point, harmonic (N, θ0), IRLS), then the profile is
+  segmented in circumradius units.
+- **Arrays**: translational votes are the pairwise anchor offsets. Elongated parts' anchors are projected along
+  the mean axis, so a bar shortened by occlusion does not move. Mean-shift with a 6σ̄ bandwidth; each mode is
+  refined as a lattice x0 + k g by least squares. Most members wins, then the longer generator (g/2 fits the same
+  parts with empty odd sites). Rotational votes are angle differences about the circle through the anchors,
+  snapped to a full ring when count × angle = 2π within 3σ̄ of arc. An array needs ≥ 3 members: a pair is a
+  repeat, not a lattice.
+
+### 14.5 `card.json` as emitted
+
+Top level: `schema` (`udecomp.card/1`), `units` (m), `sigma_bar`, `parts`, `joins`, `build_order`, `build`.
+
+- **Parts.** Section 1 fields plus `n_params` and `unobserved` (unseen box faces). An array stores its base family
+  and parameters, count, missing indices and generator (or axis and angle).
+- **Joins.** Every pair of parts that touch (≥ 20 surface samples within 3σ̄ of the other part) gets one join:
+  `union`, `weld`, `seam_curve: "auto"`, `tolerance: "sigma"` with `tolerance_m` = σ̄, `locked: true`. The earlier
+  part in build order is `a`. `subtract` always has `seam: none` and is never locked.
+- **Build order.** Ground up: parts sorted by the height of their lowest surface, larger area first on ties.
+- **Build block.** `boolean_engine: manifold3d`, `order: build_order`, `union_all_joins`, `weld_tolerance_m`,
+  `require_manifold: true`, `watertight_fallback: mesh`. Stage 6 runs every join in order through manifold3d
+  and fails unless the result is manifold.
+
+`validate_card` rejects all of the following:
+
+- non-strict JSON (NaN, Infinity);
+- duplicate or empty ids, or an unknown family or status;
+- a join to a missing part;
+- a weld that is not a union, or a weld without the σ tolerance or a seam curve;
+- a locked seam that is not a weld;
+- a child before its parent in build order, or a build order that misses a part;
+- a build block without manifold3d and the manifold check;
+- an array with a bad count, missing indices outside [0, count), or a mesh or array base.
+
+### 14.6 Measured (σ = 1 cm, 3° normals, 2 % outliers, 20 % occlusion, 12 views 640 × 480)
+
+| Check | Result | Pass rule |
+|---|---|---|
+| G3: fitted extrusion vs revolve | 0.18 % apart; the same cylinder in both families: 5.3 bits apart, the extrusion (7 parameters, against 9) wins | both offered; tie → fewer parameters |
+| G9 organic blob | mesh, V = 296; the best primitive is 0.99 Mbit worse | mesh |
+| B1 noise cube | no part; the best primitive is 371 bits worse | no primitive |
+| B2 box with one face unseen | prism 4.00 × 3.00 × 2.50 m (≤ 2 mm), unseen faces listed | prism, no shrink |
+| B9 dome + 30 cm | rejected: 12 of 12 views over 5 %, worst 32 % (fit 0 %) | hard reject |
+| B13 box vs a mesh of the same box | prism wins by 518 bits (36 vertices) and 42 bits (8 vertices); crossover λ 0.15 and 0.69 | ≥ 30 bits; 36 vertices never flips in the grid |
+| Crease term | smooth dome as N = 12: 27,589 unseen creases, 511 kbit; octagon as N = 8: 3 unseen, 45 kbit | unseen creases charged |
+| λ calibration | 4 of 4 labels agree for λ 0.5 … 4; λ = 1 | agreement 1 |
+| G6 gate | one array of 14 bars, 119.99 mm, circle-extrusion base, posts and rail separate | count exact, ≤ 5 mm |
+| B8 gate, 3 bars missing | one array of 14, mask [5, 6, 7], 120.03 mm | never 11 bars |
+| Ring of 12 pillars, 2 missing | full ring of 12, 30°, axis 0.12° off vertical, mask = empty + occluded slots; 2 cut pillars admitted | mask exact |
+| G2 outline | 5 vertices within 3.7 mm, floor edge flagged unobserved | ≤ 2σ |
+| G8 card | tower prism, helm N = 8 (θ0 22.51°), 3 dormers; tower+helm and helm+dormer joins locked welds; valid, round-trips | valid card |
+
+### 14.7 Not in this spec
+
+- Stage 2 segmentation: parts still come from the generator's labels.
+- The real multi-view renderer: evidence is splatted from the true surface.
+- `superquadric`: it has no model yet, so G9 is decided between the analytic families, the mesh proxy and "no
+  part".
+- The repair tree (B6, B7), the Blender build and manifold3d unions (G8 watertight, G10).
+- Sweeps along curves other than a helix, and non-convex extrusion outlines.
+
+Open questions added for reviewers:
+
+7. The observed area uses a 5 h coverage radius. Should it scale with the view footprint instead, so sparse but
+   genuine coverage is not under-counted?
+8. Should the lenient crease visibility come from a per-pixel depth slope instead of 5 % of the depth?
+
 ## Sources
 
 - LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
@@ -758,6 +959,14 @@ Open questions added for reviewers:
 - MapAnything default weights (CC-BY-NC-4.0): https://huggingface.co/facebook/map-anything
 - CGAL Shape Detection reference (GPL): https://doc.cgal.org/6.2/Shape_detection/group__PkgShapeDetectionRef.html
 - pyransac3d (Apache 2.0): https://pypi.org/project/pyransac3d
+- Rissanen 1978, Modeling by shortest data description, Automatica 14(5)
+- Grünwald 2007, The Minimum Description Length Principle, MIT Press
+- Touma and Gotsman 1998, Triangle mesh compression, Graphics Interface
+- Rossignac 1999, Edgebreaker: connectivity compression for triangle meshes, IEEE TVCG 5(1)
+- Mitra, Guibas and Pauly 2006, Partial and approximate symmetry detection for 3D geometry, SIGGRAPH
+- Pauly, Mitra, Wallner, Pottmann and Guibas 2008, Discovering structural regularity in 3D geometry, SIGGRAPH
+- Comaniciu and Meer 2002, Mean shift: a robust approach toward feature space analysis, IEEE TPAMI 24(5)
+- Li, Wu, Chen, Ma, Mitra and Sharf 2011, GlobFit: consistently fitting primitives by discovering global relations, SIGGRAPH
 - SuperDec project page (ICCV 2025): https://super-dec.github.io
 - SuperDec code, MIT: https://github.com/elisabettafedele/superdec/blob/main/LICENSE
 - ShapeNet terms of use (non-commercial research and educational use): https://huggingface.co/datasets/ShapeNet/ShapeNetCore

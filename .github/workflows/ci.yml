@@ -152,6 +152,10 @@ jobs:
         run: python tests/test_kinematic.py
       - name: Step 3, faceted revolves (octagon, 3 facets missing, hexagon, smooth dome, B5, B9)
         run: python tests/test_ngon_merge.py
+      - name: Step 4, MDL selector (G3 tie, G9, B1, B2, B9, B13, creases, lambda)
+        run: python tests/test_mdl.py
+      - name: Step 5, grouping, arrays and card.json (G6, B8, ring, coaxial, G2, G8)
+        run: python tests/test_arrays.py
 
   georef:
     name: georeference from drone GPS (COLMAP model_aligner, synthetic known-good and known-bad)

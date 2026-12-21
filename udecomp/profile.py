@@ -56,6 +56,18 @@ def _eval(seg_coef, z):
 
 def revolve_profile(P, axis_point, axis_dir, sigma_bar, R_scale=None, max_bins=160, min_count=3):
     z, rho, _ = meridian(P, axis_point, axis_dir)
+    if R_scale is None:
+        R_scale = float(np.linalg.norm(np.ptp(np.asarray(P, float), axis=0)))
+    out = segment_profile(z, rho, sigma_bar, R_scale, max_bins, min_count)
+    out["axis_point"] = np.asarray(axis_point, float)
+    out["axis_dir"] = np.asarray(axis_dir, float)
+    return out
+
+
+def segment_profile(z, rho, sigma_bar, R_scale=None, max_bins=160, min_count=3):
+    """r(z) from any (height, radius) samples: medians per bin, then the description-length segmentation.
+    Used for smooth revolves (rho = radius) and for N-gon revolves (rho = facet distance / cos(pi / N))."""
+    z, rho = np.asarray(z, float), np.asarray(rho, float)
     lo, hi = float(np.min(z)), float(np.max(z))
     w = max(2.0 * sigma_bar, (hi - lo) / max_bins)
     edges = np.arange(lo, hi + w, w)
@@ -73,7 +85,7 @@ def revolve_profile(P, axis_point, axis_dir, sigma_bar, R_scale=None, max_bins=1
     zc, rc, sb = np.array(zc), np.array(rc), np.array(sb)
     B = len(zc)
     if R_scale is None:
-        R_scale = float(np.linalg.norm(np.ptp(np.asarray(P, float), axis=0)))
+        R_scale = float(math.hypot(hi - lo, float(np.max(rho))))
     L_par = math.log2(max(R_scale / sigma_bar, 2.0))
     L_out = L_par
     L_break = math.log2(max(B, 2))
@@ -102,7 +114,13 @@ def revolve_profile(P, axis_point, axis_dir, sigma_bar, R_scale=None, max_bins=1
         j = i
     segs.reverse()
     return {"bins": {"z": zc, "r": rc, "sigma": sb}, "segments": segs, "dl_bits": float(best[B]),
-            "bin_width": w, "axis_point": np.asarray(axis_point, float), "axis_dir": np.asarray(axis_dir, float)}
+            "bin_width": w}
+
+
+def profile_slope(segments, z):
+    """dr/dz of the segment that covers each height (central difference)."""
+    h = 1e-5
+    return (eval_profile(segments, np.asarray(z, float) + h) - eval_profile(segments, np.asarray(z, float) - h)) / (2 * h)
 
 
 def eval_profile(segments, z):
