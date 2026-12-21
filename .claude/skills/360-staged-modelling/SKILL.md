@@ -29,10 +29,11 @@ After each stage: render, compare to photos (`sbs.py`), save a new version, upda
 
 ## Symmetry and shared parts
 - Repeated parts of one type (downpipes, hoods, roofs, ridge crosses, windows of one kind) come from **one** `parts_lib.py` function; tie symmetric overhangs/ridges in code so siblings cannot drift. One instance differing from its siblings = defect.
-- Simple roofs (gable, hip, lean-to, outshot under an eave, flat with parapet) come from ONE call of
+- Simple roofs (gable, hip, lean-to, outshot under an eave, flat with parapet; pyramid, N-gon or round cone, apse
+  as a partial cone, dome or onion cap on a shaft: `pyramid_house`, `cone_house`, `dome_house`) come from ONE call of
   [scripts/roof_kit.py](scripts/roof_kit.py), which builds the walls and gables from the same numbers (wall plate,
   one pitch, one overhang), plus `roof_kit.gutters` for eave gutters and downpipes. Hand-model only what it cannot
-  express (L/T plans, valleys, towers); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
+  express (L/T plans, valleys, irregular polygons); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
   Stage 1 (Shell) of a simple gable or hip volume is `roof_kit.from_planefit(bid, "<work>/params.json", ground_z)`:
   the locked outline fit's own numbers, never retyped.
   The free numbers are the footprint (centre, yaw, length, width), the wall height, the pitch and the overhang.

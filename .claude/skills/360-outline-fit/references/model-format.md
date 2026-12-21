@@ -7,6 +7,7 @@
   - `CARD`, so pf_fit selects the silhouette points by the card's volumes;
   - `FROM_CARD = True`;
   - no `SIL_Z0`, so the cut follows `ground.json`.
+- `card_model.py` builds every card kit, the pyramid, cone and dome kits included (`kit_shapes.py`, the same solids as `roof_kit`). Their free parameters are centre, yaw (not for a whole round volume), radius or length/width, wall and `roof_h` or `cap_h`; `sides`, `arc_deg` and `bulge` stay fixed. A model from the card (`FROM_CARD`) also fails a frame when one card volume misses the 4 px edge limit on its own edges (`volumes_bad`).
 - Hand-write a model only for a part the card cannot build (`kit: null`, after review). See [docs/research/shell-fit-rootcause.md](../../../../docs/research/shell-fit-rootcause.md).
 
 A model is one Python file per building, for example `wiki/b01/scripts/planefit/model.py`. It describes the shell with a few **bounded** parameters. The fitter only moves parameters inside their bounds. A complete example is in [examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py](../../../../examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py).
