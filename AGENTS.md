@@ -25,7 +25,7 @@ Rules:
 - After two failed fix attempts, stop. Rewrite the root cause in the note before a third attempt.
 - Every real failure becomes a known-bad test ([tests/known_bad/README.md](tests/known_bad/README.md)).
 - Fixes are universal rules, never per-building exceptions.
-- CI enforces the note: a change to any `.py` under `.claude/skills/` or `tests/` fails unless the same change adds or edits a file in `docs/research/` (`TEMPLATE.md` does not count). The check is `.github/scripts/research_first.py`.
+- CI enforces the note: a change to any `.py` under `.claude/skills/`, `tests/` or `udecomp/` fails unless the same change adds or edits a file in `docs/research/` (`TEMPLATE.md` does not count). The check is `.github/scripts/research_first.py`.
 
 ## Non-negotiables (one-liners; details live in the skills)
 - Exterior scale and position come only from the drone's own GPS telemetry. Interior scale comes from a tape or a known-size object recorded in `wiki/<id>/scale.json`. Never use city/GIS data. A low-confidence frame stays `mixed/needs-review`; do not guess it.

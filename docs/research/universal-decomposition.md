@@ -1,0 +1,773 @@
+# Universal decomposition: calibrated views → metric procedural mesh
+
+Status: architecture proposal, revision 3 · 2026-12-21. Revision 3 verifies the remaining licences
+against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13).
+
+**Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
+normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
+scored against measured per-source noise and against multi-view silhouette, free-space and crease
+evidence, picks the winner. A residual-driven repair tree with a relative-gain stop fixes failures
+or falls back to a watertight remeshed surface. No stage knows object categories. AI/VLM agents
+name parts, tag clutter and suggest splits; they never supply a number or choose a family.
+
+**Project rules this revision enforces**
+
+- **No SAM** of any version. Material and part boundaries come from multi-view photometric and
+  chromaticity edges, 3D lines and normal breaks.
+- **Commercial-safe only.** Our repo is MIT. GPL tools are separate installs called over file I/O.
+  AGPL and non-commercial code or weights are excluded, including when they arrive as a
+  dependency's default (section 9).
+
+### Changes in revision 2
+
+| # | Review item | Where |
+|---|---|---|
+| 1 | SAM2 / `sam_id` removed | §1, §2, §3 |
+| 2 | LIMAP detector and matcher pinned to commercial-safe options | §1, §9 |
+| 3 | MVS scoped to per-object view subsets; per-source bias and confidence | §1, §2 |
+| 4 | Mesh fallback repriced at 14–20 bits/vertex with calibrated λ | §6 |
+| 5 | Silhouette, free-space and crease-to-edge terms inside MDL | §6 |
+| 6 | N-gon init from a circular harmonic spectrum; IRLS refinement with one-sided ray tangency | §5 |
+| 7 | Soft LIMAP boundaries, 2DGS normal down-weighting near creases, top-k families, watertight wrap, seam locking, new repair budget, SuperDec candidate | §3, §4, §6, §8 |
+
+### Changes in revision 3
+
+| # | Item | Where |
+|---|---|---|
+| 1 | COLMAP, Open3D, gsplat, QuadriFlow and SuperDec read from their own LICENSE files | §9 |
+| 2 | SuperDec: code MIT, released checkpoints trained on ShapeNet (non-commercial terms), so the weights are excluded | §6, §9 |
+| 3 | Spec 011: synthetic generator, noise model, kinematic classifier, N-gon estimator, with three method refinements found while testing | §13 |
+
+---
+
+## 1. Pipeline stages and exact I/O
+
+All coordinates are metric, in the georeferenced scene frame (Z up). Units: metres, radians, bits.
+
+| # | Stage | Input | Output |
+|---|---|---|---|
+| 0 | Capture and calibration (existing) | Video, `frames.json` (`c2w` 4×4, `K`, `w`, `h` per crop), sparse COLMAP/GLOMAP | same |
+| 1a | View subset | Object bounding box, `frames.json` | `views.json`: 150–300 crops per object, chosen for visibility of the box and even angular coverage (greedy max-min azimuth/elevation spread) |
+| 1b | Depth sources | Subset crops + poses | Per source `s ∈ {mvs, mapany, 2dgs}`: depth + normal maps. COLMAP MVS runs **only on the subset**, never on the whole scene |
+| 1c | Bias correction and fusion | Depth maps, sparse SfM points, LIMAP 3D lines | `fused.ply`, per point: `x y z nx ny nz sigma sigma_n src w_src n_views chroma_u chroma_v crease_dist clutter` |
+| 1d | 2D evidence | Subset crops | `edges/<frame>.npz`: DeepLSD/SOLD2 segments + photometric/chromaticity edge map · `free/<frame>.png`: sky/free-space mask (no learned segmenter) · `lines.json` (LIMAP 3D lines) · `clutter.json` (VLM 2D boxes in ≥ 3 views, triangulated to 3D volumes) |
+| 2 | Patch segmentation | `fused.ply`, `lines.json` | `patches.json`: `[{id, point_idx[], boundary: [{line_id, hard}], area_m2}]` |
+| 3 | Kinematic classification | Patch points, normals, σ, σ_n | per patch `{k, C[6], candidates: [{family, params, score}] (top 2–3), rms_eps}` |
+| 4 | Grouping | Classified patches | `parts.json`: `[{id, patch_ids[], shared_axis or shared_dir, symmetry: {type: rot/trans, N or t, count, mask}}]` |
+| 5 | MDL family selection and fit | Parts, points, 2D evidence | `card.json` (schema below) |
+| 6 | Build | `card.json` | `model.blend` (live modifiers / geometry nodes), `model.glb` (baked, watertight, game-ready) |
+| 7 | Verify and repair | `model.glb`, subset crops, poses, `free/`, `edges/` | `verify.json` per part `{pass, edge_px_median, iou or contour_px, n_views, repair_tree}`; failing parts loop to stage 5 |
+
+### Sky and free-space masks without a learned segmenter
+
+A pixel is free space in view v if its ray hits no fused surface within the scene bounds **and**
+its brightness and chromaticity fall inside a per-image sky model: a 2-component Gaussian mixture
+fitted to the top 10 % of the image, kept only if it is consistent with depth-less rays. Pixels
+that fail either test stay "unknown" and are never used as free-space evidence.
+
+### Material boundaries without a learned segmenter
+
+- Per fused point, chromaticity `(u, v) = (R, G)/(R + G + B)` is the median over the views that see
+  it, after per-image exposure normalisation.
+- An edge between neighbouring points is a **material boundary** if `|Δ(u, v)| > 3·σ_chroma` and the
+  same 2D chromaticity edge is seen in ≥ 3 views.
+- These combine with LIMAP lines and normal breaks in stage 2.
+
+### `card.json`
+
+```json
+{
+  "parts": [{
+    "id": "p07",
+    "family": "ngon_revolve",
+    "params": {
+      "axis_point": [12.31, -4.02, 0.0], "axis_dir": [0.0, 0.003, 1.0],
+      "N": 8, "theta0": 0.174,
+      "profile": [{"z": 21.40, "R": 1.92}, {"z": 22.10, "R": 2.31}],
+      "profile_segments": [{"type": "arc", "z0": 21.40, "z1": 23.05}]
+    },
+    "dl_bits": 595.4, "rms_over_sigma": 1.12, "n_points": 3810, "n_views": 41,
+    "evidence": ["mvs", "limap", "silhouette"], "status": "verified",
+    "repair_tree": {"depth": 1, "retries": 1, "actions": ["split@z=23.05"]}
+  }],
+  "joins": [
+    {"a": "p03", "b": "p07", "op": "union", "seam": "weld",
+     "seam_curve": "auto", "tolerance": "sigma", "locked": true},
+    {"a": "p03", "b": "p09", "op": "subtract", "seam": "none", "locked": false}
+  ],
+  "build_order": ["p03", "p07", "p09"]
+}
+```
+
+- **`joins`** is the only place parts are combined. `union` and `subtract` run in `build_order`
+  through manifold3d, so the result is always manifold.
+- **`seam: weld`** makes both parts share one boundary loop: vertices merged within σ̄.
+- **`locked: true`** means later repairs on either part are refitted *with the seam as a
+  constraint*; they may not move it.
+
+Families: `prism`, `extrusion` (2D outline on a plane + depth), `sweep` (profile along a 3D curve,
+includes helix), `ngon_revolve` (N ∈ {3…16, ∞}), `loft`, `superquadric`, `array` (wrapper: base
+part + generator + count + missing-member mask), `mesh` (fallback).
+
+---
+
+## 2. Noise model: per source, measured, with bias
+
+Dense sources do not fail in the same way. MVS noise is roughly Gaussian. Learned depth
+(MapAnything) and 2DGS show **systematic bowing** and range-dependent drift, which is not Gaussian
+noise and must not be averaged in as if it were. Each source is therefore modelled separately.
+
+### Per-source bias correction
+
+For each source s and view v, fit a low-order correction in inverse depth against an anchor set
+(sparse SfM points + points on LIMAP 3D lines visible in v):
+
+```
+1/z_corrected = a_sv · (1/z_raw) + b_sv + c_sv · x̂ + d_sv · ŷ + e_sv · r̂²
+```
+
+`x̂, ŷ` are normalised image coordinates and `r̂² = x̂² + ŷ²`. Fit by Huber regression; keep only
+the terms that lower the anchors' DL (section 6). After correction:
+
+- `σ_s(z)`: 1.4826·MAD of anchor residuals per depth bin, per source.
+- `w_s(z)`: source confidence = `1/σ_s(z)²`, set to 0 where fewer than 50 anchors support the bin.
+- **MapAnything-Apache:** the reviewer reports drift beyond about 20 m. Until we measure it on our
+  data, its weight is 0 beyond 20 m from the camera, and it never overrides MVS where MVS has
+  support.
+
+### Fusion
+
+Per fused point: the weighted median over sources, with weights `w_s`. `src` records the dominant
+source; `σ_i = σ_src(z_i)`. The MDL data term always uses that per-source σ_i, never one pooled σ.
+
+### Point noise σ_i and normal noise σ_n,i
+
+```
+σ_i   = max( σ_src(z_i),  κ · (z_i / f_i) / max(sin β_i, 0.1) )      # metres
+```
+
+- `f_i` focal length in pixels; `β_i` the largest triangulation angle among views that see the
+  point; κ the matching precision in pixels.
+- **Calibrate κ:** fit large planes by RANSAC; set κ so the median predicted σ_i on those planes
+  equals `σ̂ = 1.4826 · MAD(d)` of point-to-plane distances.
+- `σ_n,i`: 1.4826·MAD of the angle between point normals and the plane normal on the same planes,
+  per source and depth bin.
+- **2DGS normals near creases:** 2DGS smooths normals across sharp edges. For points with
+  `src = 2dgs`, divide the normal weight by `1 + (2h / max(crease_dist_i, h/4))²`, where
+  `crease_dist_i` is the distance to the nearest LIMAP 3D line. Within about 2h of a crease their
+  influence drops by roughly 5× or more.
+- `σ̄` for a part = median σ_i over its points; `R` = bounding-box diagonal.
+
+**Thinning.** Before any MDL term, Poisson-disk thin each part to spacing `h ≥ 2·σ̄_xy` (the pixel
+footprint) so residuals are close to independent. Without this the data term dominates and
+over-segments.
+
+---
+
+## 3. Stage 2: patch segmentation with soft line boundaries
+
+Region growing on the k-NN graph of `fused.ply` (k = 12). Affinity between neighbours i, j:
+
+```
+a_ij = exp(−θ_ij² / (2 τ_n²)) · exp(−|Δchroma_ij|² / (2 τ_c²)) · (1 − β · L_ij)
+```
+
+- `θ_ij`: angle between normals; `τ_n = 3 · median σ_n`.
+- `Δchroma_ij`: multi-view chromaticity difference; `τ_c = 3 σ_chroma`.
+- `L_ij = 1` if the edge i–j crosses a LIMAP 3D line (within 2h), else 0. `β = 0.5`.
+- Grow while `a_ij ≥ 0.5`.
+
+A LIMAP line is a **soft** boundary by default: it only lowers affinity. It becomes a **hard cut**
+only when the same edge also shows a normal jump (`θ_ij > 20°`) or a depth jump (`|Δd| > 3σ̄`).
+Painted lines, shadows and texture edges therefore cannot split a flat wall on their own.
+
+---
+
+## 4. Stage 3: kinematic normal classifier (exact math)
+
+A surface is invariant under a uniform (helical) motion with velocity field
+`v(x) = c̄ + c × x` iff, at every point, the velocity is tangent: `v(p_i) · n_i = 0`.
+
+```
+v(p_i)·n_i = c̄·n_i + (c × p_i)·n_i = c̄·n_i + c·(p_i × n_i) = m_iᵀ C
+m_i = [ p_i × n_i ; n_i ] ∈ R⁶     (Plücker coordinates of the normal line: moment, direction)
+C   = [ c ; c̄ ]          ∈ R⁶
+```
+
+### Algorithm
+
+1. **Normalise:** `μ` = weighted centroid, `s` = RMS distance to μ; `p_i ← (p_i − μ)/s`.
+2. **Weights:** `w_i = w_src,i / σ_n,i²`, with the 2DGS crease down-weighting from §2.
+3. **Scatter matrix:** `M = Σ w_i m_i m_iᵀ` (6×6, symmetric PSD). Eigen-decompose:
+   `λ_1 ≤ … ≤ λ_6`, unit eigenvectors `e_j`.
+4. **Normalised residual** (sine of the angle between velocity and tangent plane):
+
+   ```
+   ε_i(C) = (m_iᵀ C) / |c̄ + c × p_i|
+   ```
+
+   Points with `|c̄ + c × p_i| < 0.05` (near a rotation axis) are excluded from this RMS.
+5. **Motion-space dimension:** `k` = number of leading eigenvectors (in λ order) with
+   `RMS_w(ε_i(e_j)) ≤ τ`, `τ = 3 · median(σ_n,i)`. Stop at the first failure.
+6. **Interpret** (rows are hypotheses, not a final answer):
+
+| k | Test | Class | Parameters |
+|---|---|---|---|
+| ≥ 3 | Normals all within τ of their mean | plane | normal, offset |
+| ≥ 3 | otherwise | sphere | centre = least-squares point nearest all normal lines |
+| 2 | One eigvec has `|c| ≈ 0` (translation t); the other's rotation axis ∥ t | cylinder | axis dir t, axis line from the rotation eigvec |
+| 2 | Translation eigvec present, rotation axis not ∥ t | extrusion (curved outline) | direction t |
+| 1 | Pure translation fits: smallest eigvec t of `Σ w n nᵀ` with `RMS(n_i·t) ≤ τ` | extrusion | direction t |
+| 1 | otherwise, `C = e_1` | revolve or helix | `d = c/|c|`, `a = (c × c̄)/|c|²`, `pitch = (c·c̄)/|c|²` |
+| 0 | none | freeform | loft / superquadric / mesh |
+
+7. **Top-k candidates to MDL.** Stage 3 never commits. It passes the **top 2–3 families** to stage 5,
+   ranked by RMS ε: the class from the table, the class implied by the next eigenvector, and
+   freeform when the margin `RMS(ε(e_k+1)) / τ < 1.5` (an ambiguous patch). Examples: a near-circular
+   extrusion passes {extrusion, revolve}; a gently curved facet passes {extrusion, cylinder}.
+   Revolve versus helix is always decided by MDL (the helix pays one extra parameter).
+8. **Back-transform:** `a_world = s·a + μ`, `pitch_world = s·pitch`; directions unchanged.
+
+### Revolve profile extraction
+
+```
+z_i = d·(p_i − a),   ρ_i = |(p_i − a) − z_i d|,   φ_i = atan2 in the plane ⟂ d
+```
+
+Bin z at width 2σ̄, take the median ρ per bin, then segment r(z) into line / arc / cubic segments
+by dynamic programming that minimises summed DL (§6). Breakpoints are cornices and kinks.
+
+### Numerical check (2026-12-21, normal noise 0.03 rad, τ = 0.09)
+
+| Shape | RMS ε of leading eigvecs | k | Recovered |
+|---|---|---|---|
+| Cylinder r = 1, axis through (2, 1) | 0.030, 0.030, 0.450 | 2 | axis point (2.000, 1.000), pitch ≈ 0.02 |
+| Smooth revolve r = 1 + 0.5 sin z | 0.029, 0.189 | 1 | axis dir (−0.003, −0.002, 1.000), pitch ≈ 0 |
+| Plane | 0.030, 0.031, 0.031, 0.999 | 3 | normal ≈ Z |
+| Octagon facet (N = 8) | 0.030, 0.052, 0.094 | 2 | translation dir = `e_k` exactly; second motion = rotation about an axis ∥ `e_k` |
+| N-gon polar equation vs sampled facet | max error 4e−16 | — | formula exact |
+
+---
+
+## 5. Stage 4: grouping, faceted N-gon revolves, arrays
+
+### Why faceted revolves need their own path
+
+Each flat facet of an octagonal dome is **developable**: its normal is constant along each
+horizontal ruling and perpendicular to the facet's horizontal edge direction `e_k`. Stage 3 therefore
+classifies a facet as an extrusion along `e_k` (k = 1), or as a "cylinder" with axis ∥ `e_k` (k = 2)
+when its profile is close to a circular arc. Either way the facet exposes `e_k`, and stage 4 groups
+on it.
+
+**Merge trigger:** ≥ 3 facet patches whose `e_k` are all ⟂ to a common axis d (within τ) form an
+`ngon_revolve` candidate.
+
+### Initialising (N, θ0): circular harmonic spectrum of facet normals
+
+Use the normals of all candidate facet points, projected into the plane ⟂ d:
+
+```
+α_i  = azimuth of n_i projected ⟂ d
+q_i  = |n_i − (n_i·d) d|                       # horizontal normal component
+u_i  = 1 / count(azimuth bin of α_i)           # coverage normalisation, 360 bins
+w_i  = q_i · u_i · w_src,i
+
+S(m) = | Σ w_i e^{i m α_i} | / Σ w_i,          m = 3 … 16
+n_eff = (Σ w_i)² / Σ w_i²
+```
+
+- Facet normals of a regular N-gon point at the apothem directions `θ0 + π/N + 2πk/N`, so
+  `Σ e^{i m α}` is non-zero only when m is a multiple of N.
+- **N̂** = the smallest m with `S(m) ≥ max(0.5 · max_m S(m), 3/√n_eff)`.
+- **Smooth revolve (N = ∞)** if `max_m S(m) < 3/√n_eff`.
+- **θ0** = `(arg Σ w_i e^{i N̂ α_i} − π) / N̂`, taken mod `2π/N̂`.
+- Coverage normalisation `u_i` stops densely observed facets from dominating, so missing or
+  occluded facets shift θ0 much less than a raw angular fit. It adds no bias when facets are absent;
+  absence only lowers n_eff.
+
+**Numerical check (2026-12-21, normal azimuth noise 0.03 rad, facet 0 oversampled 4×):**
+
+| Case | Recovered N | Recovered θ0 (true) |
+|---|---|---|
+| N = 8, all facets | 8 | 10.14° (10°) |
+| N = 8, 3 adjacent facets missing | 8 | 10.50° (10°) |
+| N = 6 | 6 | 25.01° (25°) |
+| Smooth revolve (uniform azimuths) | ∞ (max S = 0.001 < threshold 0.05) | — |
+
+### Refinement: robust IRLS with one-sided perspective ray tangency
+
+The N-gon slice at height z has polar equation, with circumradius R(z):
+
+```
+ψ = (φ − θ0) mod (2π/N)
+ρ(φ, z) = R(z) · cos(π/N) / cos(ψ − π/N)
+```
+
+Unknowns: θ0 (one, global), R(z) per bin, axis (point + direction). Minimise by iteratively
+reweighted least squares (10–20 iterations) over two terms:
+
+1. **3D points:** `Σ_i ρ_Huber(d_i / σ_i)`, Huber δ = 1.345.
+2. **Silhouette rays.** For a convex polygon, every tangent line from an outside point touches a
+   **corner**. So each perspective silhouette ray grazes one corner and constrains that corner
+   directly. Let `r_j` be the signed distance in the slice plane from silhouette ray j to the N-gon:
+   negative when the ray cuts into the polygon (model too big, so free space is violated), positive
+   when it passes outside (gap).
+   - `r_j < 0`: Huber with δ = 1.345σ, full weight. Violations are trusted.
+   - `r_j > 0`: Cauchy with scale 3σ. Tolerant, because clutter such as light strings and cables
+     can only enlarge the observed silhouette.
+
+Use only silhouette samples where the contour is against free space (from `free/`), never against
+another object.
+
+### Other grouping rules
+
+- **Coaxial merge:** revolve patches with axis directions within τ and axis lines ≤ 3σ̄ apart.
+- **Codirectional merge:** extrusions with directions within τ and outline planes within 3σ̄.
+- **Arrays:** parts with the same family and parameters within 3σ are paired; pairwise
+  translations (or rotations about a shared axis) are clustered by mean-shift. A cluster gives
+  generator t, start x0 and count K (positions `x0 + j·t`). Keep the array if its DL beats the sum of
+  the separate parts. Missing members are encoded as a mask (1 bit each).
+- **Seams:** every merge or array writes a `joins` entry with `locked: true` for the shared boundary.
+
+---
+
+## 6. Stage 5: MDL score (bits)
+
+For part P with thinned points `x_i`, family F with parameters θ:
+
+```
+DL(F, θ) = L_family + L_params + L_3D + L_sil + L_free + L_crease
+```
+
+### Model cost
+
+```
+L_family = log2 |𝓕|                                 # |𝓕| = 8 families
+L_params = Σ_lengths log2(R / σ̄)                    # quantised at σ̄
+         + Σ_angles  log2(2π R / σ̄)                 # angular resolution σ̄/R
+         + Σ_ints    log2(n_max)                     # N sides, array count, …
+```
+
+**Mesh fallback** (watertight wrap, QEM-decimated to σ̄, V vertices):
+
+```
+L_params(mesh) = λ · V · (b_geom + b_conn)
+b_geom ≈ 12–16 bits/vertex   # coordinates quantised at σ̄ with predictive (parallelogram) coding
+b_conn ≈ 2 bits/vertex       # connectivity
+default: b_geom + b_conn = 17 bits/vertex, λ = 1 until calibrated
+```
+
+**Calibrating λ:** on a set of known scans, each labelled "primitive" or "organic" per part by hand,
+choose λ to maximise agreement between the selector and the labels (grid search λ ∈ [0.25, 4]).
+Rerun when σ or the source mix changes. (Revision 1 priced coordinates at `3·log2(R/σ̄)` ≈ 30
+bits/vertex without prediction. That over-priced meshes; the predictive price replaces it.)
+
+### 3D data term
+
+```
+L_3D = Σ_{i∈in} [ d_i² / (2σ_i² ln 2) + ½ log2(2π) ]   # inliers: |d_i| ≤ 3σ_i
+     + |out| · L_out,   L_out = 3 · log2(R / σ̄)       # outliers coded as raw points
+```
+
+`d_i` = signed distance from `x_i` to the surface of F(θ); `σ_i` is per source (§2).
+
+### Multi-view terms (scored inside MDL, not only in the gate)
+
+**View subsample V′:** up to 24 views from the subset, pairwise angular separation ≥ 15°, the part
+visible and unoccluded. **Sample spacing:** contour and crease samples are spaced so their
+back-projected spacing is ≥ 2σ̄_xy, which keeps them roughly independent of each other and of the
+3D points. Pixel noise `σ_px` = 0.7 px by default, measured from DeepLSD/SOLD2 line residuals on
+LIMAP-confirmed lines.
+
+```
+L_out2D = log2(W · H)                                  # bits to code a pixel position
+
+L_sil    = Σ_{v∈V′} Σ_{j∈contour, against free space}
+             min( e_vj² / (2 σ_px² ln 2) + ½ log2(2π),  L_out2D )
+           # e_vj: pixel distance from model contour sample j to the observed free-space boundary
+
+L_free   = Σ_{v∈V′} Σ_{surface samples} [ projects > 3σ_px inside free space ] · L_out2D
+
+L_crease = α · Σ_{v∈V′} Σ_{j∈creases, visible}
+             min( e_vj² / (2 σ_px² ln 2) + ½ log2(2π),  L_out2D )
+           # creases: model edges with dihedral angle > 20°; e_vj: distance to the nearest
+           # DeepLSD/SOLD2 segment or photometric/chromaticity edge; α = 1 by default
+```
+
+**Hard reject** (kept from revision 1, now a backstop): any candidate with free-space violations on
+more than 5 % of its surface samples in ≥ 3 views.
+
+### Selection
+
+`F* = argmin DL` over the top-k candidates from stage 3, plus `superquadric` and `mesh` for every
+part. Within 30 bits, the candidate with fewer parameters wins.
+
+**`superquadric`** sits between the analytic families and mesh. SuperDec (ICCV 2025) can propose
+superquadrics for curved or organic parts; they are refined by least squares and scored like any
+other family. SuperDec's code is MIT (its LICENSE file, read 2026-12-21). Both released checkpoints
+(`shapenet`, `normalized`) are trained on ShapeNet, whose terms allow only non-commercial research
+and educational use. We therefore never download those weights. SuperDec stays optional and is
+usable only with a checkpoint trained on commercial-safe data. Without one, `superquadric` is
+fitted directly by least squares from a bounding-box start.
+
+### Scale check (R = 10 m, σ̄ = 1 cm, so log2(R/σ̄) ≈ 10 bits)
+
+- **Box:** 9 parameters ≈ 90 bits + data. The same box as an 8-vertex mesh ≈ 8 × 17 = 136 bits +
+  the same data. The primitive wins.
+- **Statue:** no family explains most points; about 20k outliers × 30 bits ≈ 600k bits. A
+  2,000-vertex mesh ≈ 34k bits + a small data term. The mesh wins.
+
+---
+
+## 7. Stage 7: verification gate
+
+Per part, over views where the part is visible and unoccluded:
+
+| Part type | Metric | Pass |
+|---|---|---|
+| Large (projected width > 40 px) | median edge distance; silhouette IoU | ≤ max(2 px, 3σ_px) and IoU ≥ 0.90, in ≥ 6 views |
+| Slender (spire, finial, bar) | bidirectional contour/chamfer distance | ≤ 2 px, in ≥ 6 views |
+| Thin see-through (ironwork) | chamfer in the rectified plane + edge reprojection | ≤ 2 px, in ≥ 3 views |
+| All | 3D residual | RMS ≤ 1.5σ̄ and no structure (χ² test below, p ≥ 0.01) |
+
+Each part is gated on its own, never on a building-wide median. MDL already scores silhouettes and
+creases continuously; the gate is the final, binary check.
+
+---
+
+## 8. Residual diagnosis and repair
+
+For a failing part, compute signed residuals `s_i` (positive = data outside the model). The diagnosis
+only **proposes** candidate actions; MDL picks.
+
+| Residual pattern | Exact trigger | Candidate action |
+|---|---|---|
+| Protrusion | Connected component (radius 2h) of points with `s_i > 3σ_i`, ≥ 30 points, not inside a clutter volume | Add child part (run stages 3–5 on the component) and a `union` join |
+| Recess / opening | Model-surface samples with no data within 3σ and free space or data behind (`s_i < −3σ_i`), component area > (10h)² | `subtract` join with an extrusion of the component outline, depth = median(−s) |
+| Two regimes | 2-means on `[x_i, γ·s_i]` (γ = R/σ̄) gives two clusters of ≥ 30 points each, or a profile change-point | Split at the cluster boundary or change-point; new seam joins locked |
+| Systematic | Binned residuals along the main parameter (z for revolves, arc length for outlines): `χ² = Σ_b n_b · mean_b² / σ̄²` above the 0.99 quantile of χ²(B) | Next family on the ladder: prism → extrusion → loft → ngon_revolve → sweep → superquadric → mesh |
+| Noise only | RMS ≤ 1.5σ̄ and χ² passes | Accept |
+| Thin evidence | < 30 points or < 3 views | Mark `unverified`; never repair |
+
+**Choosing:** refit each candidate locally, respecting locked seams. Compute ΔDL and apply the most
+negative only if it passes the stop rule below. Ties break in a fixed order: child, inset, split,
+family switch.
+
+### Repair tree and stop rules
+
+Repairs form a tree: a part is the root; a split or child action creates child nodes.
+
+1. **Depth:** at most 3 levels by default, 4 at most.
+2. **Retries:** at most 3 accepted actions per leaf node.
+3. **Relative-gain stop:** apply an action only if `−ΔDL ≥ max(30 bits, 0.02 · DL_node)`.
+   Otherwise the node is finished.
+4. **Monotone:** total DL strictly decreases with every accepted action; otherwise roll back.
+5. **Tabu:** each (node lineage, action type) pair is applied at most once.
+6. **Cycle hash:** hash the canonical card (parameters quantised to σ̄); a repeat stops the loop.
+7. **Fallback:** a node that still fails the gate once rules 1–3 stop it becomes `mesh` (below).
+8. **Termination:** DL is bounded below and strictly decreasing over a finite move set, so the loop
+   always ends.
+
+**Missing volumes** are added only as proposals: 2D outlines in ≥ 3 views at least ~30° apart,
+triangulated, then accepted only if they pass the stop rule and the free-space backstop.
+
+### Watertight mesh fallback
+
+Open patches are never sent straight to remeshing.
+
+1. Wrap the part's points watertight: **Screened Poisson** (Open3D, MIT) by default, or **3D Alpha
+   Wrapping** (CGAL, GPL, separate install) when Poisson leaks through gaps.
+2. Crop to the part's support (points within 3σ̄) and close the crop against locked seams.
+3. QEM-decimate to tolerance σ̄.
+4. QuadriFlow remesh (built into Blender).
+5. Price with the mesh formula in §6.
+
+---
+
+## 9. Dependencies and licences
+
+Repo policy: **MIT.** Permissive dependencies are imported. GPL tools are separate installs, called
+as subprocesses/CLIs over files. AGPL and non-commercial code or weights are excluded. A CI check
+fails the build if any excluded package or weight file is present (test L1).
+
+### Verified from project pages and LICENSE files (2026-12-21)
+
+| Component | Use | Licence | How we use it |
+|---|---|---|---|
+| COLMAP | SfM, per-object MVS | BSD-3-Clause ("new BSD"), read from `LICENSE` on `main`; the file warns that building with some dependencies can change the binary's licence | separate binary (Ubuntu archive or conda-forge build) |
+| Open3D | normals, Screened Poisson, I/O | MIT, read from `LICENSE` (SPDX MIT) | import |
+| gsplat | 2DGS surfaces | Apache-2.0, read from `LICENSE` | import; its own 2DGS rasteriser, never the Inria-based repo |
+| QuadriFlow | quad remesh (bundled in Blender as `extern/quadriflow`) | BSD-3-Clause plus a clause that grants the authors a licence to any enhancements you choose to publish to them (same text in the upstream `LICENSE.txt` and in Blender's copy) | through Blender only; nothing copied |
+| SuperDec (code) | optional superquadric proposals | MIT, read from `LICENSE` | separate install, optional; see the weights row under Excluded |
+| LIMAP (cvg/limap) | 3D line mapping | BSD-3-Clause | import, with **pinned config** below |
+| SOLD2 | line detection + description/matching | MIT (code and Kornia weights) | import |
+| DeepLSD | line detection and refinement | MIT per mirror metadata (reviewer: BSD-3); permissive either way, re-check LICENSE | import, **with a non-AGPL detector backend** (see trap) |
+| MapAnything, `facebook/map-anything-apache` weights | depth prior | Apache-2.0 | import; pin these weights; ≤ 20 m until drift is measured |
+| pyransac3d | quick primitive fits | Apache-2.0 | import |
+| CGAL Shape Detection | Efficient RANSAC, region growing | GPL | separate install, CLI only |
+
+### The LIMAP licence trap and our pinned config
+
+LIMAP's own code is BSD-3, but several detectors and matchers it can load are not commercial-safe:
+
+- **LSD via pytlsd:** the original LSD source is AGPL. DeepLSD's install also pulls pytlsd for its
+  handcrafted detection stage. Our DeepLSD build must swap in a non-AGPL backend (for example an
+  MIT LSD reimplementation) or skip that stage.
+- **SuperPoint:** academic, non-commercial research only.
+- **GlueStick:** code MIT, but it runs on a SuperPoint backbone, so the system as shipped is
+  non-commercial.
+
+Pinned LIMAP config:
+
+```
+line2d.detector  = sold2      # or deeplsd with a non-AGPL backend
+line2d.extractor = sold2
+line2d.matcher   = sold2
+# Never: lsd, superpoint_endpoints, gluestick, superglue, any SuperPoint-based point features
+```
+
+### From prior knowledge; re-check each LICENSE before release
+
+| Component | Use | Licence | How we use it |
+|---|---|---|---|
+| OpenCV | photometric/chromaticity edges | Apache-2.0 | import |
+| NumPy, SciPy, scikit-learn | maths, robust fits, clustering | BSD-3-Clause | import |
+| trimesh | mesh I/O, distances | MIT | import |
+| Shapely | 2D outlines | BSD-3-Clause | import |
+| manifold3d | booleans, seam unions | Apache-2.0 | import |
+| CGAL 3D Alpha Wrapping | watertight wrap (optional) | GPL | separate install, CLI only |
+| Blender (bpy) | build, runs QuadriFlow | GPL-2.0-or-later | separate install; our builder module stays MIT (GPL-compatible) |
+| PyMeshLab | optional repair | GPL-3.0 | separate install, optional |
+
+### Excluded; ideas only, no code or weights
+
+| Component | Why | What we take |
+|---|---|---|
+| SAM, SAM 2 | project rule | — |
+| pytlsd / original LSD | AGPL | — |
+| SuperPoint, SuperGlue, GlueStick (as shipped) | non-commercial weights or backbone | — |
+| MapAnything default weights `facebook/map-anything` | CC-BY-NC-4.0 | — |
+| Point2CAD | code CC-BY-NC 4.0 | architecture: segment → per-segment primitive or freeform fit → topology |
+| CAD-Recode | dataset and demo CC-BY-NC-4.0 | the card as an executable program |
+| PartField | NVIDIA Source Code License | part-feature fields as a concept |
+| Original 2DGS repo | built on Inria Gaussian-Splatting code (licence not verified) | use gsplat's 2DGS |
+| PrimitiveAnything, Marching-Primitives | licence not verified | at most coarse proposals |
+| SuperDec released checkpoints (`shapenet`, `normalized`) | trained on ShapeNet: "non-commercial research and educational purposes" only | the code (MIT) with our own commercial-safe training data, if ever |
+
+---
+
+## 10. Synthetic test suite (run before any drone data)
+
+### Generator (shared by all cases)
+
+- Sample surfaces at spacing h = 2 cm; Gaussian noise along the normal σ = 1 cm; normal noise
+  σ_n = 3°.
+- 2 % uniform outliers inside the bounding box. Remove points with normals facing −Z (unseen
+  underside) and one random 20 % cap (occlusion).
+- Render each case into 60 synthetic calibrated views (pinhole, 2000 × 1500 px) to produce
+  silhouettes, free-space masks and crease edges for the multi-view terms.
+- Fixed seeds. Every case also runs at σ = 0.5 cm and σ = 2 cm.
+- Ground truth is stored per case; assertions compare the card to it.
+
+### Known-good cases (must recover the structure)
+
+| ID | Shape | Expected result | Tolerance |
+|---|---|---|---|
+| G1 | Box 4 × 3 × 2.5 m, rotated 17° about Z | 1 `prism`, rectangular outline | dims ≤ 2σ, yaw ≤ 0.5° |
+| G2 | Gable house: pentagon 8 m wide, ridge 6 m, length 12 m | 1 `extrusion`, 5-vertex outline | vertices ≤ 2σ |
+| G3 | Cylinder r = 1 m, h = 3 m | k = 2; top-k contains extrusion and revolve; either accepted | r ≤ 2σ, axis ≤ 0.5° |
+| G4 | Smooth onion dome: bulb + neck + spire, max R = 2.3 m | `ngon_revolve` N = ∞, ≥ 3 profile segments; spectrum below threshold | profile RMS ≤ 1.5σ |
+| G5 | Octagonal onion dome, same profile, N = 8, θ0 = 10° | 8 facet patches (k = 1 or 2, each exposing `e_k`) merged into `ngon_revolve` N = 8 | N exact, θ0 ≤ 1°, R(z) RMS ≤ 1.5σ |
+| G5b | G5 with 3 adjacent facets removed | spectrum still gives N = 8 | θ0 ≤ 1.5° |
+| G6 | Gate: 2 box posts 0.4 m, 14 bars r = 12 mm at 120 mm spacing, 2 m tall, top rail | `array` of 14, 2 prisms, 1 rail. Run with dense points only, and with 3D lines only | count exact, spacing ≤ 5 mm |
+| G7 | Helical handrail: pitch 3 m, radius 1.2 m, tube r = 25 mm | `sweep` along a helix; helix beats revolve by DL | pitch ≤ 2 %, radius ≤ 2σ |
+| G8 | Composite: box tower + octagonal helm + 4 gabled dormers | 1 prism, 1 ngon_revolve, 4 extrusions; `union` joins with locked welded seams; output watertight | as G1/G2/G5; manifold check passes |
+| G9 | Organic statue: sum of 12 random Gaussian bumps, ~2 m | `mesh` (or `superquadric` if enabled), watertight | ≤ 1 analytic part (base allowed) |
+| G10 | Open patch: half-dome shell seen only from outside | Screened Poisson wrap is watertight before QuadriFlow | manifold, no holes |
+
+### Known-bad / adversarial cases (must not invent structure)
+
+| ID | Input | Must do | Must not do |
+|---|---|---|---|
+| B1 | Uniform noise cloud in a 3 m cube | 0 parts, or one `mesh` marked low confidence | output any primitive |
+| B2 | G1 box with one face unobserved | `prism`, that face flagged `unobserved` | shrink the box or add parts |
+| B3 | Elliptic cylinder, axes 1.00 / 1.10 m, σ = 1 cm | extrusion with an ellipse-like outline | classify as revolve |
+| B4 | Same at σ = 8 cm | revolve or extrusion, low-confidence flag | over-segment |
+| B5 | G5 dome + a wavy wire 2 cm off the surface | wire ignored (inside a clutter volume or rejected as a child by the stop rule); θ0 unaffected thanks to the one-sided silhouette loss | add child parts; enlarge R(z) |
+| B6 | Two coplanar slabs with a gap of 1.5σ | finishes within the tree limits; result consistent across seeds | oscillate split ↔ merge (cycle hash never repeats) |
+| B7 | Cone, fit forced to start as `prism` | reaches `ngon_revolve` N = ∞ in ≤ 2 actions | break the stop rules |
+| B8 | G6 gate with 3 bars missing | `array` with a missing-member mask, count 14 | 11 separate bars or a wrong spacing |
+| B9 | G4 dome with an oversized proposal (R + 30 cm) | rejected by L_free and the free-space backstop | accept it |
+| B10 | Flat 20 × 10 m wall seen by a "learned depth" source with 1 % quadratic bowing at 30 m, plus clean MVS | bias model removes the bowing; one `prism`/plane | classify the wall as curved |
+| B11 | Flat wall with a painted stripe that LIMAP reports as a line | one patch (soft boundary; no normal or depth jump) | hard-cut the wall |
+| B12 | G1 box with 2DGS-style smoothed normals near edges | correct prism; down-weighting keeps k = 3 on faces | round the box into a superquadric or mesh |
+| B13 | Mesh-pricing check: G1 box vs a 6-vertex-per-face mesh of the same box | prism wins by ≥ 30 bits | mesh wins |
+
+### Licence and rule checks
+
+| ID | Check | Must do |
+|---|---|---|
+| L1 | CI scans the environment and weight files | fail if `sam`, `sam2`, `pytlsd`, SuperPoint/SuperGlue/GlueStick weights or `facebook/map-anything` (non-Apache) are present |
+| L2 | LIMAP config | fail unless detector/extractor/matcher come from the pinned list |
+
+### Unit-test targets
+
+```
+tests/
+  test_noise_model.py        # κ calibration ±10 % on G1; per-source σ; B10 bias removal
+  test_segmentation.py       # B11 soft LIMAP boundary; material edges without SAM
+  test_kinematic.py          # k, class and top-k per patch: G1–G7, B3, B4, B12
+  test_ngon.py               # G5, G5b spectrum init; IRLS θ0; B5 one-sided loss
+  test_arrays.py             # G6, B8
+  test_mdl.py                # G3 tie rule, G9 mesh/superquadric, B1, B9, B13; λ calibration
+  test_repair_tree.py        # B6 termination, B7 ≤ 2 actions, relative-gain stop
+  test_build.py              # G8 seams locked and welded; G10 watertight; manifold3d unions
+  test_licences.py           # L1, L2
+```
+
+---
+
+## 11. Build order
+
+1. Synthetic generator, renderer for multi-view evidence, test scaffold, licence checks (L1, L2).
+2. Per-source bias model, noise model, κ calibration.
+3. Free-space masks and material/crease edges without SAM; soft-boundary segmentation.
+4. Kinematic classifier with top-k output; profile extraction.
+5. Grouping, spectrum N-gon init, IRLS refinement, arrays, seam joins.
+6. MDL with 3D, silhouette, free-space and crease terms; λ calibration on known scans.
+7. Card → Blender builder (MIT module, run inside Blender); manifold3d joins; watertight fallback.
+8. Verification gate and repair tree.
+9. First real scene, with the synthetic suite in CI.
+
+## 12. Open questions for reviewers
+
+1. Which known scans should calibrate λ, and how many labelled parts are enough?
+2. Should α (crease weight) be calibrated per source, since 2DGS creases are systematically softer?
+3. What is the measured MapAnything-Apache drift on our captures, and should the 20 m cut become a
+   per-capture value?
+4. Is the coverage-normalised spectrum enough when more than half the facets are unseen, or should
+   the silhouette corners alone initialise θ0 in that case?
+
+## 13. Spec 011: build steps 1–3 as a library (implemented)
+
+Spec: [specs/011-universal-decomposition](../../specs/011-universal-decomposition/spec.md). Code: `udecomp/`,
+standalone MIT, numpy and scipy only, no Blender, no GPU. Nothing in the pipeline imports it yet.
+
+| Module | Section | What it does |
+|---|---|---|
+| `synth.py`, `cases.py` | 10 | Samplers, the degradation of §10, slice silhouette rays; G1–G9, G5b, G5h (hexagon), B1–B10, B12 with fixed seeds |
+| `noise.py` | 2 | RANSAC planes, κ and σ_n, σ_i, crease weights, Poisson-disk thinning, inverse-depth bias, source confidence, fusion |
+| `kinematic.py` | 4 | Plücker scatter matrix, k, class, 2–3 candidate card families with a point-level check |
+| `profile.py` | 4 | r(z) bins, line / arc / cubic segments by description length |
+| `ngon.py` | 5 | Facet merge, axis point, harmonic (N, θ0), IRLS with one-sided rays, free-space violations |
+
+Tests: `tests/test_udecomp_synth.py`, `test_noise_model.py`, `test_kinematic.py`, `test_ngon_merge.py`,
+`test_udecomp_licences.py` (L1, L2), in the CI job `udecomp`. Patches come from the generator's labels: stage 2
+segmentation is a later spec, so these tests do not cover B11.
+
+### 13.1 Method changes found by the tests
+
+Each change below came from a test that failed with the revision 2 method. Each is a universal rule, not a tuned number.
+
+1. **κ uses each residual's own range factor, and planes need normal agreement.** §2 sets κ so that the median
+   predicted σ equals 1.4826 MAD of the plane residuals. That is exact only when g_i = (z/f)/max(sin β, 0.1) is
+   constant. We use u_i = d_i / g_i ~ N(0, κ²) and κ = 1.4826 MAD(u), with inliers re-selected per point
+   (|u_i| ≤ 3κ). The larger error was elsewhere. With a metric RANSAC band, each plane also took the edge band of
+   the neighbouring faces as "noise", and κ came out 39 % high (0.836 against 0.6). With the plane test
+   |n_i · n| ≥ 0.9 (the default `normal_threshold` of CGAL Efficient RANSAC; Schnabel et al. 2007), κ = 0.596.
+   The §2 rule then gives 0.599 on this box. Both agree once the inliers are right.
+2. **σ_n is the Rayleigh scale.** The angle between a noisy normal and the plane normal is Rayleigh(σ_n), so
+   σ_n = median(angle) / √(2 ln 2). 1.4826 MAD of an unsigned angle measures its spread, not σ_n.
+3. **The harmonic spectrum subtracts the coverage window.** W(m) is the spectrum of the point azimuths φ with the
+   same weights. A smooth revolve has α = φ, so S(m) ≤ W(m). An N-gon collapses α onto N directions, so S(N) stays
+   high whatever facets are missing. Faceted orders need S(m) − W(m) ≥ 3/√n_eff. N is the smallest such m within
+   3/√n_eff of the largest S; harmonics lose because noise damps S(m) like exp(−m²σ²/2). The revision 2 rule
+   ("smallest m with S ≥ 0.5 max S"), measured:
+
+   | Case | S(m) peaks | Revision 2 rule | Now |
+   |---|---|---|---|
+   | Octagon, 3 adjacent facets missing (G5b) | S(7) = 0.274, S(8) = 0.435 | **7** | 8 |
+   | Smooth dome, 50 % occluded | max S = 0.165, threshold 0.029 | **3** | ∞ |
+   | Octagon (G5), hexagon (G5h), smooth dome 20 % occluded | | 8, 6, ∞ | 8, 6, ∞ |
+
+   Not changed, but noted: the coverage normalisation u_i = 1/count(α bin) gives every sparse, noisy α bin the
+   weight of a whole facet, so S(8) of a full octagon is 0.43, not about 1. The detection still has a 10× margin.
+4. **Top-k candidates get a point-level check.** τ = 3 median σ_n is loose (9° at 3° noise). The revolve
+   hypothesis of a 10 % elliptic cylinder has RMS ε = 0.081 < τ = 0.157, so B3 has k = 2 and the normals alone
+   cannot reject the revolve. Each candidate is therefore also checked against the points: the band thickness of
+   the points about the candidate's surface, in the meridian plane (revolve), the cross-section plane (extrusion)
+   or the plane itself. It must be ≤ 1.5 σ̄ (§7). The band estimate takes the median of the per-window
+   1.4826 MAD about a local quadratic, in windows of radius 10 σ̄. A query-centred offset reads near zero inside a
+   filled region, which made the noise cube "consistent"; per-window spread does not. A region wider than the
+   window reads as about window / 2. Ranking: the primary class first, then consistent before inconsistent, then
+   by RMS ε. `low_confidence` is set when two consistent families are rivals, not special cases of each other
+   (prism ⊂ extrusion, ngon_revolve ⊂ sweep). Result: B3 → extrusion, revolve 3.3 σ; B4 → low confidence; G3 →
+   both (a true cylinder is both; MDL breaks the tie).
+5. **R(z) is piecewise linear between nodes.** The node spacing is max(2σ̄, height/100): the cap keeps the IRLS at
+   ≤ 101 unknowns. Linear interpolation means a bin need not be 2σ̄ wide on steep parts. R stays linear in the
+   nodes, so each IRLS step solves a small banded system, plus a 1e-6 second-difference ridge for nodes without data.
+6. **The one-sided ray loss helps only against gross clutter.** At 5σ, Cauchy(3σ) and Huber(1.345σ) give almost the
+   same weight (0.26 and 0.27). With 30 % of rays pushed 5σ out, both grew R by 8 mm. At 20σ, one-sided grew R by
+   2.7 mm and Huber by 8.2 mm. On B5 (a wire 2 cm = 2σ outside) both are equal, because the wire is too close to
+   matter: θ0 moved 0.003° and R(z) 3 mm.
+7. **One plane cannot identify a depth bias.** On a plane, 1/z is exactly linear in the image coordinates, so
+   wall-only anchors let `b + c x + d y` absorb any bias. The B10 fixture has a ground plane too. On real data,
+   fit the bias model only when the anchors are not all on one plane (stage 1c rule).
+
+### 13.2 Measured on the synthetic suite (σ = 1 cm, 3° normals, 2 % outliers, 20 % occlusion)
+
+| Check | Result | Pass rule |
+|---|---|---|
+| κ (true 0.6 px) | 0.596 | ±10 % |
+| B10 learned-depth wall, plane residual | 5.5 cm raw → 1.8 cm corrected (noise 2 cm) | ≤ 1.5 × noise |
+| G5 octagon: θ0 spectrum / IRLS, R(z) RMS | 0.18° / 0.001°, 2.4 mm | ≤ 1°, ≤ 1.5σ |
+| G5b, 3 facets missing | 0.04° / 0.007°, 2.3 mm | ≤ 1.5°, ≤ 1.5σ |
+| G5h hexagon | 0.06° / 0.012°, 3.1 mm | ≤ 1°, ≤ 1.5σ |
+| G4 profile | line, cubic, cubic, line; 1.1σ point residual | ≥ 3 segments, ≤ 1.5σ |
+| G7 helix pitch | 2.98 m per turn | ±2 % of 3 m |
+| B9 proposal R + 30 cm | 100 % of rays violate free space (fit 0.4 %) | > 5 % |
+
+The G4 profile has no data on the lower bulb, whose normals face down (unseen by design). Across that gap the
+extrapolated segment is up to 0.5 m wrong. Stage 5 must score r(z) only where it has bins, or carry the gap as
+`unobserved`.
+
+### 13.3 Not in this spec
+
+Stage 2 segmentation (B11), the multi-view evidence renderer, arrays (G6 counts, B8), MDL (G9 mesh, B1, B13),
+the repair tree (B6, B7), build and watertight fallback (G8 joins, G10). These cases are generated and checked by
+`tests/test_udecomp_synth.py` and listed there as pending.
+
+Open questions added for reviewers:
+
+5. Should the Cauchy scale for silhouette gaps be smaller (for example 1.5σ), so the one-sided loss differs from
+   Huber at the 3–6σ clutter that cables and light strings make?
+6. Should the coverage normalisation of the spectrum count points per facet-sized α window instead of per 1° bin?
+
+## Sources
+
+- LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
+- SOLD2 in Kornia (MIT): https://kornia.readthedocs.io/en/latest/models/sold2.html
+- SOLD2 weights (MIT): https://huggingface.co/kornia/sold2
+- DeepLSD mirror listing MIT: https://gitee.com/atari/DeepLSD
+- DeepLSD paper (feeds a handcrafted detector): https://arxiv.org/abs/2212.07766
+- MIT LSD reimplementation noting the original is AGPL: https://github.com/hdkai/line-segment-detector
+- GlueStick repository (MIT code, SuperPoint backbone non-commercial): https://github.com/cvg/GlueStick
+- SuperPoint licence (non-commercial): https://huggingface.co/magic-leap-community/superpoint/blob/783ea422d2a67422cf70e073134eb49444aab419/LICENSE
+- Glue Factory (Apache-2.0, open SuperPoint variant): https://github.com/cvg/glue-factory
+- MapAnything Apache-2.0 weights: https://huggingface.co/facebook/map-anything-apache
+- MapAnything default weights (CC-BY-NC-4.0): https://huggingface.co/facebook/map-anything
+- CGAL Shape Detection reference (GPL): https://doc.cgal.org/6.2/Shape_detection/group__PkgShapeDetectionRef.html
+- pyransac3d (Apache 2.0): https://pypi.org/project/pyransac3d
+- SuperDec project page (ICCV 2025): https://super-dec.github.io
+- SuperDec code, MIT: https://github.com/elisabettafedele/superdec/blob/main/LICENSE
+- ShapeNet terms of use (non-commercial research and educational use): https://huggingface.co/datasets/ShapeNet/ShapeNetCore
+- COLMAP licence (BSD-3-Clause): https://github.com/colmap/colmap/blob/main/LICENSE
+- Open3D licence (MIT): https://github.com/isl-org/Open3D/blob/main/LICENSE
+- gsplat licence (Apache-2.0): https://github.com/nerfstudio-project/gsplat/blob/main/LICENSE
+- QuadriFlow licence (BSD-3-Clause with enhancements clause): https://github.com/hjwdzh/QuadriFlow/blob/master/LICENSE.txt
+- Point2CAD repository (CC-BY-NC 4.0): https://github.com/prs-eth/point2cad
+- CAD-Recode dataset (CC-BY-NC-4.0): https://huggingface.co/datasets/filapro/cad-recode-v1.5
+- PartField licence via the OmniPart NOTICE: https://huggingface.co/spaces/omnipart/OmniPart/commit/8bdacdcc646be686aa701d4b59a1718868b4e25f
+- Kinematic surfaces: H. Pottmann, T. Randrup, "Rotational and helical surface approximation for
+  reverse engineering", Computing 60 (1998); H. Pottmann et al., "Line geometry for 3D shape
+  understanding and reconstruction", ECCV 2004.

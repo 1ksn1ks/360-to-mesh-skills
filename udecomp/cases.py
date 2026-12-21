@@ -1,0 +1,321 @@
+"""The synthetic cases of section 10 of docs/research/universal-decomposition.md, with fixed seeds.
+
+    from udecomp import cases
+    cloud = cases.make("G5")             # default sigma 1 cm
+    cloud = cases.make("G5", sigma=0.02)
+
+CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
+Stage 3 cases are asserted now (Spec 011). Cases owned by later stages are generated and sanity-checked by
+tests/test_udecomp_synth.py and listed as pending, so a later spec only has to add the assertions.
+"""
+import math
+
+import numpy as np
+
+from . import synth as S
+
+
+def _rng(seed):
+    return np.random.default_rng(seed)
+
+
+# ----------------------------------------------------------------------------- known-good
+
+def g1(sigma=S.SIGMA, seed=101, h=S.H, skip=(), smooth_w=0.0, src="mvs"):
+    rng = _rng(seed)
+    p = S.Parts()
+    yaw = math.radians(17.0)
+    S.sample_box(p, (4.0, 3.0, 2.5), h, rng, yaw=yaw, skip=skip, smooth_w=smooth_w)
+    return S.finalize(p, rng, sigma=sigma, src=src,
+                      gt={"family": "prism", "size": [4.0, 3.0, 2.5], "yaw": yaw, "faces": "0..5 = +x -x +y -y +z -z",
+                          "unobserved": list(skip)})
+
+
+GABLE = [(-4.0, 0.0), (4.0, 0.0), (4.0, 3.5), (0.0, 6.0), (-4.0, 3.5)]
+
+
+def g2(sigma=S.SIGMA, seed=102, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    frame = np.column_stack([[0, 1.0, 0], [0, 0, 1.0], [1.0, 0, 0]])     # u = Y, v = Z, extrusion along X
+    S.sample_extrusion(p, GABLE, 12.0, h, rng, frame=frame, origin=(-6.0, 0, 0))
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": "extrusion", "outline_yz": GABLE, "length": 12.0, "direction": [1.0, 0, 0],
+                          "sides": "0..4 (edge i -> i+1), caps 5, 6"})
+
+
+def g3(sigma=S.SIGMA, seed=103, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_ellipse_cylinder(p, 1.0, 1.0, 3.0, h, rng)
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": ["extrusion", "ngon_revolve"], "radius": 1.0, "axis_point": [0, 0, 0],
+                          "axis_dir": [0, 0, 1.0], "parts": "0 side, 1 top"})
+
+
+def g4(sigma=S.SIGMA, seed=104, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_revolve(p, S.onion_profile, *S.ONION_Z, h, rng)
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": "ngon_revolve", "N": math.inf, "axis_point": [0, 0, 0], "axis_dir": [0, 0, 1.0],
+                          "profile": "synth.onion_profile", "min_segments": 3})
+
+
+def g5(sigma=S.SIGMA, seed=105, h=S.H, missing=(), extra=None, N=8, theta0_deg=10.0):
+    rng = _rng(seed)
+    p = S.Parts()
+    th = math.radians(theta0_deg)
+    S.sample_revolve(p, S.onion_profile, *S.ONION_Z, h, rng, N=N, theta0=th, missing=missing)
+    return S.finalize(p, rng, sigma=sigma, extra=extra,
+                      gt={"family": "ngon_revolve", "N": N, "theta0": th, "axis_point": [0, 0, 0],
+                          "axis_dir": [0, 0, 1.0], "missing_facets": list(missing), "facets": "label k = facet k"})
+
+
+def g5b(sigma=S.SIGMA, seed=1052, h=S.H):
+    return g5(sigma=sigma, seed=seed, h=h, missing=(3, 4, 5))
+
+
+def g5h(sigma=S.SIGMA, seed=1056, h=S.H):
+    """Hexagonal onion dome, theta0 25 deg (the N = 6 row of the section 5 numerical check)."""
+    return g5(sigma=sigma, seed=seed, h=h, N=6, theta0_deg=25.0)
+
+
+GATE_SPACING = 0.12
+GATE_BARS = 14
+
+
+def gate(sigma=S.SIGMA, seed=106, h=S.H, missing=()):
+    rng = _rng(seed)
+    p = S.Parts()
+    x0 = 0.0
+    xs = x0 + GATE_SPACING * np.arange(GATE_BARS)
+    left, right = xs[0] - 0.06 - 0.2, xs[-1] + 0.06 + 0.2
+    S.sample_box(p, (0.4, 0.4, 2.0), h, rng, center=(left, 0, 0), label0=0, skip=(5,))
+    S.sample_box(p, (0.4, 0.4, 2.0), h, rng, center=(right, 0, 0), label0=6, skip=(5,))
+    rail_len = right - left - 0.4
+    S.sample_box(p, (rail_len, 0.06, 0.06), h, rng, center=(0.5 * (left + right), 0, 1.94), label0=12)
+    for j, x in enumerate(xs):
+        if j in missing:
+            continue
+        q = S.Parts()
+        S.sample_revolve(q, lambda z: np.full_like(z, 0.012), 0.0, 1.94, h, rng, center=(x, 0, 0))
+        P, Nn, _, _ = q.arrays()
+        p.add(P, Nn, 100 + j)
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": "array", "count": GATE_BARS, "spacing": GATE_SPACING, "bar_radius": 0.012,
+                          "bar_x": xs.tolist(), "missing": list(missing),
+                          "parts": "posts 0-5 and 6-11, rail 12-17, bar j = label 100 + j"})
+
+
+def g6(sigma=S.SIGMA, seed=106, h=S.H):
+    return gate(sigma=sigma, seed=seed, h=h)
+
+
+def g7(sigma=S.SIGMA, seed=107, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_helix_tube(p, 1.2, 3.0, 2.0, 0.025, h, rng)
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"family": "sweep", "pitch_turn": 3.0, "radius": 1.2, "tube": 0.025,
+                          "axis_point": [0, 0, 0], "axis_dir": [0, 0, 1.0]})
+
+
+def g8(sigma=S.SIGMA, seed=108, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_box(p, (5.0, 5.0, 12.0), h, rng, label0=0, skip=(4, 5))
+    helm_th = math.radians(22.5)
+
+    def helm(z):
+        return 3.6 * (1 - (z - 12.0) / 6.0) + 0.05
+
+    S.sample_revolve(p, helm, 12.0, 18.0, h, rng, N=8, theta0=helm_th, label0=10)
+    frame0 = np.array([[0, 1.0, 0], [0, 0, 1.0], [1.0, 0, 0]]).T
+    dormer = [(-0.5, 0.0), (0.5, 0.0), (0.5, 0.6), (0.0, 1.0), (-0.5, 0.6)]
+    for d in range(4):
+        q = S.Parts()
+        R = S.rot_z(d * math.pi / 2)
+        S.sample_extrusion(q, dormer, 1.6, h, rng, frame=R @ frame0, origin=R @ np.array([2.2, 0, 12.6]),
+                           label0=30 + 10 * d, caps=True)
+        P, Nn, L, C = q.arrays()
+        z = P[:, 2]
+        rho = np.hypot(P[:, 0], P[:, 1])
+        inside = rho < S.ngon_rho(np.arctan2(P[:, 1], P[:, 0]), helm(z), 8, helm_th) - 1e-6
+        keep = ~inside & (L != 30 + 10 * d + 5)       # drop the buried inner cap and the part inside the helm
+        p.add(P[keep], Nn[keep], L[keep], C[keep])
+    return S.finalize(p, rng, sigma=sigma,
+                      gt={"parts": {"tower": "0-3 (prism walls)", "helm": "10-17 (ngon_revolve N=8)",
+                                    "dormers": "30+10d+0..6 (extrusion)"},
+                          "helm_N": 8, "helm_theta0": helm_th})
+
+
+def g9(sigma=S.SIGMA, seed=109, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_blob(p, h, rng)
+    return S.finalize(p, rng, sigma=sigma, gt={"family": ["mesh", "superquadric"]})
+
+
+# ----------------------------------------------------------------------------- known-bad
+
+def b1(sigma=S.SIGMA, seed=201, h=S.H):
+    rng = _rng(seed)
+    n = 20000
+    P = rng.uniform(-1.5, 1.5, size=(n, 3)) + np.array([0, 0, 1.5])
+    N = S.unit(rng.normal(size=(n, 3)))
+    return {"points": P, "normals": N, "normals_true": np.full((n, 3), np.nan), "labels": np.full(n, -1),
+            "sigma": np.full(n, sigma), "sigma_n": np.full(n, S.SIGMA_N), "src": np.array(["mvs"] * n),
+            "crease_dist": np.full(n, np.inf), "noise_offset": np.full(n, np.nan), "cap_dir": None,
+            "gt": {"family": None, "must": "no primitive"}}
+
+
+def b2(sigma=S.SIGMA, seed=202, h=S.H):
+    c = g1(sigma=sigma, seed=seed, h=h, skip=(0,))
+    c["gt"]["must"] = "prism with face +x flagged unobserved"
+    return c
+
+
+def b3(sigma=S.SIGMA, seed=203, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_ellipse_cylinder(p, 1.10, 1.00, 3.0, h, rng)
+    return S.finalize(p, rng, sigma=sigma, gt={"family": "extrusion", "semi_axes": [1.10, 1.00],
+                                               "must_not": "ngon_revolve"})
+
+
+def b4(sigma=0.08, seed=204, h=S.H):
+    c = b3(sigma=sigma, seed=seed, h=h)
+    c["gt"] = {"family": ["extrusion", "ngon_revolve"], "semi_axes": [1.10, 1.00], "must": "low confidence"}
+    return c
+
+
+def wire(h=S.H, seed=2051, offset=0.02, tube=0.003):
+    """A wavy cable 2 cm outside the G5 dome surface, loosely around the bulb (z = 2.4 + 0.3 sin 3 phi)."""
+    rng = _rng(seed)
+    n = 4000
+    phi = rng.uniform(0, 2 * math.pi, n)
+    z = 2.4 + 0.3 * np.sin(3 * phi)
+    rho = S.ngon_rho(phi, S.onion_profile(z), 8, math.radians(10.0)) + offset + tube
+    v = rng.uniform(0, 2 * math.pi, n)
+    radial = np.column_stack([np.cos(phi), np.sin(phi), np.zeros(n)])
+    P = rho[:, None] * radial + z[:, None] * np.array([0, 0, 1.0])
+    Nn = np.cos(v)[:, None] * radial + np.sin(v)[:, None] * np.array([0, 0, 1.0])
+    return P + tube * (Nn - radial), Nn
+
+
+def b5(sigma=S.SIGMA, seed=205, h=S.H):
+    P, N = wire(h=h)
+    c = g5(sigma=sigma, seed=seed, h=h, extra=(P, N, S.CLUTTER))
+    c["gt"]["wire"] = P
+    c["gt"]["must"] = "wire ignored, theta0 and R(z) unaffected"
+    return c
+
+
+def b6(sigma=S.SIGMA, seed=206, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    gap = 1.5 * sigma
+    S.sample_box(p, (2.0, 1.0, 0.2), h, rng, center=(-1.0 - gap / 2, 0, 0), label0=0, skip=(5,))
+    S.sample_box(p, (2.0, 1.0, 0.2), h, rng, center=(1.0 + gap / 2, 0, 0), label0=10, skip=(5,))
+    return S.finalize(p, rng, sigma=sigma, gt={"gap": gap, "must": "terminates, same result for every seed"})
+
+
+def b7(sigma=S.SIGMA, seed=207, h=S.H):
+    rng = _rng(seed)
+    p = S.Parts()
+    S.sample_revolve(p, lambda z: 2.0 * (1 - z / 4.0), 0.0, 3.95, h, rng)
+    return S.finalize(p, rng, sigma=sigma, gt={"family": "ngon_revolve", "N": math.inf,
+                                               "start": "prism", "max_actions": 2})
+
+
+def b8(sigma=S.SIGMA, seed=208, h=S.H):
+    c = gate(sigma=sigma, seed=seed, h=h, missing=(5, 6, 7))
+    c["gt"]["must"] = "array of 14 with a missing-member mask"
+    return c
+
+
+def b9(sigma=S.SIGMA, seed=209, h=S.H):
+    c = g4(sigma=sigma, seed=seed, h=h)
+    c["gt"]["proposal_dR"] = 0.30
+    c["gt"]["must"] = "oversized proposal rejected by free space"
+    return c
+
+
+def b10(seed=210, f=1000.0, W=1000, H=600, dist=30.0, yaw_deg=20.0, sigma_mvs=0.01, sigma_learned=0.02,
+        bow=0.01, scale=1.03, n_anchor=300, anchor_sigma=0.005, ground=5.0, max_depth=60.0):
+    """A 20 x 10 m wall 30 m from a pinhole camera, yawed 20 degrees, standing on the ground 5 m below the camera,
+    seen by clean MVS and by a learned depth source with a scale error and quadratic bowing in inverse depth
+    (1 % of the depth at the wall corners). The ground matters: on one plane, inverse depth is exactly linear in
+    the image coordinates, so wall-only anchors cannot tell a bias model from the scene. Returns depth maps (NaN
+    on sky), the wall mask and sparse anchors (wall and ground) with their true depth."""
+    rng = _rng(seed)
+    cx, cy = W / 2.0, H / 2.0
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    d = np.stack([(u - cx) / f, (v - cy) / f, np.ones_like(u)], -1)
+    y = math.radians(yaw_deg)
+    n = np.array([-math.sin(y), 0.0, -math.cos(y)])
+    C = np.array([0.0, 0.0, dist])
+    t = (n @ C) / (d @ n)
+    X = t[..., None] * d
+    e1 = np.array([math.cos(y), 0.0, -math.sin(y)])
+    s1 = (X - C) @ e1
+    s2 = X[..., 1] - C[1]
+    on = (np.abs(s1) <= 10.0) & (np.abs(s2) <= 5.0) & (t > 0)
+    tg = np.where(d[..., 1] > 1e-9, ground / np.where(d[..., 1] > 1e-9, d[..., 1], 1.0), np.inf)
+    gnd = ~on & (tg <= max_depth)
+    z = np.where(on, t, np.where(gnd, tg, np.nan))
+    hit = on | gnd
+    xh, yh = (u - cx) / cx, (v - cy) / cx
+    r2 = xh ** 2 + yh ** 2
+    r2c = float(np.nanmax(np.where(on, r2, np.nan)))     # bow measured at the wall corners
+    e = (bow / dist) / r2c
+    inv = scale / z + 0.0005 - e * r2 + rng.normal(size=z.shape) * sigma_learned / dist ** 2
+    learned = 1.0 / inv
+    mvs = z + rng.normal(size=z.shape) * sigma_mvs
+    idx = np.flatnonzero(hit.ravel())
+    pick = rng.choice(idx, n_anchor, replace=False)
+    anchors = {"pix": pick, "z": z.ravel()[pick] + rng.normal(size=n_anchor) * anchor_sigma}
+    return {"f": f, "cx": cx, "cy": cy, "W": W, "H": H, "xhat": xh, "yhat": yh, "z_true": z, "wall": on,
+            "depth": {"mvs": mvs, "learned": learned}, "anchors": anchors,
+            "gt": {"normal": n.tolist(), "offset": float(n @ C), "bow": bow, "scale": scale,
+                   "must": "bias removed, one plane"}}
+
+
+def b12(sigma=S.SIGMA, seed=212, h=S.H):
+    c = g1(sigma=sigma, seed=seed, h=h, smooth_w=1.5 * h, src="2dgs")
+    c["gt"]["must"] = "planes kept (k = 3) despite 2DGS-smoothed normals near creases"
+    c["gt"]["smooth_w"] = 1.5 * h
+    return c
+
+
+# ----------------------------------------------------------------------------- registry
+
+CASES = {
+    "G1": ("box 4 x 3 x 2.5 m, yaw 17 deg", g1, "tests/test_kinematic.py", 3),
+    "G2": ("gable house, pentagon 8 m, ridge 6 m, length 12 m", g2, "tests/test_kinematic.py", 3),
+    "G3": ("cylinder r 1 m, h 3 m", g3, "tests/test_kinematic.py", 3),
+    "G4": ("smooth onion dome (neck, bulb, spire)", g4, "tests/test_kinematic.py + test_ngon_merge.py", 3),
+    "G5": ("octagonal onion dome, N 8, theta0 10 deg", g5, "tests/test_ngon_merge.py", 3),
+    "G5b": ("G5 with 3 adjacent facets missing", g5b, "tests/test_ngon_merge.py", 3),
+    "G5h": ("hexagonal onion dome, N 6, theta0 25 deg", g5h, "tests/test_ngon_merge.py", 3),
+    "G6": ("gate: 2 posts, 14 bars r 12 mm at 120 mm, rail", g6, "tests/test_kinematic.py (bars); arrays: stage 4", 4),
+    "G7": ("helical handrail, pitch 3 m, radius 1.2 m, tube 25 mm", g7, "tests/test_kinematic.py", 3),
+    "G8": ("box tower + octagonal helm + 4 dormers", g8, "tests/test_kinematic.py (parts); joins: stage 6", 6),
+    "G9": ("organic blob, 12 Gaussian bumps", g9, "tests/test_kinematic.py (freeform); mesh: stage 5", 5),
+    "B1": ("uniform noise cloud in a 3 m cube", b1, "tests/test_kinematic.py (freeform); stage 5", 5),
+    "B2": ("G1 with face +x unobserved", b2, "tests/test_kinematic.py (faces); flag: stage 5", 5),
+    "B3": ("elliptic cylinder 1.10 / 1.00 m, sigma 1 cm", b3, "tests/test_kinematic.py", 3),
+    "B4": ("elliptic cylinder, sigma 8 cm", b4, "tests/test_kinematic.py", 3),
+    "B5": ("G5 + wavy wire 2 cm off the surface", b5, "tests/test_ngon_merge.py", 3),
+    "B6": ("two coplanar slabs, gap 1.5 sigma", b6, "repair tree: stage 8", 8),
+    "B7": ("cone, fit forced to start as prism", b7, "repair tree: stage 8", 8),
+    "B8": ("gate with 3 bars missing", b8, "arrays: stage 4", 4),
+    "B9": ("G4 + oversized proposal (R + 30 cm)", b9, "tests/test_ngon_merge.py (free-space rays); MDL: stage 5", 3),
+    "B10": ("wall seen by MVS and by bowed learned depth", b10, "tests/test_noise_model.py", 3),
+    "B12": ("G1 with 2DGS-smoothed normals near edges", b12, "tests/test_kinematic.py", 3),
+}
+
+
+def make(case_id, **kw):
+    return CASES[case_id][1](**kw)
