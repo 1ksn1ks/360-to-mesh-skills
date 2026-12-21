@@ -1,8 +1,9 @@
 # Universal decomposition: calibrated views → metric procedural mesh
 
-Status: architecture proposal, revision 4 · 2026-12-21. Revision 3 verifies the remaining licences
+Status: architecture proposal, revision 5 · 2026-12-21. Revision 3 verifies the remaining licences
 against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13). Revision 4 implements
-steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14).
+steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14). Revision 5 adds stage 2
+segmentation, parent-plane locking from repeated children and the repair tree as Spec 013 (§15).
 
 **Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
 normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
@@ -48,6 +49,16 @@ name parts, tag clutter and suggest splits; they never supply a number or choose
 | 3 | Silhouette term codes the observed contour; crease term is two-sided | §14.3 |
 | 4 | Arrays found from family-free descriptors; the base family is chosen on the pooled members | §14.4 |
 | 5 | `card.json` emitter and validator with locked welded seams and a manifold3d build block | §14.5 |
+
+### Changes in revision 5
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Section 3 affinity rewritten as log-odds: a 3D line or colour edge halves the odds, never cuts alone (B11) | §15.1, §15.3 |
+| 2 | Thin structures found by peeling linear points (a1D ≥ 0.5) after surface patches | §15.3 |
+| 3 | Patches to parts by local convexity (LCCP); tubes are whole parts | §15.3 |
+| 4 | Parent plane locked to a child array's support plane when MDL agrees | §15.3 |
+| 5 | Repair tree: family action refits all top-k families (B7 in 1 action); stop rules of §8 | §15.3 |
 
 ---
 
@@ -944,6 +955,158 @@ Open questions added for reviewers:
    genuine coverage is not under-counted?
 8. Should the lenient crease visibility come from a per-pixel depth slope instead of 5 % of the depth?
 
+## 15. Spec 013: segmentation, parent-plane locking and the repair tree (implemented)
+
+Spec: [specs/013-udecomp-seg-repair](../../specs/013-udecomp-seg-repair/spec.md). Code: `udecomp/segment.py`,
+`udecomp/coplanar.py`, `udecomp/repair.py`, `udecomp/pipeline.py`, plus part assembly in `udecomp/group.py`.
+MIT, numpy and scipy only. Up to Spec 012 every test cut the cloud into parts with the generator's labels.
+This spec removes that crutch, so the library goes from a raw scene cloud to a validated `card.json`.
+
+### 15.1 Root causes found before writing code
+
+1. **Section 3 cuts every painted line.** The affinity `a = exp(−θ²/2τ_n²) · exp(−Δc²/2τ_c²) · (1 − β L)` with
+   β = 0.5 and the rule "grow while a ≥ 0.5" cannot grow across any line crossing: with L = 1 it needs
+   exp(·) = 1, which noisy normals never give. So a soft line acts as a hard cut, and B11 fails by construction.
+   A chromaticity edge (a painted stripe is one) does the same through its Gaussian factor.
+2. **Normal-smoothness growing cannot see thin parts.** The gate bars (r = 12 mm) and the handrail tube
+   (r = 25 mm) are about the size of the noise (σ = 1 cm) and of the spacing (h = 2 cm). Neighbours 2 cm apart on
+   a 12 mm circle differ in normal by about 95°. Rabbani-style growing shatters them into strips or drops them.
+3. **Patches are not parts.** A box is 5 patches, an octagonal helm 8, a dormer 5–6. The existing grouping
+   (codirectional extrusion, N-gon facets, coaxial revolves) was fed hand-picked patch sets. Run over a whole
+   connected component, it mixes parts: the helm facets at 90° and 270° are perpendicular to a dormer axis.
+4. **The family ladder is too slow for B7.** Section 8 moves one rung per action (prism → extrusion → loft →
+   ngon_revolve). A cone that starts as a prism needs 3 actions, but B7 allows 2.
+5. **A noisy parent plane ignores its children.** Six window frames on a wall carry many clean, pooled
+   points. A wall seen only as a thin, noisy sliver gets its tilt from its own few points. GlobFit's
+   observation applies: a relation between parts removes degrees of freedom, and the better-observed side should
+   fix the worse one.
+
+### 15.2 Prior art (ideas only; licences read from the LICENSE files on 2026-12-21)
+
+| Work | What we take | Code licence |
+|---|---|---|
+| Rabbani, van den Heuvel and Vosselman 2006, smoothness-constrained region growing; PCL `RegionGrowing` | k-NN graph, neighbour normal test, curvature-free growing on surfaces | PCL: BSD (3-clause), `LICENSE.txt` and the `region_growing.h` header |
+| Stein, Schoeler, Papon and Wörgötter 2014, LCCP (local convexity); PCL `LCCPSegmentation` | Adjacent patches with a convex junction belong to one solid; a concave junction separates parts | PCL: BSD (3-clause), `lccp_segmentation.h` header |
+| Schnabel, Wahl and Klein 2007, efficient RANSAC | Peel off what is explained, then repeat on the rest | ideas only (pyransac3d Apache-2.0 and Open3D MIT, both verified in §9) |
+| Demantké, Mallet, David and Vallet 2011, dimensionality features | a1D = (σ1 − σ2)/σ1 of the local PCA marks linear structures | paper only |
+| Lafarge and Mallet 2012, creating large-scale city models from 3D point clouds | Planar, linear and scatter classes treated separately before fitting | paper only |
+| Attene, Falcidieno and Spagnuolo 2006, hierarchical fitting primitives | Merge or split only when the fit cost goes down | paper only |
+| Li et al. 2011 GlobFit; Pauly et al. 2008 regular structures | Parallel, coplanar and coaxial relations between parts, kept only when they pay for themselves | paper only |
+| scikit-learn `DBSCAN` and `KMeans` | Same connected-component and 2-means ideas, re-written with scipy | BSD-3-Clause, `COPYING` |
+| CGAL Shape Detection (region growing) | Not used: GPL, separate install only (§9) | GPL |
+
+No SAM, no learned segmenter, and no weights of any kind. Chromaticity and 3D lines are optional inputs.
+
+### 15.3 Method
+
+**Stage 2a. Surface patches with odds, not affinity** (fixes 15.1-1). Every edge i–j of the k = 12 nearest-neighbour graph,
+cut at 3 h, gets the log-odds that both points lie on one smooth surface:
+
+```
+log O_ij = log LR_θ + log LR_δ + L_ij · log(1 − β) + C_ij · log(1 − β)        grow if log O_ij ≥ 0
+LR_θ = Rayleigh(θ; s) / (sin θ / 2),   s² = σ_n,i² + σ_n,j²       same surface vs. any relative orientation
+LR_δ = N(δ; 0, σ_i² + σ_j²) / (1 / 2d_ij),   δ = (p_j − p_i) · n̄  same surface vs. anywhere within the edge
+```
+
+- A 3D line within 2 h of the edge (L_ij = 1) and a chromaticity jump above 3√2 σ_c (C_ij = 1) each multiply
+  the odds by 1 − β = 1/2. That is section 3's β, now as an odds factor.
+- At σ_n = 3° the normal alone stops growth at θ = 14.6°. A line drops that to 13.7°, a line and a colour
+  edge together to 12.8°. Pure noise exceeds 12.8° on 1.0 % of edges, so a painted stripe cannot cut a wall
+  that has many paths around it (B11). A real crease of ≥ 20° still cuts with or without the line, so the
+  section 3 hard-cut rule holds automatically.
+- Patches are the connected components of the accepted edges. That is order-free, so the result does not
+  depend on seeds (B6).
+- A patch needs ≥ 30 points (section 8, thin evidence). It must also span ≥ 6σ̄ in both in-plane directions
+  (2–98 % quantiles along its two main axes), the same rule as a planar leaf of the mesh proxy (§14.3).
+  Anything narrower cannot fix a normal from positions and goes back to the leftovers.
+
+**Stage 2b. Thin structures by peeling** (fixes 15.1-2).
+- On the leftover points only, a local PCA within the curve window r = BAND_WINDOW σ̄ = 10σ̄ (§13) marks a point
+  linear when a1D ≥ 0.5. At that value linear is the dimensionality argmax whatever the other two are, so the
+  neighbourhood is at least twice as long as it is wide.
+- Linear neighbours join under the same odds:
+  - LR on the angle between their axes, a Rayleigh with s from each PCA's axis error, √((λ2 + λ3)/(λ1 n)),
+    against sin θ on the half-sphere;
+  - an offset LR for the distance from each other's axis line, a Rayleigh with the tube's own spread against
+    uniform in the disc of radius d_ij.
+- T-junctions (a bar entering a rail) are not linear, so they never chain two structures.
+- Components with ≥ 30 points and a length of ≥ 6σ̄ become tube patches. The pass repeats on what is left until
+  it finds nothing, at most 3 times. With the bars peeled off, the rail becomes linear on the second pass.
+
+**Stage 2c. Patches to parts** (fixes 15.1-3). These rules are in `group.assemble`.
+- Adjacent patches (≥ 5 graph edges between them) join one part when their junction is convex: the median of
+  (n_i − n_j) · (p_i − p_j) over the joining edges is > 0 (LCCP). A concave junction separates parts: a dormer
+  on a roof, a rail entering a post, an onion bulb on its neck.
+- A tube patch is a whole thin part and never merges.
+- Curved parts on one axis then merge as in §14.4 (coaxial). N-gon parts merge only when they have the same N.
+- Each part then gets the existing grouping on its own patches only: codirectional extrusion, N-gon facets, or
+  a prism. Candidates are fitted on the part's points, and MDL picks (§14), as before.
+- 5 edges is far below a real seam (a 3 h seam carries about 18) and above stray links, because outliers stay
+  unassigned.
+
+**Stage 4b. Parent-plane lock from repeated children** (fixes 15.1-5). This is `coplanar.lock_parent`.
+- **Support plane.** A translational array's members are aligned and pooled (§14.4). The pooled base's face whose
+  normal is within τ of a parent face normal, and nearest to it, is the contact face. Its plane is fitted
+  through all members' points within 3σ̄ of that face. For an unseen contact face it comes from the members'
+  side faces, as in `fit_prism`. Its normal is made perpendicular to the lattice generator g, so the plane
+  contains the row.
+- **Proximity.** The parent must be adjacent: the members' contact faces lie within the parent's extent grown by
+  the member size.
+- **Locked model.** The parent face is rotated about n_parent × n_support onto the support normal and moved to the
+  support offset. The opposite face stays put, so the thickness absorbs the move.
+- **MDL test.** A locked plane no longer pays its own normal (2 angles) or offset (1 length), because the array
+  already codes them. The lock is kept only if
+  `DL(parent locked) − (2 log2(2πR/σ̄) + log2(R/σ̄)) ≤ DL(parent free)`.
+  A wrong support (a fence in front of the wall, a tilted row) loses thousands of bits in L_3D and is refused.
+- **Rotational arrays.** These lock the parent's axis instead, under the same test.
+
+**Stage 8. Repair tree** (section 8; fixes 15.1-4). This is `repair.repair`.
+- **Diagnosis** on a node's points against its model:
+  - *outliers*: d_i > 3σ_i;
+  - *protrusion*: connected components (radius 2 h) of outliers with ≥ 30 points;
+  - *two regimes*: 2-means on positions, seeded at the extremes of the main axis, both halves ≥ 30 points;
+  - *systematic*: the binned χ² of section 8 above its 0.99 quantile.
+- **Actions**, each evaluated as a refit:
+  - *child*: fit candidates on the largest protrusion and refit the node on the rest;
+  - *split*: the two halves, joined by a locked weld;
+  - *family*: refit every family that `fit.candidates` offers, kinematic top-k included, and MDL picks. The
+    section 8 ladder only breaks ties, so a cone reaches `ngon_revolve` in one action;
+  - *mesh*: the octree proxy.
+- **Stop rules** are those of section 8:
+  - accept an action only if −ΔDL ≥ max(30 bits, 0.02 DL_node);
+  - total DL strictly decreasing;
+  - depth ≤ 3, at most 3 accepted actions per leaf;
+  - tabu on (lineage, action);
+  - a cycle hash of the canonical card with parameters quantised to σ̄.
+- **Ties** break child, split, family, mesh. Every candidate list is sorted, so the tree is deterministic.
+- **Termination.** DL is bounded below and strictly decreasing over a finite move set, so the loop ends.
+
+**Pipeline.** `pipeline.run(cloud, lines=None, chroma=None, evidence=None)` runs:
+- segment, assemble;
+- candidates and MDL per part, all parts priced in the scene's R and L_out;
+- arrays (§14.4), parent lock, repair;
+- `card.make_card` and `card.validate_card`.
+
+With evidence it applies the per-part free-space reject (free space is free of every part). Per-part silhouette
+and crease terms need per-part attribution of image evidence, which comes with the real renderer (Spec 014).
+
+### 15.4 Tests (known-good and known-bad)
+
+| Test | Case | Must | Must not |
+|---|---|---|---|
+| `test_segment.py` | B11: flat wall, painted stripe reported as two 3D lines and as a chromaticity band | one patch covering ≥ 95 % of the wall | cut along the stripe |
+| | B11 controls: the same line on a 25° fold, and on a 10 cm step | two patches (line plus normal or depth jump) | stay one patch |
+| | G1, G2, G3, G4, G5, G7, G9, B4 (σ = 8 cm) | patch purity ≥ 0.95 against the generator labels; curved and noisy surfaces not over-segmented | split a smooth surface |
+| | G6 / B8 gate | 2 posts, 1 rail, every observed bar as its own tube | merge bars with the rail |
+| | B1 noise cube | no patch | invent a surface |
+| `test_parent_lock.py` | Wall seen as a thin noisy sliver plus 8 window frames in a row | locked plane within 0.5° and 1 cm of the truth, better than the free fit; lock kept by MDL | — |
+| | The same frames 0.5 m in front of the wall (a fence) | lock refused, parent unchanged | move the wall |
+| | A frame row tilted 10° off the wall | lock refused | tilt the wall |
+| `test_repair_e2e.py` | B7: cone forced to start as a prism | `ngon_revolve` N = ∞ in ≤ 2 accepted actions | break a stop rule |
+| | B6: two coplanar slabs, gap 1.5σ, 3 seeds | terminates within the limits; same part count and families for every seed; no repeated cycle hash | oscillate |
+| | Pure noise on a fitted plane | no action accepted (relative-gain stop) | split noise |
+| | End to end: G1, G8, B8 gate, wall with frames | from the raw cloud, without labels: prism; prism + N = 8 helm + dormers with locked welds; posts, rail and one array of 14 with mask [5, 6, 7]; wall locked; every card valid | read a label |
+
 ## Sources
 
 - LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
@@ -977,6 +1140,16 @@ Open questions added for reviewers:
 - Point2CAD repository (CC-BY-NC 4.0): https://github.com/prs-eth/point2cad
 - CAD-Recode dataset (CC-BY-NC-4.0): https://huggingface.co/datasets/filapro/cad-recode-v1.5
 - PartField licence via the OmniPart NOTICE: https://huggingface.co/spaces/omnipart/OmniPart/commit/8bdacdcc646be686aa701d4b59a1718868b4e25f
+- Rabbani, van den Heuvel and Vosselman 2006, Segmentation of point clouds using smoothness constraint, ISPRS Archives XXXVI-5
+- PCL licence (BSD): https://github.com/PointCloudLibrary/pcl/blob/master/LICENSE.txt
+- PCL region growing (Rabbani et al.): https://github.com/PointCloudLibrary/pcl/blob/master/segmentation/include/pcl/segmentation/region_growing.h
+- PCL LCCP (Stein et al.): https://github.com/PointCloudLibrary/pcl/blob/master/segmentation/include/pcl/segmentation/lccp_segmentation.h
+- Stein, Schoeler, Papon and Wörgötter 2014, Object partitioning using local convexity, CVPR
+- Schnabel, Wahl and Klein 2007, Efficient RANSAC for point-cloud shape detection, Computer Graphics Forum 26(2)
+- Demantké, Mallet, David and Vallet 2011, Dimensionality based scale selection in 3D lidar point clouds, ISPRS Archives XXXVIII-5/W12
+- Lafarge and Mallet 2012, Creating large-scale city models from 3D-point clouds: a robust approach with hybrid representation, IJCV 99
+- Attene, Falcidieno and Spagnuolo 2006, Hierarchical mesh segmentation based on fitting primitives, The Visual Computer 22
+- scikit-learn licence (BSD-3-Clause): https://github.com/scikit-learn/scikit-learn/blob/main/COPYING
 - Kinematic surfaces: H. Pottmann, T. Randrup, "Rotational and helical surface approximation for
   reverse engineering", Computing 60 (1998); H. Pottmann et al., "Line geometry for 3D shape
   understanding and reconstruction", ECCV 2004.
