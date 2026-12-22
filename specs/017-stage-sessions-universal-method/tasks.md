@@ -6,11 +6,11 @@
 
 ## Phase 2: Code (US1–US4)
 
-- [ ] T002 [US1–US3] `stage_sessions.py`: roles, `REQUIRED_SECTIONS`, general goals, new sections in `DEFAULT_STAGES`, `stage_prompt` adds missing ones
-- [ ] T003 [US4] `missing_sections`; tests known-good and known-bad in `tests/test_stage_sessions.py`; known-bad index row
+- [x] T002 [US1–US3] `stage_sessions.py`: roles, `REQUIRED_SECTIONS`, general goals, new sections in `DEFAULT_STAGES`, `stage_prompt` adds missing ones
+- [x] T003 [US4] `missing_sections`; tests known-good and known-bad in `tests/test_stage_sessions.py`; known-bad index row
 
 ## Phase 3: Checks and release
 
-- [ ] T004 Local: compile, tests, `research_first.py` self-test and range, prompt sizes in the research note; `edge_gate_mode` still `warn`
-- [ ] T005 Settings log row 128
+- [x] T004 Local: compile, tests, `research_first.py` self-test and range, prompt sizes in the research note; `edge_gate_mode` still `warn`
+- [x] T005 Settings log row 128
 - [ ] T006 Push, every CI job green, fast-forward `main`
