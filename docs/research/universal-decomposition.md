@@ -1,12 +1,15 @@
 # Universal decomposition: calibrated views → metric procedural mesh
 
-Status: architecture proposal, revision 7 · 2026-12-22. Revision 3 verifies the remaining licences
+Status: architecture proposal, revision 8 · 2026-12-22. Revision 3 verifies the remaining licences
 against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13). Revision 4 implements
 steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14). Revision 5 adds stage 2
 segmentation, parent-plane locking from repeated children and the repair tree as Spec 013 (§15). Revision 6
 adds the watertight manifold3d builder, the Blender 4.2 LTS bridge and the real-cloud CLI as Spec 014 (§16).
 Revision 7 adds the per-part multi-view renderer with evidence from photographs, the recess / opening repair,
-missing volumes from views and the cropped, seam-closed wrap as Spec 015 (§17).
+missing volumes from views and the cropped, seam-closed wrap as Spec 015 (§17). Revision 8 closes the
+open items of §17.6 as Spec 016 (§18): a gain stop on the recoded data, free space from visibility, photographs
+with real-world effects, a remeshing study, missing volumes in the part families, speed, and recesses in curved
+faces.
 
 **Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
 normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
@@ -1751,6 +1754,241 @@ reasons) and `wrap`.
    need the CI budget checked on real data.
 7. **Recesses in curved faces** use the best-fit plane of the empty area; they are untested.
 
+## 18. Spec 016: the open items of §17.6
+
+Spec 016 closes the seven items of §17.6. (1) A gain stop that judges a local feature on the data it recodes.
+(2) Free space from visibility as well as from the sky. (3) Synthetic photographs with texture, shadows, glass,
+foliage and exposure changes, with the evidence fixed where they break it. (4) A remeshing study against the
+unchanged σ̄ gate. (5) Missing volumes chosen among box, cylinder and gable prism by MDL. (6) Timings at
+150–300 views at 1024 px, with the bottleneck removed and results unchanged. (7) Recesses in curved faces. The
+core stays numpy + scipy.
+
+### 18.1 Root causes found before writing code
+
+1. **Rule 3 judges a local feature against the whole node.** `repair.py:383`
+   `need = max(GAIN_BITS, GAIN_REL * nd["dl"])` and `pipeline.py:128`
+   `need = max(RP.GAIN_BITS, RP.GAIN_REL * old)` apply 2 % of the DL of the *whole* node to every action. A cutter
+   changes the code of the points in its own reach only. In the 6 m wall the niche saves 19,230 bits (a
+   likelihood ratio of 2^19230) and is refused because it needs 25,830 bits, 2 % of the 1.29 Mbit wall. The
+   2 % margin guards against gains that come from a misfit model (wrong noise level, slight bending), and such
+   gains grow with the number of points an action recodes, not with the size of the node.
+2. **Free space only from the sky.** `render.py:423` `free = (~hit & sky) if sky is not None else
+   np.zeros(hit.shape, bool)`. A view whose top 10 % holds data (indoors, a close-up, a drone looking down) has no
+   free space at all, although every pixel that sees a surface also sees the empty space in front of it. Through
+   an opening such a view sees ground, not sky, so the opening is never found there.
+   **The trap:** a z-buffer of the cloud is not visibility. Through a data hole (a dark or textureless patch with
+   no points) the nearest point along a ray may lie on a surface that this camera does not see: the back face of
+   the same wall, or ground behind it that other cameras reconstructed. Free space up to that point would cut
+   the wall at every data hole, the §17.1 item 6 failure in a new form.
+3. **Real-world photographs (measured, §18.5).** On the synthetic suite rendered with texture, a gradient sky
+   with clouds, cast shadows and exposure changes of ±35 % between frames, the free space, contours, recess
+   proposals and volumes keep their known-good results (G1 prism, W2 opening proposed, flat wall and data hole
+   untouched, V1 box accepted). Two effects do break the evidence:
+   - texture and shadow edges make 83–96 % of the edge samples (2–3 % without texture). They do not create
+     structure here, because they cost every candidate the same, but the crease term is diluted;
+   - **foliage with no points against the sky is an outline** (not free, not hit, not rendered) and becomes a
+     missing-volume box. MVS fails on foliage because it moves and is thin, not because it lacks texture, so
+     the outline is not evidence of a textureless solid.
+   A mirror (glass reflecting the sky, no points) on a solid is already safe: the hit mask holds *every* point
+   along the ray, back faces included, so the reflected sky is never free when anything behind it was
+   reconstructed (measured: 0 free pixels on the object, no proposal).
+4. **QuadriFlow cannot meet σ̄ by settings alone (measured, §18.5).** The wrap given to the remesher is the
+   σ̄-decimated mesh, so its faces already lie up to σ̄ from the level-set surface. A second tessellation with other
+   vertices, itself within σ̄ of the same surface, can lie up to 2σ̄ from the first. On the dome over 15 settings
+   (target F/4 … 4F, sharp on / off, shrinkwrap nearest or project) the wrap-to-remesh distance stays 0.012–0.028 m
+   > σ̄ = 0.01 m, while shrinkwrap makes the remesh-to-wrap distance 0.
+5. **Volumes are boxes.** `volumes.py:224` `box = oriented_box(X, vox)` is the only proposal, so a missing
+   cylinder is its bounding box, which leaves the outline at the corners in every view.
+6. **Cost grows with views × pixels, and V′ is not applied.** The profile of the 12-view opening (111 s at
+   320 × 240) puts 79 s in `mdl.view_bits`: every score splats the candidate into every view (`mdl.py:150`
+   `mask, zb = VW.splat(cam, Xs)`), with `np.minimum.at` (`views.py:76`, an unbuffered scatter) and a closing and a
+   hole fill over the whole image (`views.py:80`); `Difference` re-samples its base and re-evaluates every cutter
+   on every call (25 s in `_seg_dist2`). Samples grow with the square of the resolution and the calls with the
+   number of views. §17.3 says the MDL terms use the §6 subsample V′ (≤ 24 views, pairwise ≥ 15°), but
+   `cli.py:139` passes the whole 150–300 frame subset to the pipeline.
+7. **Recess in a curved face: a skin over the mouth and a shallow floor (measured).** `repair.py:234-235`
+   `c0 = S[idx].mean(0)` puts the cutter's start plane at the mean of the mouth samples, and `repair.py:259`
+   `Extrusion(c0 + margin * n, ...)` starts it 3σ̄ in front of that plane. On a convex face of radius r a mouth of
+   width w has sagitta s = r − √(r² − w²/4), and the mean of its samples lies about s/3 inside the outermost one.
+   With s/3 > 3σ̄ the cutter starts inside the wall. Measured on a cylinder r = 1.2 m with a 1.2 × 1.6 m niche
+   0.30 m deep: a 2.4 cm skin is left over the middle of the mouth, and the floor comes out 1.9 cm shallow,
+   because depth = median(−s) is measured from the curved surface and then laid off from the flat start plane.
+   At r = 2 m (s/3 = 3.1 cm ≈ 3σ̄) it passes by a margin of 1 mm. Rule 3 also refuses both (item 1).
+8. **Many views give wrong cards, not only slow ones (measured with the benchmark, item 6).** The W2 opening,
+   photographed by a ring at three elevations, gives the right card (the wall, one cutter) at 12 views and
+   320 × 240. At 150 views and 1024 × 768 it gives the wall, its cutter, three mesh parts and a volume. Two causes,
+   separated by two diagnostic runs:
+   - **Correlated views counted as independent evidence.** At 150 views and 320 × 240 the cut wall loses to a mesh
+     in the repair tree and no cutter is left. Views 2.4° apart see the same pixels of the same misfit, but each
+     view is charged L_free in full, so the view terms grow with the number of views while L_3D does not, and the
+     data-hugging mesh wins. §6 limits the MDL view terms to V′ (≤ 24 views pairwise ≥ 15°) for this reason, but
+     the pipeline scores with every view it is given (`cli.py:139` gives it the whole subset).
+   - **Outline specks next to the card become volumes.** At 12 views and 1024 × 768, two single-voxel boxes
+     (3 cm) at the wall's own corners are accepted (gains 1,054 and 221 bits against a 30-bit floor). Their
+     outline pixels lie next to the rendered wall. By the §17.3 attribution rule such pixels belong to the wall
+     (they are its misfit), and nothing smaller than 10h is ever added by the repair tree, but `volumes.propose`
+     uses every unexplained pixel as support and has no size floor.
+
+### 18.2 Prior art and licences (read from the LICENSE files on 2026-12-22)
+
+| Source | Licence (file read) | What we take |
+|---|---|---|
+| OctoMap (Hornung, Wurm et al. 2013) | New BSD, 3-clause (`octomap/LICENSE.txt` on `devel`, © 2009-2013 K.M. Wurm and A. Hornung, University of Freiburg) | **Idea only**: three states per cell, free / occupied / unknown; the cells along a sensor ray up to its endpoint are free, nothing beyond it, and unknown is never carved |
+| COLMAP PatchMatch stereo and fusion | BSD-3-Clause (`LICENSE` on `main`, © 2016 ETH Zurich and UNC Chapel Hill) | **Idea only**: photometric consistency is the zero-mean NCC of a patch warped by the plane of the point (the plane-induced homography); a point is visible in a view only where that consistency holds, which is what the fused cloud's visibility lists record |
+| Open3D `VoxelGrid.carve_depth_map`, `hidden_point_removal` | MIT (`LICENSE` on `main`, © 2018-2026 www.open3d.org) | **Idea only**: carve only in front of a depth map, never behind it. Katz's hidden-point removal needs a viewpoint outside the convex hull, so a z-buffer with back-face culling is used instead |
+| scikit-image `feature.match_template` | BSD-3-Clause (`LICENSE.txt` on `main`, © 2009-2022 the scikit-image team) | **Idea only**: zero-mean normalised cross-correlation of two patches |
+| geogram (Lévy, CVT remeshing) | BSD-3-Clause (`LICENSE` on `main`, © 2000-2022 Inria) | Researched as a free remesher; same discretisation bound as item 4; not added |
+| Instant Meshes (Jakob, Tarini, Panozzo, Sorkine-Hornung 2015) | BSD-3-Clause with an enhancements grant to the authors (`LICENSE.txt` on `master`) | Researched; QuadriFlow, which Blender ships, is its successor and is tested in its place |
+| QuadriFlow | BSD-3-Clause with the same enhancements grant (`LICENSE.txt` on `master`) | Run through Blender, as §17; settings and a shrinkwrap step tested |
+| QuadWild (Pietroni et al. 2021) | GPL-3.0 (`LICENSE` on `master` of nicopietroni/quadwild) | Researched; would only ever be called as a separately installed program; not added |
+| OpenVDB (Blender's voxel remesher) | Apache-2.0 (`LICENSE` on `master`) | Researched: a voxel remesh at voxel v deviates ≤ v/2, but gives triangles at the voxel size, not a coarse quad layout |
+| openMVS | AGPL-3.0 (`LICENSE` on `master`) | **Excluded** (AGPL); only the paper it builds on (Labatut et al. 2009) is cited |
+| Papers | — | Curless and Levoy 1996 (the space in front of an observed range surface is empty); Labatut, Pons and Keriven 2009 (free space along the line of sight from each camera to each point it saw); Kutulakos and Seitz 2000 (space carving by photo-consistency); Furukawa and Ponce 2010 (NCC photo-consistency, visibility needs texture); Hartley and Zisserman 2004 (plane-induced homography); Rissanen 1978, Grünwald 2007 (MDL; the relative margin) |
+
+Still excluded: SAM of any version, photo-projected texture baking, VLM-supplied metric numbers, nvdiffrast, Kaolin,
+2DGS, SuperPoint, GlueStick, LSD and openMVS (AGPL), city / GIS / OSM data.
+
+### 18.3 Method
+
+**Item 1. Rule 3 on the recoded data.** An action replaces the code of a set R of points (and of the view
+samples those points' surface makes). Model misfit can only change the bits of the data in R, by at most a
+fraction of them, so the relative margin is taken on the data the action recodes:
+
+  −ΔDL ≥ max(30 bits, 0.02 · DL_R),   DL_R = DL of the points in R under the node's current model, with its
+  free-space bits.
+
+ΔDL is the full change of the node's DL, every global term included (a cut that raises the tangential bits of
+every inlier pays for it). Only the margin is local. R per action:
+
+- recess: the node's points within the cutters' inlier band, sd_cutter(X) ≤ 3σ_i (inside the cutter or within
+  3σ of its boundary): the points whose residual can change, because a difference model equals its base outside
+  its cutters;
+- child: the protrusion's points; the rest keep the node's model;
+- split, family, mesh: every point (R = the node), which is the old rule 3;
+- `pipeline._absorb_recesses`: the absorbed parts plus the base's points within the cutter's band;
+- volumes: unchanged; `volumes.score_volume` already takes 2 % of the raw code of the outline samples the volume
+  explains.
+
+The 30-bit floor and the 0.02 constant are §8's. A flat wall and a data hole are still never proposed (the
+trigger needs positive evidence behind, §17.1 item 6), so the rule cannot cut them.
+
+**Item 2. Free space from visibility.** Per view, after the hit mask and the sky:
+
+1. **Front-facing z-buffer.** The surface points (≥ 3 neighbours within 2h) whose normal faces the camera,
+   n·(C − X) > 0, are splatted to a nearest-depth buffer. A back face can never be the visible surface. A min
+   filter over the point footprint (k = ⌈h·f/z⌉ px, the hit-mask closing) fills the gaps between samples with the
+   nearer depth, so a far point between near samples never shows through. D(p) is that depth, and its owner
+   point.
+2. **Visibility by photo-consistency.** A point X owning pixels in view k is *seen* in k only if the 7 × 7 patch
+   on X's tangent plane (1 px at X's depth in k, from X's normal) has zero-mean NCC ≥ τ with the same patch in a
+   reference view j where X is front-facing and owns its pixel. j is the view with the widest angle to k at X
+   among the 4 nearest views that are ≥ 5° and ≤ 60° away (a wider angle separates an occluder in front of X
+   more). Both patches must carry texture: patch variance above the noise, var > σ_pix² · χ²₄₈(0.9973) / 48 =
+   1.66 σ_pix², with σ_pix from the MAD of pixel differences. A uniform patch is noise and gives no decision.
+   τ = 3/√49 = 0.43, the 3σ significance of a correlation over 49 independent samples (the noise of the NCC
+   of two unrelated patches is 1/√n). A data hole fails this test: the patch in k shows the wall, not the
+   ground behind it.
+3. **Free depth.** F(p) = D(p) − tol(D) where the owner of p is seen in k, tol = 3σ̄ + 3 z/f (`render.depth_tol`);
+   F = ∞ on sky-free pixels; F = 0 elsewhere (unknown). The free-space tests read F, eroded by a min filter
+   over the disc of radius FREE_K σ_px = 2.1 px, which is exactly `free_dist > 3 σ_px` on the sky-only part.
+4. **Uses.** `mdl.view_bits`: a surface sample at depth z on pixel p violates free space when z < F_eroded(p)
+   (with sky only this is the old test). `repair._free_behind`: a sample lies in free space when z < F(p); it
+   is *see-through* only when F(p) is beyond the base's far side on that ray (the model's own back-face depth +
+   tol) or the pixel is sky-free. The recess / opening kind is decided by data behind against see-through, so
+   the free space in front of a niche floor supports the niche but never makes it an opening.
+   `volumes.propose`: a voxel is carved where z < F(p) (OctoMap: free only up to the endpoint).
+
+The observed contour stays the border of sky-free space: a depth step in the free-depth map is no silhouette
+of a part, and the silhouette term must not double-count it.
+
+**Item 3. Synthetic photographs with real-world effects** (`render.photograph`, test-only keywords): solid
+value-noise texture on world coordinates (the same in every view), a sky that varies with the ray's elevation
+plus clouds, cast shadows from a sun shadow map, glass regions that mirror the sky, foliage (a textured crown
+with see-through gaps, no points), and an exposure factor per frame. Fix for the failure of §18.1 item 3:
+
+- **A missing volume needs a reason to have no data.** MVS (§18.2, COLMAP / PMVS) reconstructs every static
+  surface that shows texture to more than one view. An outline whose pixels are mostly textured, by the same
+  patch-variance test as item 2 (var > 1.66 σ_pix²), had texture and still no points: it moves, or is thin or
+  transparent (foliage, people, water). It is refused with the reason recorded. "Mostly" is the majority rule
+  used elsewhere (recess support, view share): more than half of the outline's interior pixels, the interior
+  being the outline eroded by the patch radius so that its own silhouette edge does not count. A textureless
+  solid shows texture only along its creases, a band 7 px wide along lines, far less than half of its area
+  once it spans more than a few patches (14 px).
+- The texture edges are left in the crease term: they cost every candidate the same, and the known-good and
+  known-bad cases keep their results with them (§18.5).
+
+**Item 4. Remeshing against the unchanged gate.** The gate stays: kept only if closed, outward and within σ̄ of
+the wrap both ways. The study (§18.5) runs QuadriFlow at several targets and sharp settings, and a shrinkwrap
+(nearest surface point) of the result onto the wrap, on the dome wrap and on the undecimated level-set wrap.
+The remesher script gains `--shrinkwrap` (on by default: it can only lower the remesh-to-wrap distance). If
+no setting meets σ̄ both ways, the plain wrap stays, and that is the documented outcome.
+
+**Item 5. Missing volumes in the part families.** Each supported voxel component proposes, besides the oriented
+box:
+
+- an upright **cylinder** (`Revolve` with N = 0): centre and radius from the area of the voxel footprint, z range
+  from the voxels;
+- two **gable prisms** (`Extrusion` of a pentagon along one horizontal box axis, ridge along it): eave and ridge
+  heights from the voxel top heights across the width (least squares on a tent).
+
+All three are convex, so their silhouette is the convex hull of their projected vertices (64 rim points per circle
+for the cylinder): the same analytic mask as the box. Each is refined by the box's coordinate descent on the
+outline XOR (its own parameters, steps halving from the voxel size to max(1 px, σ̄)). MDL then picks among them
+with `score_volume` (L_family + L_params + L_sil + L_free + L_crease) and the §6 tie rule (within 30 bits the
+fewer parameters win), and the winner goes through the unchanged acceptance: ≥ 3 views pairwise ≥ 30°, the
+free-space backstop, rule 3 on the outline samples.
+
+**Item 6. Speed without changing results.** Every change must leave the card identical (byte for byte in the
+benchmark):
+
+- `views.splat`: the nearest depth by a sort and a first-of-run pick instead of `np.minimum.at`; the closing and
+  the hole fill on the bounding box of the projected samples plus a margin of closing + 1 px (outside it the mask
+  is empty and connected to the image border, so both operations give the same pixels);
+- `Model.sample` / `creases` memoised per (h, random state): the cached samples are returned and the random
+  generator is set to the state it would have after sampling, so every later draw is the same;
+- `Difference`: the base samples and the cutter distances are memoised the same way;
+- timings with `scripts/udecomp_bench_views.py` (W2 opening, 150 and 300 views at 1024 × 768).
+
+V′ (§6, §17.3) is applied in the pipeline, as a correctness fix (§18.1 item 8): pass 2, the repair tree, the
+recess trigger and the scoring of volumes use ≤ 24 views pairwise ≥ 15° (`views.select_views`). The visual-hull
+carving and the outline support of the volume search keep every view of the subset, because more views only
+tighten the hull, and the ≥ 3 views pairwise ≥ 30° gate already ignores neighbouring views. With ≤ 24 views
+pairwise ≥ 15° the cards do not change. Above that they change, and the change is the fix.
+
+**Volumes from unexplained outlines only (§18.1 item 8).** Outline pixels within ATTR_H h (back-projected at the
+card's depth) of the rendered card are attributed to the card, as every other observed sample is, so they no
+longer support a voxel. They still belong to the outline the box is refined against, so a missing part that
+touches the card can grow back to the contact. A proposal whose two largest extents are not both ≥ 10h is refused:
+10h is the smallest structure the repair tree adds (§8: recess area (10h)², a protrusion of 30 points ≈ 10h).
+
+**Item 7. Recesses in curved faces.** In the component's plane frame (origin c0, normal n), the cutter starts at
+the outermost mouth sample, t_s = max_j (S_j − c0)·n + 3σ̄, and ends at the floor measured along its own axis,
+t_f = median over the points behind of (X − c0)·n. Its length is t_s − t_f. For an opening it ends at the base's
+exit along −n from c0, plus 3σ̄. On a flat face t_s = 3σ̄ and t_f = −depth, which is the §17.3 cutter.
+
+### 18.4 Tests (known-good and known-bad)
+
+| Test file | Case | Must | Must not |
+|---|---|---|---|
+| `test_udecomp_recess.py` | W2 wide: the niche in a 6 m wall | one cutter, mouth within 2h + 3σ̄, depth within 3σ̄, need = 2 % of the recoded data | — |
+| | flat wall; data hole; data hole with scattered outliers behind | no cutter | a cutter |
+| | W3: cylinder r 1.2 m with a niche 1.2 × 1.6 × 0.3 m | one cutter that opens the whole mouth (no skin), floor within 3σ̄ | a skin over the mouth |
+| | W3 flat (no niche), W3 data hole | no cutter | a cutter |
+| `test_udecomp_freespace.py` (new) | pier opening, no sky in any view (backdrop and ground with points and texture) | free depth through the opening; the wall cut through (repair) | free space on the wall |
+| | the same pier with a textureless data hole, ground and back face behind | no free depth on the wall, no cutter | free space through the data hole |
+| | a niche seen without sky | free in front of the floor, kind recess | an opening |
+| | G1 with sky | the same free pixels as before (sky-only part unchanged) | — |
+| `test_udecomp_photo_effects.py` (new) | G1, W2 opening / flat / hole, V1 under texture, gradient sky and clouds, shadows, exposure ±35 %, all together | G1 prism; opening cut; V1 box | free space on the object beyond the silhouette band; a cutter on flat / hole |
+| | glass reflecting the sky over a data hole | no free space, no cutter | an opening |
+| | foliage crown with no points against the sky | refused: textured outline | a volume |
+| `test_udecomp_volumes.py` (+) | V2: G1 + an unpointed cylinder, 12 views | a cylinder (Revolve N = 0), axis and radius within the face bound | a box |
+| | V2 in 2 views; 3 views within 20° | refused | a volume |
+| | V1 box | still a box | — |
+| `test_udecomp_blender.py` (+) | remesh study rows | the gate unchanged; kept only if within σ̄ both ways | an open or distant mesh kept |
+| `scripts/udecomp_bench_views.py` | W2 opening, 12 / 150 / 300 views | timings before and after; the same card digest | a changed card |
+| `test_udecomp_views_scale.py` (new) | W2 opening, 150 ring views at 3 elevations (known-bad from the benchmark) | the wall and one cutter; MDL on V′ (≤ 24 views) | a mesh wall, a volume |
+| | W2 opening at 1024 × 768 (volume search only) | no volume | single-voxel boxes at the card's corners |
+
 ## Sources
 
 - LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
@@ -1816,3 +2054,21 @@ reasons) and `wrap`.
 - Huang, Zhou, Nießner, Shewchuk and Guibas 2018, QuadriFlow: a scalable and robust method for quadrangulation, Computer Graphics Forum 37(5)
 - Canny 1986, A computational approach to edge detection, IEEE TPAMI 8(6)
 - Dempster, Laird and Rubin 1977, Maximum likelihood from incomplete data via the EM algorithm, JRSS B 39(1)
+- OctoMap licence (New BSD): https://github.com/OctoMap/octomap/blob/devel/octomap/LICENSE.txt
+- Hornung, Wurm, Bennewitz, Stachniss and Burgard 2013, OctoMap: an efficient probabilistic 3D mapping framework based on octrees, Autonomous Robots 34(3)
+- COLMAP licence file (BSD-3-Clause): https://github.com/colmap/colmap/blob/main/LICENSE
+- Schönberger, Zheng, Pollefeys and Frahm 2016, Pixelwise view selection for unstructured multi-view stereo, ECCV
+- scikit-image match_template (NCC): https://scikit-image.org/docs/stable/api/skimage.feature.html#skimage.feature.match_template
+- geogram licence (BSD-3-Clause): https://github.com/BrunoLevy/geogram/blob/main/LICENSE
+- Instant Meshes licence (BSD-3-Clause with enhancements grant): https://github.com/wjakob/instant-meshes/blob/master/LICENSE.txt
+- QuadWild licence (GPL-3.0): https://github.com/nicopietroni/quadwild/blob/master/LICENSE
+- OpenVDB licence (Apache-2.0): https://github.com/AcademySoftwareFoundation/openvdb/blob/master/LICENSE
+- openMVS licence (AGPL-3.0, excluded): https://github.com/cdcseacave/openMVS/blob/master/LICENSE
+- Curless and Levoy 1996, A volumetric method for building complex models from range images, SIGGRAPH
+- Labatut, Pons and Keriven 2009, Robust and efficient surface reconstruction from range data, Computer Graphics Forum 28(8)
+- Kutulakos and Seitz 2000, A theory of shape by space carving, IJCV 38(3)
+- Furukawa and Ponce 2010, Accurate, dense, and robust multiview stereopsis, IEEE TPAMI 32(8)
+- Katz, Tal and Basri 2007, Direct visibility of point sets, SIGGRAPH
+- Hartley and Zisserman 2004, Multiple View Geometry in Computer Vision, 2nd ed., Cambridge University Press
+- Jakob, Tarini, Panozzo and Sorkine-Hornung 2015, Instant field-aligned meshes, SIGGRAPH Asia
+- Pietroni, Nuvoli, Alderighi, Cignoni and Tarini 2021, Reliable feature-line driven quad-remeshing, SIGGRAPH
