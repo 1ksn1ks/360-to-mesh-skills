@@ -95,6 +95,22 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - Ignore shadows, stains and lighting; they never become geometry or asymmetry. Symmetric parameters are always tied; an asymmetry needs a photo reason in `ASYMMETRIC`.
 - A simple volume uses the standard names (`yaw ox oy hu hv ze zr ov og rt`, references/model-format.md), so Stage 1 builds its shell straight from `params.json` with `roof_kit.from_planefit` and never retypes a number.
 
+## 4b. Per-part fit (every part whose size source is `fit`)
+- Write `wiki/<id>/scripts/planefit/<part>.py` in the model format, with `part_of(name)` returning the PARTS.md id.
+  Initial values come from the cloud sections or the metric grid; bounds are what those readings allow. Every edge
+  exists for every parameter value: clamp, never drop (an edge that can vanish lets the fitter delete evidence).
+- Parent parameters are pinned (lo/hi within 2 %) to the parent's fitted values.
+- Fit only this part:
+  `pf_fit.py --model <part>.py --frames raw/frames.json --points raw/reconstruction/points.ply --ground ground.json
+   --out-dir work/planefit/<id>/<part> --only-frames <proof frames> --parts <part> --active <part params>
+   --radii 20,12,7,5,4 --push-blender`
+- Then score on frames the fit did NOT use (held-out): `--eval-only --only-frames <other frames that show the part>`.
+- Pass, per part: in `metrics.json` `parts[<part>]` the median is <= 4 px with >= 10 samples, in every proof frame
+  AND in every held-out frame that sees the part.
+- `BOUND` on a size = the part is absent or has another family: go back to PARTS.md. `BOUND` on a position = measure
+  it in the section, pin it, write why in HANDOFF, refit.
+- Never edit a threshold, a pinned parent value or another part's model to make this part pass.
+
 ## 5. Critic pass (after the numbers pass)
 Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.
 

@@ -7,6 +7,66 @@ description: Build a building live in Blender (MCP or script) in the exact 6-sta
 
 Prerequisites: a fitted shell ([`360-outline-fit`](../360-outline-fit/SKILL.md) for an exterior, [`360-interior`](../360-interior/SKILL.md) for a room) and wall-grid coordinates for openings ([`360-metric-grid`](../360-metric-grid/SKILL.md)). **The photos win over the brief** — never model what no photo shows. An empty `scene_type` is an exterior shell. Interior stage 1 is the inward room (floor, walls, ceiling), stage 3 is the ceiling unless the building is mixed and also has an exterior roof, and doors stay closed with swing recorded as metadata. Identical siblings still come from one `parts_lib` function. Shadows are never geometry. Materials stay measured PBR, never photo-projected.
 
+## Universal method (every kind of object)
+
+This method works for any object: buildings, towers, domes, gates, fences, bridges, monuments, statues, vehicles,
+furniture, rooms, plants. The six stages below keep their order, but read their names generally:
+1 Shell = main volumes · 2 Infill = openings and recesses · 3 Roof = covers and caps (roof, dome, lid, canopy, seat) ·
+4 Ends = secondary volumes (wings, annexes, bases, legs, plinths) · 5 Attachments = small attached and thin parts
+(pipes, rails, handles, lamps, ornaments) · 6 Walk-around.
+
+### A. Inventory first: `wiki/<id>/PARTS.md` (before any geometry)
+Write one row per part. Build nothing that has no row. A row with fewer than 2 proof frames is not built.
+
+| id | noun (what a stranger calls it) | parent | family | count | symmetry | held by | proof frames (>= 2, two of them >= 30 deg apart) | size source | status |
+|---|---|---|---|---|---|---|---|---|---|
+
+- Describe the object in words first: outer shape -> main volumes -> secondary volumes -> covers -> openings ->
+  attached parts -> thin parts -> repeated details -> organic parts. Every later number must map to a row.
+- `family` is exactly one of: prism, extrusion, revolve (N or round), sweep, loft, array(<base family>), thin,
+  organic. Pick it with this test, in at least 2 frames from different directions:
+  straight edges and fixed angles -> prism; one outline pushed along a direction -> extrusion; outline unchanged
+  around an axis -> revolve; constant section along a curved path -> sweep; section changes smoothly between known
+  sections -> loft; same part at a regular spacing or angle -> array; under ~3 px wide in most frames -> thin;
+  none of these -> organic.
+- `count` is counted by eye in the 2 clearest frames and then LOCKED. Write the two frame ids.
+- `size source` is exactly one of: `fit` (pf_fit), `cloud` (sections, ground only) or `ratio` (share of a measured
+  parent face, read from the metric grid in 2-3 frames, median). You NEVER type a size from looking at a photo.
+- Movable parts (doors, gates, lids, shutters) are modelled closed. Shadows, stains and paint are never geometry.
+- Not seen in any frame = not built. The photos win over the brief.
+- Proof frames: the top 3-5 from `pick_sides.py` / pf_fit selection for that part, sharp, unoccluded, close.
+
+### B. One part per session
+1. Read `HANDOFF.md` and `PARTS.md`. Take the first row whose status is not PASS, in this order: main volumes,
+   secondary volumes, covers, openings, attached, thin, repeated, organic. A child is never built before its parent.
+2. Before fitting, look at the part's cross-section in its closest proof frames. If its size runs to a bound in
+   every fit, it is absent or a different family: change the row, do not force the number.
+3. Write the part's parametric model and fit it (`360-outline-fit` "Per-part fit"). Anchor the part to its parent's
+   fitted numbers (its base on the parent's top, its back on the parent's face), never to a typed height.
+4. Build it in Blender only through a `scripts/parts_lib.py` function that takes the fitted `params.json` values.
+   Siblings and repeats call the same function. Name the object `<id>_<part>`.
+5. Run the QA of `360-visual-qa` for this part. Fix only this part. At most 3 fix rounds; then write the failure
+   to HANDOFF, set the row to `NEEDS_REVIEW`, and move to the next row.
+6. Save a new version through `save_new.py`. Update the row's status and HANDOFF. End the session.
+
+### C. Shape kinds
+- Prism / extrusion: corners are plane intersections, never free points. Mirror pairs share one parameter.
+- Revolve: fit the axis, then the radius profile r(z) from outlines in frames all around the axis
+  (`view_edges` in the model). Curved photo edges are short segments marked `EVIDENCE_ONLY`.
+- Thin: measure the width from photo profiles across the part (photo width / projected model width at a known
+  size), fix it at the median of clean frames, then fit only the axis. Never fit a width under ~2.5 px radius.
+  Pin both ends to the parts it joins.
+- Array: lock the count, build ONE base part, fit only total size and position, and add the end edge (the last
+  member's foot or edge) so a one-step shift costs something.
+- Openings and recesses: a real cut with real depth, placed from `openings.json` or the metric grid on the parent.
+- Organic: overall size and position fitted to the outline and the cloud box; inner form from a standard generator
+  for that class (tree generator, surface-grown ivy, leaf cards), never blobs or squashed spheres. A figure or
+  statue is a fitted block-out with relief detail; if blind naming (360-visual-qa) fails twice, set NEEDS_REVIEW.
+
+### D. HANDOFF.md between sessions (short)
+current version | current PARTS.md row | its fitted params file and frames used | QA verdict per finished row
+(PASS or the defect) | open fails with frame ids | exact next row. Nothing else carries over.
+
 ## Build live, one piece at a time
 **Start every building from an empty, unsaved scene**: `blender_client.py --reset` (the factory does it before each
 building), then open only this building's own `.blend`. A session reused from the previous building leaks its meshes

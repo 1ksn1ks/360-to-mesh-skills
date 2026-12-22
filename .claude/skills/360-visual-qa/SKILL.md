@@ -11,6 +11,51 @@ Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this af
 1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence. On every critic image, read **red** model edges, **cyan** photo lines and **magenta** unexplained lines. A magenta line is missing geometry (roof step, parapet, second volume, dormer) unless it is a shadow, a stain or an open door. Several volumes are several volumes, not one box.
 2. **In a straight-on eye-level close-up, would a stranger recognise it as the real thing?** If **NO → FAIL**, fix, and re-check **before saving**.
 
+## Part table (every part, before any verdict)
+Fill this per part. Every row names the frame id or QA image it looked at. "Looks good" is not an answer.
+
+| row | answer | evidence |
+|---|---|---|
+| Outline: same as the photo? where does it differ (side, roughly %)? | | sbs_<frame> |
+| Position relative to its parent and neighbours | | grid_/sbs_<frame> |
+| Size: per-part fit median px in proof AND held-out frames | | metrics.json |
+| Count: same number as the photo (and as PARTS.md)? | | <frame ids> |
+| Held: what holds it up, does it touch it? | | closeup_<part> |
+| Water / function: where does rain go; how does it open or work; movable parts closed? | | |
+| Siblings: identical to same-type siblings? if not, which frame proves the difference? | | |
+| Artefacts: floating, gaps, parts through parts, spikes, placeholder shapes, shadows built as geometry? | | |
+
+Write at least one concrete difference, or "none found in <frame ids>". Any "no", "unclear" or "doesn't" = FAIL.
+
+## Close-up rule for every part
+Straight-on, eye-level, <= 3 m, under sun + sky, plus the photo-matched view of each proof frame. Questions:
+(1) right place and size versus the photo; (2) would a stranger name the real thing (brick, tile, rail, leaf,
+wheel, cushion)? A placeholder never passes.
+
+## Checks that stop the builder approving its own work
+1. **Numbers first.** The verdict is read from `metrics.json`, `mesh_check` and `qa/line_edges.json`, never from
+   HANDOFF text. A part whose fit, mesh or edge result is missing or older than the newest `.blend` is not PASS.
+2. **Held-out frames.** Each part is scored on frames its fit did not use. Passing only the frames you looked at
+   is a FAIL.
+3. **Blind naming.** A fresh session with no HANDOFF, no PARTS.md and no file names gets only the part's close-up
+   and writes one noun. It must match the PARTS.md noun (same thing, synonyms allowed). A mismatch = FAIL.
+4. **Planted defects.** Before the first PASS on an object, and again every 5 parts, the reviewer gets copies of
+   the current version with ONE planted defect each, in random order with the real one: a part removed, a part
+   scaled by 1.2, a sibling moved, one array member missing. Every planted copy must be failed for the right reason.
+   If one is passed, all PASS verdicts of that reviewer on this object are void until it catches them.
+5. **Negative words.** If a review or HANDOFF line about a part contains a negative word (lumpy, blocky, fake, gap,
+   floating, sloppy, odd, crude, wrong, off) and that part is still marked PASS, the gate fails it. Fix now; never
+   log it as an open issue.
+6. **Inventory registry.** Every object maps to one PARTS.md row; instance count = row count; a row with
+   status PASS has its object. An object without a row is an invented part = FAIL.
+7. **Fresh re-review.** Every 5 parts, and at the end, a fresh session re-does the part table for the whole object
+   from new renders, trusting no earlier report. The object is DONE only after 3 clean reviews in a row with fresh
+   renders; the 3rd is in a fresh session. Any change resets the count to 0.
+8. **Never edit the judge.** Never edit thresholds, `factory.config.json` gate keys, `judge_exclude.json` (except
+   with a reason and a sentence, never below 3 frames) or another part's locked objects to pass.
+9. **Unexplained lines.** Run the edge gate in its configured mode for the stage that owns the part; a magenta line on
+   this part is missing geometry unless the part table names it as shadow, stain or paint with a frame id.
+
 ## Mandatory views
 - **Straight-on, eye-level close-ups of EVERY built part**: doors, windows, frames, lintels, sills, thresholds, plinths, curbs, gates, vents, gutters, downpipes, attachments. High drone angles hide top gaps, frame-to-wall gaps and floating slabs in shadow. Save as `qa/closeup_<part>.jpg`.
 - **Walk-around** at the end (`views.py`): **8+ views around, 2 from above, 1 low/interior pass**, saved as `qa/walk_*.jpg`. For hero buildings run the full **24 views, every 15°**, at ground eye level, every 6–8 m up the facade, eave, roof, 45° from above, straight top-down and a 0.3 m low pass, at two distances (whole building; 2–3 m close along walls and roof edges), with photo-vs-model comparisons where a photo exists.
