@@ -28,4 +28,4 @@
 ## Phase 7: CI and release
 
 - [x] T008 Licence rule L1 for Pillow; CI wiring; settings log row 126; note §17.5 / §17.6
-- [ ] T009 Push, all CI jobs green, fast-forward `main`, Ubuntu block
+- [x] T009 Push, all CI jobs green, fast-forward `main`, Ubuntu block (CI run 51069648525 9/9 green, main fast-forwarded to bea519b)
