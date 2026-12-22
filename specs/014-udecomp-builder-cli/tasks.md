@@ -26,4 +26,4 @@
 ## Phase 5: CI and release
 
 - [x] T008 Licence rule L1 for the optional import; CI jobs; settings log row 125; note section 16.5 measured
-- [ ] T009 Push, all CI jobs green, fast-forward `main`, Ubuntu block
+- [x] T009 Push, all CI jobs green, fast-forward `main`, Ubuntu block
