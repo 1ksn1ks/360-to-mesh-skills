@@ -1,6 +1,6 @@
 # Stage sessions carry the universal method and the review checks
 
-Status: method chosen
+Status: implemented on branch 017-stage-sessions-universal-method
 Fix attempts: 0
 
 ## 1. Root cause
@@ -99,6 +99,9 @@ the text it is given. Settings-log row 62 is the reason stage sessions exist: a 
     a card with no parts (exit 1, "no roof surface found"). `check_card_file` accepts it, and `card_check.py` has no
     part to compare. That works, but it checks nothing for such an object until the PARTS.md gate exists (later
     step 2).
+  - Section 4b writes per-part fits to `work/planefit/<id>/<part>/`. The stage's `fit` check reads only
+    `work/planefit/<id>/metrics.json` or a `metrics.json` inside the object's folder (`fit_metrics_files`). A
+    per-part pass in the factory is part of later step 2; this step leaves the check and its hint unchanged.
   - This step only delivers the text. Whether the worker follows it is checked by later steps: gate checks in
     `artifact_gate.py`, held-out frames, planted defects and blind naming.
 
@@ -117,5 +120,21 @@ Known-bad (must fail):
 - A build stage with one required section removed from its list: `missing_sections` names exactly that one.
 - A prompt with one required section's text cut out: `missing_sections(stage, prompt)` names it.
 - A required heading renamed in a SKILL.md (a temporary skills folder): the section is reported missing.
+
+Measured after the change (`stage_prompt`, empty object folder, characters):
+
+| stage | role | before | after | Universal | 4b | Part table | Close-up | Checks | Mandatory views |
+|---|---|---|---|---|---|---|---|---|---|
+| card | inventory | 3202 | 8541 | Y | - | - | - | - | - |
+| shell | build | 8515 | 18441 | Y | Y | Y | Y | Y | - |
+| infill | build | 3557 | 13500 | Y | Y | Y | Y | Y | - |
+| roof | build | 4639 | 14579 | Y | Y | Y | Y | Y | - |
+| ends | build | 2466 | 12381 | Y | Y | Y | Y | Y | - |
+| attachments | build | 3378 | 13385 | Y | Y | Y | Y | Y | - |
+| final | review | 2055 | 11595 | Y | - | Y | Y | Y | Y |
+
+The largest prompt is about 4.6k tokens (4 characters per token), against builder requests that already run at
+64k-234k tokens (row 63). A mutation check put the c9cb388 lists back into `DEFAULT_STAGES`, and the known-good test
+failed on the first stage.
 
 Heavy runs: none. These are text checks; GitHub CI runs them in the `checks` job.

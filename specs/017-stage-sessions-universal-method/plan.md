@@ -19,7 +19,7 @@ same or a higher level. The tests are plain functions run by `tests/test_stage_s
 | File | Change |
 |---|---|
 | `docs/research/stage-sessions-universal-method.md` (new) | Root cause (measured), prior art with licences, method, tests |
-| `.claude/skills/360-build-factory/scripts/stage_sessions.py` | Roles, `REQUIRED_SECTIONS`, `stage_role`, `required_sections`, `missing_sections`; general goals; the new sections in `DEFAULT_STAGES`; `stage_prompt` adds missing required sections; fit hint for parts outside the card |
+| `.claude/skills/360-build-factory/scripts/stage_sessions.py` | Roles, `REQUIRED_SECTIONS`, `stage_role`, `required_sections`, `missing_sections`; general goals; the new sections in `DEFAULT_STAGES`; `stage_prompt` adds missing required sections |
 | `tests/test_stage_sessions.py` | Known-good and known-bad tests |
 | `tests/known_bad/README.md` | Index row |
 | `docs/SETTINGS_AND_EXPERIMENTS_LOG.md` | Row 128 |

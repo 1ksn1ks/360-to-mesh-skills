@@ -5,7 +5,9 @@ A long single session fills its context with old logs and renders and starts to 
 entry 62). Here every stage is a separate one-shot agent call with fresh context. Only three files carry state
 from one session to the next: HANDOFF.md, structure.json and the latest critic log. Each prompt holds only the
 skill sections that stage needs (cut from the SKILL.md files by heading), and opens on the tight sbs crop and the
-critic log.
+critic log. Every stage has a role (inventory, build, review); REQUIRED_SECTIONS lists the universal method and the
+review checks each role must carry, and stage_prompt adds any a configured stage leaves out (missing_sections
+names them; docs/research/stage-sessions-universal-method.md).
 
 After each stage session the FACTORY (not the agent) runs that stage's checks:
   card        structure.json exists, parses and has the structure-card schema
@@ -40,34 +42,103 @@ import fit_diag  # noqa: E402
 STATE_FILE = "stage_state.json"
 CARRY = ("HANDOFF.md", "structure.json")
 
+# The spec 016 sections each role needs in its prompt (docs/research/stage-sessions-universal-method.md).
+# inventory = stage 0, build = stages 1-5, review = the walk-around. A stage names its role; an older config stage
+# without one is read from its checks (stage_role).
+UNIVERSAL = "360-staged-modelling#Universal method (every kind of object)"
+PER_PART_FIT = "360-outline-fit#4b. Per-part fit (every part whose size source is `fit`)"
+REVIEW = ("360-visual-qa#Part table (every part, before any verdict)", "360-visual-qa#Close-up rule for every part",
+          "360-visual-qa#Checks that stop the builder approving its own work")
+REQUIRED_SECTIONS = {
+    "inventory": (UNIVERSAL,),
+    "build": (UNIVERSAL, PER_PART_FIT) + REVIEW,
+    "review": (UNIVERSAL,) + REVIEW,
+}
+STAGES_6 = "360-staged-modelling#The 6 stages (strict order)"
+_ROWS = "Build only the PARTS.md rows of this kind, each anchored to its parent's fitted numbers, one part at a time. "
+
 DEFAULT_STAGES = [
-    {"name": "card", "goal": "Inventory and structure card: cross-sections of the cloud, the local ground, the "
-     "compass and neighbour check, then structure.json with structure_card.py. Do not build anything in Blender.",
-     "skills": ["360-outline-fit#1. Point-cloud cross-sections FIRST", "360-outline-fit#2. Per-building local ground plane",
-                "360-outline-fit#3. Compass & neighbor check (before building)", "360-outline-fit#1b. Structure card BEFORE model.py"],
+    {"name": "card", "role": "inventory",
+     "goal": "Stage 0 Inventory: describe the object in words, then write wiki/<id>/PARTS.md under the universal "
+     "method (one row per part: noun, parent, family, locked count, proof frames, size source). Then the "
+     "cross-sections of the cloud, the local ground and the compass and neighbour check. The structure card is used "
+     "only where the object has roofed volumes: run structure_card.py for structure.json either way; it holds those "
+     "volumes, and for an object without any it writes a card with no parts (exit 1, 'no roof surface found') and "
+     "PARTS.md alone is the inventory. Do not build anything in Blender.",
+     "skills": [UNIVERSAL, "360-outline-fit#1. Point-cloud cross-sections FIRST",
+                "360-outline-fit#2. Per-building local ground plane",
+                "360-outline-fit#3. Compass & neighbor check (before building)",
+                "360-outline-fit#1b. Structure card BEFORE model.py"],
      "checks": ["card"]},
-    {"name": "shell", "goal": "Outline fit from the approved card (model.py written by card_model.py from the card, "
-     "pf_fit.py, "
-     "pf_critic.py), then Stage 1 Shell built with roof_kit.from_card. Save a new version.",
-     "skills": ["360-outline-fit#4. Parametric outline fit", "360-outline-fit#5. Critic pass (after the numbers pass)",
-                "360-staged-modelling#The 6 stages (strict order)"],
+    {"name": "shell", "role": "build",
+     "goal": "Stage 1 Main volumes. " + _ROWS + "Fit each with pf_fit.py and pf_critic.py; roofed volumes on the "
+     "approved card come from it (model.py by card_model.py, built with roof_kit.from_card). Save a new version.",
+     "skills": [UNIVERSAL, "360-outline-fit#4. Parametric outline fit", PER_PART_FIT,
+                "360-outline-fit#5. Critic pass (after the numbers pass)", STAGES_6, *REVIEW],
      "checks": ["fit", "mesh", "card:shell", "edges"]},
-    {"name": "infill", "goal": "Stage 2 Infill: 1 m wall grids on every facade, then the openings from the grid. "
-     "Save a new version.", "skills": ["360-metric-grid", "360-staged-modelling#The 6 stages (strict order)"],
+    {"name": "infill", "role": "build",
+     "goal": "Stage 2 Openings and recesses. " + _ROWS + "Real cuts with real depth, placed from the 1 m metric grid "
+     "on the parent face. Save a new version.",
+     "skills": [UNIVERSAL, "360-metric-grid", STAGES_6, PER_PART_FIT, *REVIEW],
      "checks": ["mesh", "edges"]},
-    {"name": "roof", "goal": "Stage 3 Roof: overhangs, caps, trim, tiles or sheets on the card's roof. Save a new "
-     "version.", "skills": ["360-staged-modelling#The 6 stages (strict order)",
-                            "360-staged-modelling#Symmetry and shared parts"],
+    {"name": "roof", "role": "build",
+     "goal": "Stage 3 Covers and caps (roof, dome, lid, canopy, seat). " + _ROWS + "Covers of roofed volumes follow "
+     "the card. Save a new version.",
+     "skills": [UNIVERSAL, STAGES_6, "360-staged-modelling#Symmetry and shared parts", PER_PART_FIT, *REVIEW],
      "checks": ["fit", "mesh", "card:roof", "edges"]},
-    {"name": "ends", "goal": "Stage 4 Ends and attached structures (lean-tos, porches, steps). Save a new version.",
-     "skills": ["360-staged-modelling#The 6 stages (strict order)"], "checks": ["mesh", "edges"]},
-    {"name": "attachments", "goal": "Stage 5 Attachments (gutters, downpipes, railings) via the shared parts_lib, and "
-     "the measured materials. Save a new version.",
-     "skills": ["360-staged-modelling#The 6 stages (strict order)", "360-staged-modelling#Materials: measured sRGB, stored linear"],
+    {"name": "ends", "role": "build",
+     "goal": "Stage 4 Secondary volumes (wings, annexes, bases, legs, plinths). " + _ROWS + "Save a new version.",
+     "skills": [UNIVERSAL, STAGES_6, PER_PART_FIT, *REVIEW], "checks": ["mesh", "edges"]},
+    {"name": "attachments", "role": "build",
+     "goal": "Stage 5 Attachments and thin parts (small attached, thin and organic parts; a repeated row goes with "
+     "the stage of its base part). " + _ROWS + "Siblings through the shared parts_lib; then the measured materials. "
+     "Save a new version.",
+     "skills": [UNIVERSAL, STAGES_6, "360-staged-modelling#Materials: measured sRGB, stored linear", PER_PART_FIT,
+                *REVIEW],
      "checks": ["mesh", "edges"]},
-    {"name": "final", "goal": "Stage 6 Walk-around and final QA: sbs, close-ups, walk-around, HANDOFF.md, then the "
-     "artifact gate until it exits 0.", "skills": ["360-visual-qa"], "checks": ["gate"]},
+    {"name": "final", "role": "review",
+     "goal": "Stage 6 Walk-around and final QA: the part table for every PARTS.md row, close-ups, the walk-around, "
+     "HANDOFF.md, then the artifact gate until it exits 0.",
+     "skills": ["360-visual-qa", UNIVERSAL, *REVIEW, "360-visual-qa#Mandatory views"], "checks": ["gate"]},
 ]
+
+
+def stage_role(stage):
+    """inventory | build | review: the stage's own 'role', else from its checks (card -> inventory, gate -> review)."""
+    role = stage.get("role")
+    if role in REQUIRED_SECTIONS:
+        return role
+    checks = stage.get("checks") or []
+    if "card" in checks:
+        return "inventory"
+    if "gate" in checks:
+        return "review"
+    return "build"
+
+
+def required_sections(stage):
+    return REQUIRED_SECTIONS[stage_role(stage)]
+
+
+def prompt_sections(stage):
+    """The stage's own sections, then every required section it leaves out, each once."""
+    out = []
+    for spec in list(stage.get("skills") or []) + list(required_sections(stage)):
+        if spec not in out:
+            out.append(spec)
+    return out
+
+
+def missing_sections(stage, prompt=None, skills_dir=SKILLS):
+    """Required sections the stage leaves out: not in its skills list, not found in its SKILL.md, or (with a prompt)
+    whose text is not in that prompt. [] = the stage carries everything its role needs."""
+    have = stage.get("skills") or []
+    out = []
+    for spec in required_sections(stage):
+        text = skill_section(spec, skills_dir)
+        if spec not in have or text.startswith("(") or (prompt is not None and text not in prompt):
+            out.append(spec)
+    return out
 
 
 # ----------------------------------------------------------------------------- skill sections
@@ -354,7 +425,7 @@ def stage_prompt(header, stage, index, total, bdir, check_lines, failures=None, 
     sbs = newest(list((bdir / "qa").glob("sbs*")))
     log = critic_log(bdir)
     carry = [str(bdir / f) for f in CARRY if (bdir / f).is_file()]
-    sections = "\n\n".join(skill_section(s) for s in stage.get("skills") or [])
+    sections = "\n\n".join(skill_section(s) for s in prompt_sections(stage))
     fix = ""
     if failures:
         fix = ("\nREPAIR: the factory ran this stage's checks and they failed. Fix exactly these, nothing else:\n"

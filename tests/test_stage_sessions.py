@@ -189,6 +189,121 @@ def test_checker_kinds():
         assert not ok and "unknown check kind" in line
 
 
+# ----------------------------------------------------------------------------- spec 016 sections per stage role
+# docs/research/stage-sessions-universal-method.md. The stage lists as they were on main c9cb388: not one of their
+# prompts held the universal method, the per-part fit or the review checks (measured; real known-bad).
+C9CB388_STAGES = [
+    {"name": "card", "checks": ["card"], "skills": [
+        "360-outline-fit#1. Point-cloud cross-sections FIRST", "360-outline-fit#2. Per-building local ground plane",
+        "360-outline-fit#3. Compass & neighbor check (before building)", "360-outline-fit#1b. Structure card BEFORE model.py"]},
+    {"name": "shell", "checks": ["fit", "mesh", "card:shell", "edges"], "skills": [
+        "360-outline-fit#4. Parametric outline fit", "360-outline-fit#5. Critic pass (after the numbers pass)",
+        "360-staged-modelling#The 6 stages (strict order)"]},
+    {"name": "infill", "checks": ["mesh", "edges"],
+     "skills": ["360-metric-grid", "360-staged-modelling#The 6 stages (strict order)"]},
+    {"name": "roof", "checks": ["fit", "mesh", "card:roof", "edges"], "skills": [
+        "360-staged-modelling#The 6 stages (strict order)", "360-staged-modelling#Symmetry and shared parts"]},
+    {"name": "ends", "checks": ["mesh", "edges"], "skills": ["360-staged-modelling#The 6 stages (strict order)"]},
+    {"name": "attachments", "checks": ["mesh", "edges"], "skills": [
+        "360-staged-modelling#The 6 stages (strict order)", "360-staged-modelling#Materials: measured sRGB, stored linear"]},
+    {"name": "final", "checks": ["gate"], "skills": ["360-visual-qa"]},
+]
+BUILD_KINDS = {"shell": "Main volumes", "infill": "Openings and recesses", "roof": "Covers and caps",
+               "ends": "Secondary volumes", "attachments": "Attachments and thin parts"}
+BUILDING_ONLY_WORDS = ("facade", "gutter", "downpipe", "lean-to", "porch", "railing", "wall grid")
+
+
+def _bare_dir():
+    d = Path(tempfile.mkdtemp()) / "wiki" / "x01"
+    (d / "qa").mkdir(parents=True)
+    return d
+
+
+def test_every_stage_prompt_holds_the_sections_its_role_needs():
+    """Known-good: each default stage prompt holds the full text of every required section, resolved."""
+    b = _bare_dir()
+    roles = {}
+    for i, st in enumerate(ss.DEFAULT_STAGES, 1):
+        p = ss.stage_prompt("H", st, i, len(ss.DEFAULT_STAGES), b, [])
+        assert ss.missing_sections(st, p) == [], (st["name"], ss.missing_sections(st, p))
+        for spec in ss.required_sections(st):
+            assert ss.skill_section(spec) in p, (st["name"], spec)
+        assert "no section '" not in p and "no SKILL.md" not in p, st["name"]
+        assert ss.stage_role(dict(st, role=None)) == st["role"], st["name"]     # the checks agree with the role
+        roles[st["name"]] = st["role"]
+    assert roles == {"card": "inventory", "shell": "build", "infill": "build", "roof": "build", "ends": "build",
+                     "attachments": "build", "final": "review"}, roles
+    assert ss.PER_PART_FIT in ss.REQUIRED_SECTIONS["build"] and set(ss.REVIEW) <= set(ss.REQUIRED_SECTIONS["review"])
+    final = next(s for s in ss.DEFAULT_STAGES if s["name"] == "final")
+    assert "## Mandatory views" in ss.stage_prompt("H", final, 7, 7, b, [])
+
+
+def test_goals_use_the_general_wording():
+    """Known-good: stage 0 writes PARTS.md, the card only for roofed volumes; each build stage names its kind."""
+    by = {s["name"]: s for s in ss.DEFAULT_STAGES}
+    assert "PARTS.md" in by["card"]["goal"] and "roofed volumes" in by["card"]["goal"]
+    for name, kind in BUILD_KINDS.items():
+        g = by[name]["goal"]
+        assert kind in g and "PARTS.md rows of this kind" in g, (name, g)
+    assert "PARTS.md" in by["final"]["goal"] and "Walk-around" in by["final"]["goal"]
+    for st in ss.DEFAULT_STAGES:
+        low = st["goal"].lower()
+        assert not [w for w in BUILDING_ONLY_WORDS if w in low], (st["name"], st["goal"])
+    assert [s["name"] for s in ss.DEFAULT_STAGES] == [n for n, _t in ss.STAGE_MAX_TENTHS]   # resume keys unchanged
+
+
+def test_config_stage_without_the_sections_still_gets_them_once():
+    """Known-good: an older config stage with none of the sections gets every required one in its prompt, once."""
+    b = _bare_dir()
+    st = {"name": "custom", "checks": ["mesh"], "skills": ["360-metric-grid", ss.REVIEW[0]]}
+    assert ss.stage_role(st) == "build"
+    assert ss.missing_sections(st) == [s for s in ss.REQUIRED_SECTIONS["build"] if s != ss.REVIEW[0]]
+    p = ss.stage_prompt("H", st, 1, 1, b, [])
+    assert ss.missing_sections(dict(st, skills=ss.prompt_sections(st)), p) == []
+    for spec in ss.required_sections(st):
+        assert p.count(ss.skill_section(spec).splitlines()[0]) == 1, spec
+    assert p.index("# 360-metric-grid") < p.index("## Universal method"), "own sections first"
+
+
+def test_known_bad_c9cb388_stages_miss_the_new_sections():
+    """Known-bad (real, main c9cb388): the stage lists before this change carried none of the new sections; the
+    final stage's bare 360-visual-qa summary stops at the two-question rule, before the review checks."""
+    for st in C9CB388_STAGES:
+        old_prompt = "\n\n".join(ss.skill_section(s) for s in st["skills"])
+        miss = ss.missing_sections(st, old_prompt)
+        assert miss == list(ss.required_sections(st)), (st["name"], miss)
+        assert ss.UNIVERSAL in miss
+    final = C9CB388_STAGES[-1]
+    assert set(ss.REVIEW) <= set(ss.missing_sections(final)), ss.missing_sections(final)
+
+
+def test_known_bad_one_section_left_out_is_named():
+    """Known-bad: drop one required section from a stage list, or cut its text from the prompt: it is named."""
+    b = _bare_dir()
+    for i, st in enumerate(ss.DEFAULT_STAGES, 1):
+        p = ss.stage_prompt("H", st, i, 7, b, [])
+        for spec in ss.required_sections(st):
+            dropped = dict(st, skills=[s for s in st["skills"] if s != spec])
+            assert ss.missing_sections(dropped) == [spec], (st["name"], spec)
+            cut = p.replace(ss.skill_section(spec), "")
+            assert spec in ss.missing_sections(st, cut), (st["name"], spec)
+
+
+def test_known_bad_renamed_heading_is_missing():
+    """Known-bad: a required heading renamed in a SKILL.md is reported missing, not passed as '(no section)'."""
+    import shutil
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("360-staged-modelling", "360-outline-fit", "360-visual-qa", "360-metric-grid"):
+            (Path(d) / name).mkdir()
+            shutil.copy(ss.SKILLS / name / "SKILL.md", Path(d) / name / "SKILL.md")
+        final = next(s for s in ss.DEFAULT_STAGES if s["name"] == "final")
+        assert ss.missing_sections(final, skills_dir=d) == []
+        qa = Path(d) / "360-visual-qa" / "SKILL.md"
+        qa.write_text(qa.read_text(encoding="utf-8").replace("## Close-up rule for every part", "## Close-ups"),
+                      encoding="utf-8")
+        assert ss.missing_sections(final, skills_dir=d) == ["360-visual-qa#Close-up rule for every part"]
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     bad = 0
