@@ -5,8 +5,8 @@
     cloud = cases.make("G5", sigma=0.02)
 
 CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
-Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) are asserted now. Cases owned by stages 6 and 7
-(build, gate) are generated and sanity-checked by tests/test_udecomp_synth.py and listed as pending.
+Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) and 6 (Spec 014, build) are asserted now. Cases
+owned by stage 7 (gate) are generated and sanity-checked by tests/test_udecomp_synth.py and listed as pending.
 """
 import math
 
@@ -177,6 +177,19 @@ def g9(sigma=S.SIGMA, seed=109, h=S.H):
     p = S.Parts()
     S.sample_blob(p, h, rng)
     return S.finalize(p, rng, sigma=sigma, gt={"family": ["mesh", "superquadric"]})
+
+
+def g10(sigma=S.SIGMA, seed=110, h=S.H, radius=1.5):
+    """Open patch (section 10): a half-dome shell, hemisphere of radius 1.5 m with no base, seen only from outside.
+    Only the outer surface exists, so the wrap must close it as a thin shell, not as a membrane over the base."""
+    rng = _rng(seed)
+    p = S.Parts()
+    n = S._count(2 * math.pi * radius ** 2, h)
+    u = S.unit(rng.normal(size=(3 * n, 3)))
+    u = u[u[:, 2] >= 0][:n]
+    p.add(radius * u, u, 0)
+    return S.finalize(p, rng, sigma=sigma, gt={"family": "mesh (watertight wrap)", "radius": radius,
+                                              "open": "base (z = 0)"})
 
 
 # ----------------------------------------------------------------------------- known-bad
@@ -418,8 +431,9 @@ CASES = {
     "G6": ("gate: 2 posts, 14 bars r 12 mm at 120 mm, rail", g6, "tests/test_arrays.py (array); test_kinematic.py (bars)", 4),
     "G6r": ("ring of 12 pillars about a vertical axis, 2 missing", ring, "tests/test_arrays.py", 4),
     "G7": ("helical handrail, pitch 3 m, radius 1.2 m, tube 25 mm", g7, "tests/test_kinematic.py", 3),
-    "G8": ("box tower + octagonal helm + 4 dormers", g8, "tests/test_arrays.py (card, joins); build: stage 6", 6),
+    "G8": ("box tower + octagonal helm + 4 dormers", g8, "tests/test_arrays.py (card, joins); test_udecomp_build.py (watertight)", 6),
     "G9": ("organic blob, 12 Gaussian bumps", g9, "tests/test_mdl.py (mesh); test_kinematic.py (freeform)", 5),
+    "G10": ("open half-dome shell seen only from outside", g10, "tests/test_udecomp_build.py (watertight wrap)", 6),
     "B1": ("uniform noise cloud in a 3 m cube", b1, "tests/test_mdl.py (no primitive); test_kinematic.py", 5),
     "B2": ("G1 with face +x unobserved", b2, "tests/test_mdl.py (prism, face flagged); test_kinematic.py", 5),
     "B3": ("elliptic cylinder 1.10 / 1.00 m, sigma 1 cm", b3, "tests/test_kinematic.py", 3),

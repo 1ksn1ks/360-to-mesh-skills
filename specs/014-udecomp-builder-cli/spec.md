@@ -22,12 +22,12 @@ Research note: [docs/research/universal-decomposition.md](../../docs/research/un
 1. **Given** the G1 box card, **Then** one closed shell of 30 m³ with outward normals.
 2. **Given** the B8 gate card (array of 14 bars, missing [5, 6, 7]), **Then** exactly the 11 present bars are
    built, and every solid is watertight.
-3. **Given** the G8 card with the helm 1.5σ̄ above the tower, **Then** the weld closes the seam into one shell.
-   **Given** a dormer 10σ̄ away, **Then** the join is reported as not welded, and nothing moves.
+3. **Given** the G8 card with the helm 1.5σ̄ above the tower, **Then** a seam band closes it into one shell,
+   and no part moves. **Given** the helm 10σ̄ above the tower, **Then** the join is reported as not welded.
 4. **Given** the G8 raw cloud through `pipeline.run`, **Then** the built compound is watertight and every union
    join is welded or overlapping.
 5. **Given** the G10 half-dome seen only from outside, **Then** the wrap is one closed genus-0 shell that keeps
-   ≥ 95 % of the points within e + 3σ.
+   ≥ 95 % of the points within its offset + 3σ, with no membrane over the open base.
 6. **Given** a broken card (invalid, unknown family, NaN, mesh part without points, cutter in a union,
    degenerate part), **Then** a `BuildError` and no file.
 
@@ -54,7 +54,7 @@ Research note: [docs/research/universal-decomposition.md](../../docs/research/un
 ### Edge Cases
 
 - A gap above 3σ̄ is never welded: the join is reported, and the solids stay separate closed shells.
-- A child that is already welded to a parent is not moved for a second parent.
+- No part ever moves: a part held by two parents keeps both seams.
 - Roughness and metallic are not measured by a point cloud, so they are written as labelled defaults.
 - Per-part silhouettes and creases on real images, and recess repairs, are Spec 015.
 

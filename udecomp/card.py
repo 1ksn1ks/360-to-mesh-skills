@@ -7,7 +7,9 @@
 Joins are the only place parts are combined. Every join names its seam: `union` + `weld` shares one boundary loop
 (vertices merged within tolerance_m = sigma_bar) and `locked` keeps later repairs from moving it; `subtract` has
 no seam. The `build` block tells stage 6 to run every boolean through manifold3d (Apache-2.0) in build_order and
-to fail unless the result is manifold, so the Blender build is watertight by construction. numpy only.
+to fail unless the result is manifold, so the Blender build is watertight by construction (udecomp/build.py,
+Spec 014). An optional part `material` holds the measured median sRGB colour and PBR roughness / metallic in
+[0, 1] (no textures). numpy only.
 """
 import json
 import math
@@ -145,6 +147,15 @@ def validate_card(card):
             err.append(f"{pid}: params must be an object")
         if p.get("status") not in STATUSES:
             err.append(f"{pid}: status {p.get('status')!r} not in {STATUSES}")
+        mat = p.get("material")
+        if mat is not None:
+            c = mat.get("base_color_srgb") if isinstance(mat, dict) else None
+            if not (isinstance(c, list) and len(c) == 3 and all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in c)):
+                err.append(f"{pid}: material base_color_srgb must be 3 numbers in [0, 1]")
+            for k in ("roughness", "metallic"):
+                v = mat.get(k, 0.0) if isinstance(mat, dict) else None
+                if not (isinstance(v, (int, float)) and 0 <= v <= 1):
+                    err.append(f"{pid}: material {k} must be a number in [0, 1]")
         if p.get("family") == "array":
             q = p.get("params", {})
             cnt = q.get("count")

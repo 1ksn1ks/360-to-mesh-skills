@@ -3,13 +3,16 @@
 
     python tests/test_udecomp_licences.py
 
-L1: udecomp/ imports only the standard library, numpy and scipy; requirements.txt and the installed environment
-hold none of the excluded packages (SAM, AGPL LSD, SuperPoint-based matchers); no weight files are committed.
+L1: udecomp/ imports only the standard library, numpy and scipy; the one optional dependency, manifold3d
+(Apache-2.0), is imported only inside functions of udecomp/build.py (Spec 014), so udecomp.pipeline, .build and
+.cli import with manifold3d and bpy absent; requirements.txt and the installed environment hold none of the
+excluded packages (SAM, AGPL LSD, SuperPoint-based matchers, GPL plyfile); no weight files are committed.
 L2: the research note pins LIMAP to SOLD2. Also: no personal paths in the library. Standard library only.
 Research note: docs/research/universal-decomposition.md
 """
 import ast
 import re
+import subprocess
 import sys
 from importlib import metadata
 
@@ -17,8 +20,9 @@ from udecomp_testlib import ROOT, check, run
 
 LIB = ROOT / "udecomp"
 ALLOWED = {"numpy", "scipy", "udecomp"}
+OPTIONAL = {"build.py": {"manifold3d"}}      # optional builder dependency: only inside functions (lazy)
 EXCLUDED = re.compile(r"^(segment[-_]anything.*|sam2?|sam[-_].*|pytlsd|superpoint.*|superglue.*|gluestick.*|"
-                      r"lsd[-_]?python)$", re.I)
+                      r"lsd[-_]?python|plyfile)$", re.I)
 WEIGHTS = {".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".h5"}
 
 
@@ -27,19 +31,43 @@ def _stdlib():
     return names or {"math", "sys", "os", "json", "re", "time", "pathlib", "itertools", "functools", "collections"}
 
 
+def _imports(tree):
+    """(module, inside a function) for every import in the file."""
+    out = []
+
+    def walk(node, in_fn):
+        for ch in ast.iter_child_nodes(node):
+            fn = in_fn or isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            if isinstance(ch, ast.Import):
+                out.extend((a.name.split(".")[0], in_fn) for a in ch.names)
+            elif isinstance(ch, ast.ImportFrom) and not ch.level:
+                out.append(((ch.module or "").split(".")[0], in_fn))
+            walk(ch, fn)
+    walk(tree, False)
+    return out
+
+
 def test_l1_library_imports():
     std = _stdlib()
     for f in sorted(LIB.glob("*.py")):
-        tree = ast.parse(f.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                mods = [a.name.split(".")[0] for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                mods = [] if node.level else [(node.module or "").split(".")[0]]
-            else:
+        for m, in_fn in _imports(ast.parse(f.read_text(encoding="utf-8"))):
+            if m in OPTIONAL.get(f.name, ()):
+                check(in_fn, f"{f.name} imports the optional {m} at module level: import it inside a function")
                 continue
-            for m in mods:
-                check(m in ALLOWED or m in std, f"{f.name} imports {m}: only stdlib, numpy and scipy are allowed")
+            check(m in ALLOWED or m in std, f"{f.name} imports {m}: only stdlib, numpy and scipy are allowed")
+
+
+def test_l1_core_imports_without_optional_packages():
+    code = ("import sys; sys.modules['manifold3d'] = None; sys.modules['bpy'] = None; "
+            "import udecomp.pipeline, udecomp.build, udecomp.cli, udecomp.cloudio, udecomp.meshio; print('ok')")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(ROOT))
+    check(r.returncode == 0 and r.stdout.strip() == "ok", f"udecomp needs an optional package to import: {r.stderr}")
+
+
+def test_l1_known_bad_module_level_import_is_caught():
+    bad = ast.parse("import numpy\nimport manifold3d\ndef f():\n    import manifold3d\n")
+    flags = _imports(bad)
+    check(("manifold3d", False) in flags and ("manifold3d", True) in flags, f"import scan missed a case: {flags}")
 
 
 def test_l1_no_excluded_packages():

@@ -1267,7 +1267,7 @@ points it was fitted to. The minimum is 6 segments, so a round part thinner than
 | prism | `Manifold.cube(size, center)` moved by the axes and centre (a reflection frame is made right-handed first) |
 | extrusion | `CrossSection(outline)` → `extrude(length)` in the frame (u, v = t × u, t), a right-handed frame by construction |
 | ngon_revolve | profile (0, z₀), (R₀, z₀) … (R_K, z_K), (0, z_K) → `revolve(N)` for an N-gon (manifold puts the first corner at angle 0, and R is the circumradius as in the model), or `revolve(n)` for N = ∞; turned by θ0 into the frame (e1, e2, d) |
-| sweep | a closed tube mesh along the helix: rings of m ≥ 6 vertices, capped ends, and its own signed volume decides the winding |
+| sweep | a closed tube mesh along the helix: rings of m ≥ 6 vertices, capped ends. The ring polygon and the centreline step each get σ̄/2, with the step measured on the outer fibre (16.5) |
 | loft | rings of the M azimuth columns at the K section heights, bilinear quads cut into triangles, two capped ends |
 | array | the base solid moved to every present member (j + start) · generator, or rotated by (j + start) · angle about the axis; missing members are not built |
 | mesh | the watertight wrap of the part's own points (below) |
@@ -1283,15 +1283,16 @@ The builder never wraps a single point into a ball.
 
 - `union` with `seam: weld`. First the intersection volume of group(a) and group(b) is measured.
   - If it is positive, the solids overlap and are unioned.
+  - If they touch or overlap and the union is one shell (fewer shells than the two inputs), they are joined.
   - Otherwise the gap g = `min_gap` is measured. If g ≤ TOUCH_K · `tolerance_m`, the same 3σ̄ contact rule that
-    created the join, the child part b is moved by g + `tolerance_m` along the closing direction, then unioned.
-    The closing direction is the mean of the shortest vertex-to-surface vectors between the two meshes, taken
-    within g + σ̄ of the minimum. The move leaves a seam band one σ̄ deep, so the union is one shell.
-  - The parent never moves. A locked seam stays on the parent's surface. A child already welded to another
-    parent is not moved again, because that would open its first seam.
-  - A gap above the rule is not closed. The join is reported `welded: false` with the gap, the two solids stay
-    separate closed shells, and the summary lists the join as failed. The builder never moves a part further
-    than the rule allows.
+    created the join, a seam band fills it: the points within r = g + `tolerance_m` of both solids,
+    (A ⊕ B_r) ∩ (B ⊕ B_r), a Minkowski dilation by a ball of radius r, with both solids first clipped to their
+    common box so the band stays local. The band overlaps each solid by σ̄, so A ∪ B ∪ band is one shell.
+  - **No part moves.** Parent and child keep their fitted positions, so locked seams hold, and a part held by two
+    parents (a rail between two posts) keeps both seams. The first design moved the child; 16.5 explains why it
+    was replaced.
+  - A gap above the rule is not closed. The join is reported as not welded with the gap, the two solids stay
+    separate closed shells, and the summary lists the join as failed.
 - `union` with `seam: none`: plain union.
 - `subtract`: group(a) − solid(b). The cutter b is not emitted. A cutter that also appears in a union join is
   refused (its volume cannot be both added and removed).
@@ -1300,14 +1301,17 @@ The builder never wraps a single point into a ball.
 with scipy and closed by manifold's level set:
 
 1. Grid spacing e = max(h, σ̄). h is the median nearest-neighbour spacing of the points, measured on the points.
-2. Occupancy: voxels holding a point. Dilation: every grid node within r_out = 3e of an occupied voxel (Euclidean
-   distance transform). Gaps up to 2 r_out = 6 point spacings are bridged. A larger hole, such as the occluded
-   cap, is not bridged.
+2. Occupancy: voxels holding a point. Dilation: every grid node within r_out = 3e of a point. The candidate band
+   comes from a distance transform of the occupancy, and the exact point distance from a KD-tree. Gaps up to
+   2 r_out = 6 point spacings are bridged. A larger hole, such as the occluded cap, is not bridged.
 3. Cavities fully enclosed by the dilation are filled (`binary_fill_holes`). A closed cloud becomes a solid, and
    an open patch stays a shell.
-4. Signed distance to the dilated set, d = d_in − d_out (two distance transforms), then f = d − (r_out − e).
-   This is the erosion back to a surface e outside the points. An open patch becomes a closed shell 2e thick,
-   and a closed cloud becomes a solid e larger than its points. The report records `offset_m = e`.
+4. Signed distance to the dilated set, d = d_in − d_out (two distance transforms), then f = d − e/2. The zero
+   level lies half a grid step inside the boundary nodes of the dilated set. An exact distance transform takes
+   only the values √n · e, so no grid node lies on the surface. The surface is about r_out − e/2 = 2.5e outside
+   the points, more than the √3/2 · e snapping error, so a thin shell cannot be perforated. An open patch
+   becomes a closed shell about 5e thick, and a closed cloud becomes a solid 2.5e larger than its points. The
+   report records `offset_m`. (The first design eroded back to e; 16.5 explains why it changed.)
 5. `Manifold.level_set(f, bounds, e)` with trilinear interpolation of f. Its marching tetrahedra on a BCC grid
    give a manifold surface whatever f is.
 6. `simplify(σ̄)`: edge collapses within σ̄, the QEM step of the §8 fallback.
@@ -1390,7 +1394,9 @@ projected.
   outliers, n · L_out); `bits_saved` = raw − total; parent-plane locks with their saved bits; residuals
   (rms/σ per part); and the watertight status per solid with failed joins.
 
-**Blender bridge.** `scripts/udecomp_to_blend.py` reads `model.obj` and `build.json`.
+**Blender bridge.** `scripts/udecomp_to_blend.py` reads `model.obj` and `build.json`. Blender stores vertices and
+locations as float32, so the scene's integer-metre origin is a float64 scene property `udecomp_origin`, and the
+objects sit at small offsets from it.
 
 - One object per solid, with one material slot per part. Each slot is a Principled BSDF with the linear base
   colour, roughness and metallic. Each object keeps the part ids as a custom property.
@@ -1405,11 +1411,12 @@ projected.
 |---|---|---|---|
 | `test_udecomp_build.py` | G1 truth card (box 4 × 3 × 2.5 m, yaw 17°) | one closed shell, volume 30 m³ to 10⁻⁶, outward | — |
 | | B8 truth card: posts, rail, array of 14 bars with missing [5, 6, 7] | 11 bars built (bar centres inside, missing centres outside), every solid watertight | build a missing bar |
-| | G8 truth card with the helm 1.5σ̄ above the tower | weld closes it: one shell, volume within 0.5 % of the gap-free union | leave a floating helm |
-| | G8 truth card with one dormer 10σ̄ off the helm | `welded: false` with the gap; still closed shells | move a part beyond 3σ̄ |
+| | G8 truth card with the helm 1.5σ̄ above the tower | the weld closes it: one shell, no part moved, volume within 0.5 % of the gap-free union | leave a floating helm |
+| | G8 truth card with the helm 10σ̄ above the tower | not welded, with the gap; two closed shells | move a part, or bridge beyond 3σ̄ |
 | | G8 raw cloud → `pipeline.run` → build | every union join welded or overlapping, compound watertight, outward | open or inverted shell |
-| | G10 half-dome shell seen only from outside, wrapped | one closed shell, genus 0, ≥ 95 % of the shell's points within e + 3σ of the wrap | holes, or a membrane over the open base |
-| | Exports | OBJ / GLB / PLY read back watertight with the same part groups and colours | float32 drift above σ̄ |
+| | G10 half-dome shell seen only from outside, wrapped | one closed shell, genus 0, ≥ 95 % of the shell's points within `offset_m` + 3σ of the wrap | holes, or a membrane over the open base |
+| | N-gon corners, smooth tolerance, subtract, sweep, loft | corners at θ0 + 2πk/N on R; chords ≤ σ̄; a wall minus an opening has genus 1; tube faces within σ̄ of the tube | fall back to the wrap |
+| | Exports at 5 × 10⁵ m | OBJ / GLB / PLY read back watertight with the same part groups and colours | float32 drift above σ̄ / 10 |
 | | Broken cards | refused: invalid card, unknown family, NaN parameters, a mesh part without points, a cutter in a union, a degenerate part | crash or emit a solid |
 | `test_udecomp_cli.py` | G1 written as binary and as ASCII PLY | the same card from both, one box within 5 cm, watertight build | — |
 | | G1 without normals | normals estimated, σ within 20 % of 1 cm, one box within 5 cm | — |
@@ -1420,7 +1427,43 @@ projected.
 
 ### 16.5 Measured results and what changed while coding
 
-(Filled in when the tests run.)
+Measured on Windows with manifold3d 4.0.0 and Blender 5.3 for the local bridge run; GitHub CI repeats the
+same tests on Ubuntu with Blender 4.2 LTS.
+
+| Test | Result |
+|---|---|
+| `test_udecomp_build.py` | 10/10 in 198 s. G1 box: one shell, genus 0. B8 gate: posts, rail and the bar array with missing members, one shell. G8 truth card with the helm 1.5σ̄ above the tower: one shell, no part moved, volume within 0.5 % of the parts' sum; helm 10σ̄ above: reported as not welded, two closed shells. G8 raw cloud → `pipeline.run` → build: 5 parts, 4 joins all overlapping, one watertight outward shell (169 s, mostly the pipeline). G10 wrap: offset 0.0344 m on a 0.0138 m grid, 106 620 faces, genus 0, 100 % of the points within offset + 3σ, 19 s. N-gon corners on θ0 + 2πk/N, chords ≤ σ̄; wall minus opening genus 1; helix tube faces within σ̄ (worst side face 1.06 cm, the worst overall is an end cap). Exports at (512 345, 5 123 456, 120) m: OBJ, GLB and PLY read back watertight with the same parts and colours. Eight kinds of broken card refused (schema, unknown family, superquadric without a model, NaN, short vector, mesh without points, cutter in a union, degenerate part). |
+| `test_udecomp_cli.py` | 5/5 in 87 s. Binary and ASCII PLY give the same card; G1 box [2.498, 3.000, 4.000] m against truth [2.5, 3, 4]; σ estimated 0.912 cm against 1 cm, σ_n 3.05°; 1 281 190 MDL bits saved. Nine malformed files and a bad frames file exit 2 with a reason; `--build` with manifold3d blocked exits 4 with the install hint. |
+| `test_udecomp_blender.py` | 3/3 in 22 s: G8 (shifted, coloured), B8 and G10 `.blend` files saved, bridge checks pass (every edge has 2 faces, positive volume, no normal flips), `mesh_check.py --no-logic` PASS, base colours read back. |
+| `test_udecomp_licences.py` | 7/7: manifold3d only inside functions of `build.py`; `udecomp.pipeline`, `.build` and `.cli` import with manifold3d blocked; a module-level import is caught. |
+
+Method changes forced by failing checks (no threshold was changed to pass a test):
+
+1. **Weld by band, not by move.** The first design moved the child along the closing direction. Two parts
+   touching at zero gap had no closing direction, and in B8 moving the rail onto the first post opened its
+   seam with the second post. The weld now adds a seam band, (A ∩ box ⊕ ball_r) ∩ (B ∩ box ⊕ ball_r) with
+   r = gap + tolerance, and no part moves. A first band built from the convex hull of nearby vertices missed
+   face-to-face contact (the G8 helm on the tower top); the Minkowski band covers it. A join counts as
+   joined only if the union has fewer shells.
+2. **Wrap level set without lattice ties.** Dilation snapped to the grid, then eroded by e, gave genus 1–2;
+   Gaussian smoothing made it worse (genus 8, reverted). With the level at a whole multiple of e, distances
+   of √n·e on the lattice tie with the level and gave a raw genus of 33 at an offset of 2e. The dilation is
+   now exact (KD distance inside a band found by an EDT), and the level is f = EDT(D) − EDT(¬D) − e/2, so no
+   lattice distance equals the level. Genus 0 before `simplify`; the offset is 2.5e.
+3. **Winding of the hand-made tube and loft meshes.** The checks found 16 (tube) and 24 (loft) edges used
+   twice in the same direction; the side triangles were flipped.
+4. **Sweep tolerance split.** With σ̄ spent on the ring alone, the helix tube's faces were 1.13 cm from the
+   true tube at σ̄ = 1 cm. The budget is now σ̄/2 for the ring and σ̄/2 for the centreline step, measured on
+   the outer fibre.
+5. **Helix test expectation.** The first test asked for the helix volume within 2 % of πr²L. A 6-sided ring
+   that meets σ̄ holds 0.83 of the circle, and skew quads cost another 2.7 %, so the expectation was wrong,
+   not the builder. The test now checks the promise the builder makes: volume in [π(r − σ̄)²L, πr²L] and
+   faces within σ̄.
+6. **Blender float32 locations.** Object locations are float32 in Blender, so a site at 5 × 10⁶ m lost
+   centimetres. The bridge stores the float64 floor of the minimum as the scene property `udecomp_origin`
+   and puts each object at its offset from it.
+7. **An L1 bug in the test itself.** `out += …` inside a nested function made the AST walk raise instead
+   of report; it now uses `out.extend`.
 
 ### 16.6 Not in this spec (Spec 015)
 

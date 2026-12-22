@@ -5,7 +5,7 @@
 
 Every G / B case builds, is identical for the same seed, and carries the degradation of section 10: noise along
 the normal with the requested sigma, 2 % outliers, no underside, one occlusion cap (B11 and W1 have none: they
-model their own occlusion). Cases owned by stages 6 and 7 (build, gate) are listed as pending with their stage.
+model their own occlusion). Cases owned by stage 7 (gate) are listed as pending with their stage.
 numpy + scipy only.
 Research note: docs/research/universal-decomposition.md
 """
@@ -18,7 +18,7 @@ from udecomp import cases, synth as S
 from udecomp.noise import robust_sigma
 
 SURFACE_CASES = [k for k in cases.CASES if k not in ("B1", "B10")]
-ASSERTED_STAGES = {2, 3, 4, 5, 8}   # 3 (Spec 011), 4-5 (Spec 012), 2 and 8 (Spec 013) have their assertions
+ASSERTED_STAGES = {2, 3, 4, 5, 6, 8}   # 3 (Spec 011), 4-5 (Spec 012), 2 and 8 (Spec 013), 6 (Spec 014, build)
 NO_CAP = ("B11", "W1")             # their occlusion is part of the case (painted wall, wall sliver)
 
 
@@ -115,7 +115,7 @@ def test_b10_depth_maps():
 
 
 def test_registry_is_complete():
-    want = ["G1", "G2", "G3", "G4", "G5", "G5b", "G6", "G7", "G8", "G9",
+    want = ["G1", "G2", "G3", "G4", "G5", "G5b", "G6", "G7", "G8", "G9", "G10",
             "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"]
     for cid in want:
         check(cid in cases.CASES, f"{cid} missing from the registry")
