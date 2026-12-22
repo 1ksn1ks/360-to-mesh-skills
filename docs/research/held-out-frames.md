@@ -101,7 +101,9 @@ overfits them. That is the case that review check 2 exists for.
 - **Choosing proof groups:**
   - first, the pair with angle >= 30 deg whose rank sum is smallest (ties: lower first rank, then name);
   - then add the group whose smallest angle to the chosen ones is largest (farthest-point sampling; ties: rank);
-  - the rest are held out. Each group's best-ranked frame represents it in proof; all its other frames go with it.
+  - the rest are held out. Each proof group's best-ranked frame is the proof frame; its other views (same camera
+    position) are `set_aside`: neither fitted nor held out, because they depend on the proof frame. Every frame
+    of a held-out group is held out.
 - **Status:**
   - `ok`: a >= 30 deg pair exists, and held-out frames exist when n >= 3;
   - `narrow`: every pair < 30 deg. The split is still written, with `spread_deg`, and the gate fails the row: the
@@ -111,8 +113,8 @@ overfits them. That is the case that review check 2 exists for.
 
 ```json
 {"schema": "frame-split/1", "part": "...", "centre": [x, y, z], "angle": "ray",
- "min_spread_deg": 30, "spread_deg": ..., "status": "ok|narrow|few", "proof": [...], "held_out": [...],
- "groups": n, "candidates": [...]}
+ "min_spread_deg": 30, "spread_deg": ..., "status": "ok|narrow|few", "reason": "...", "proof": [...],
+ "held_out": [...], "set_aside": [...], "groups": n, "candidates": [...]}
 ```
 
   The helper also prints the two pf_fit lines: the fit with `--only-frames <proof>`, and the held-out score with

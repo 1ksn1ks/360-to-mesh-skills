@@ -34,7 +34,11 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
   parent face, read from the metric grid in 2-3 frames, median). You NEVER type a size from looking at a photo.
 - Movable parts (doors, gates, lids, shutters) are modelled closed. Shadows, stains and paint are never geometry.
 - Not seen in any frame = not built. The photos win over the brief.
-- Proof frames: the top 3-5 from `pick_sides.py` / pf_fit selection for that part, sharp, unoccluded, close.
+- Proof frames: 3-5 frames from pf_fit's selection for that part (sharp, unoccluded, close), picked by
+  `360-outline-fit/scripts/split_frames.py`: two of them >= 30 deg apart, measured as the 3D angle between their
+  viewing rays at the part centre (not the compass direction: two views from above can differ by 180 deg in
+  compass and still look along nearly the same ray). Every other frame that sees the part is held out for the score.
+  With `raw/frames.json` present the gate checks the angle from the solved cameras.
 
 ### B. One part per session
 1. Read `HANDOFF.md` and `PARTS.md`. Take the first row whose status is not PASS, in this order: main volumes,

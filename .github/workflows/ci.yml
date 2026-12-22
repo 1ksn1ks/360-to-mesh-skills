@@ -115,6 +115,8 @@ jobs:
         run: python tests/test_stage_sessions.py
       - name: Universal method gate (PARTS.md registry and counts, proof frames, negative words, per-part fits, card scope)
         run: python tests/test_parts_gate.py
+      - name: Held-out frames (deterministic proof / held-out split, 30 deg proof spread, held-out scores in the gate)
+        run: python tests/test_held_out_frames.py
       - name: CI workflow (YAML syntax, concurrency, udecomp path filter on push / new branch / PR / dispatch)
         env:
           REQUIRE_YAML: "1"

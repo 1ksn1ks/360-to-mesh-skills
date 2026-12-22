@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: In progress
+**Status**: Done (branch pushed; testing and merge on Ubuntu)
 
 **Input**: Later step 1 of spec 018. A deterministic split of the frames that see a part into proof frames (fit) and
 held-out frames (score only). The gate enforces:

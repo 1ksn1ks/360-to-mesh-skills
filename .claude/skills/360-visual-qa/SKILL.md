@@ -36,7 +36,8 @@ wheel, cushion)? A placeholder never passes.
 1. **Numbers first.** The verdict is read from `metrics.json`, `mesh_check` and `qa/line_edges.json`, never from
    HANDOFF text. A part whose fit, mesh or edge result is missing or older than the newest `.blend` is not PASS.
 2. **Held-out frames.** Each part is scored on frames its fit did not use. Passing only the frames you looked at
-   is a FAIL.
+   is a FAIL. The gate reads the part's `split.json` and `metrics_heldout.json` (360-outline-fit section 4b): every
+   held-out frame <= 4 px with >= 10 samples, disjoint from the proof frames, newer than the last fit and save.
 3. **Blind naming.** A fresh session with no HANDOFF, no PARTS.md and no file names gets only the part's close-up
    and writes one noun. It must match the PARTS.md noun (same thing, synonyms allowed). A mismatch = FAIL.
 4. **Planted defects.** Before the first PASS on an object, and again every 5 parts, the reviewer gets copies of

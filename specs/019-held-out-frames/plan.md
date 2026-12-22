@@ -15,12 +15,12 @@ thresholds.
 | `docs/research/held-out-frames.md` (new) | Root cause, prior art with licences, method, tests |
 | `.claude/skills/360-outline-fit/scripts/split_frames.py` (new) | Candidates, groups, ray angles, split, `split.json` |
 | `.claude/skills/360-build-factory/scripts/parts_gate.py` | Proof spread from `raw/frames.json`; held-out check in `part_fit` |
-| `.claude/skills/360-build-factory/scripts/stage_sessions.py` | `fit_check` passes the stale clock to the held-out check |
+| `.claude/skills/360-build-factory/scripts/stage_sessions.py` | No change: `fit_check` reaches the held-out check through `part_fits` |
 | `.claude/skills/360-outline-fit/SKILL.md` | Section 4b: `split_frames.py`, `--tag heldout` |
 | `.claude/skills/360-staged-modelling/SKILL.md` | Proof frames from `split_frames.py`; angle definition |
 | `.claude/skills/360-visual-qa/SKILL.md` | Check 2 names what the gate reads |
 | `tests/test_held_out_frames.py` (new), `.github/workflows/ci.yml` | Known-good and known-bad tests |
-| `tests/test_parts_gate.py`, `tests/test_detail_levels.py` | Fixtures carry a split and a held-out score |
+| `tests/test_parts_gate.py` | Fixture carries a split and a held-out score (`test_detail_levels` needs no change: its `cloud` row passes the spread check through the optical-axis centre) |
 | `tests/known_bad/README.md`, `docs/SETTINGS_AND_EXPERIMENTS_LOG.md` | Index rows, row 131 |
 
 ## Constitution Check

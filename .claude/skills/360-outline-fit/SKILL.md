@@ -100,13 +100,24 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
   Initial values come from the cloud sections or the metric grid; bounds are what those readings allow. Every edge
   exists for every parameter value: clamp, never drop (an edge that can vanish lets the fitter delete evidence).
 - Parent parameters are pinned (lo/hi within 2 %) to the parent's fitted values.
-- Fit only this part:
+- Pick the frames: `pf_fit.py ... --out-dir work/planefit/<id>/<part> --init` writes `frames_used.json` (the frames
+  that see the part), then
+  `split_frames.py --frames raw/frames.json --frames-used work/planefit/<id>/<part>/frames_used.json --part <part>`
+  writes `split.json`: 3-5 `proof` frames, two of them >= 30 deg apart (the 3D angle between their viewing rays at
+  the part centre), and every other frame as `held_out`. Views of one camera position stay on one side. `narrow` =
+  no two positions are 30 deg apart: the part needs more views or review, never a pass. `few` = only 1-2 positions
+  see the part, so no held-out frame exists. The proof frames go into the PARTS.md row.
+- Fit only this part, on the proof frames:
   `pf_fit.py --model <part>.py --frames raw/frames.json --points raw/reconstruction/points.ply --ground ground.json
    --out-dir work/planefit/<id>/<part> --only-frames <proof frames> --parts <part> --active <part params>
    --radii 20,12,7,5,4 --push-blender`
-- Then score on frames the fit did NOT use (held-out): `--eval-only --only-frames <other frames that show the part>`.
-- Pass, per part: in `metrics.json` `parts[<part>]` the median is <= 4 px with >= 10 samples, in every proof frame
-  AND in every held-out frame that sees the part.
+- Then score on frames the fit did NOT use (held-out), with the tag, so `metrics.json` keeps the proof result:
+  `pf_fit.py ... --out-dir work/planefit/<id>/<part> --eval-only --tag heldout --only-frames <held_out frames>`
+  writes `metrics_heldout.json`. Re-score both after every refit and every `.blend` save.
+- Pass, per part: `parts[<part>]` median <= 4 px with >= 10 samples in every proof frame (`metrics.json`) AND in
+  every held-out frame (`metrics_heldout.json`). The gate (`parts_gate.py`) fails a row whose proof frames are
+  within 30 deg, proof and held-out frames that overlap (by name or camera position), a missing, failing or stale
+  held-out score, and an empty held-out set while other frames see the part.
 - `BOUND` on a size = the part is absent or has another family: go back to PARTS.md. `BOUND` on a position = measure
   it in the section, pin it, write why in HANDOFF, refit.
 - Never edit a threshold, a pinned parent value or another part's model to make this part pass.

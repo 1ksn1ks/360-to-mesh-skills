@@ -15,18 +15,34 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
   part fits  (360-outline-fit 4b) a `fit` row that is PASS or has objects passes only with >= 2 frames scoring
              metrics.json parts[<part>], each median <= 4 px with >= 10 samples, newer than the newest .blend minus
              fresh_slack. In the part's own folder work/planefit/<id>/<part>/ every frame must score the part.
-Stdlib only. No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames is
-the method's proof-frame rule, fresh_slack is the gate's own.
+  spread     (360-staged-modelling A) with raw/frames.json, every row's proof frames are solved cameras and two of them
+             are >= 30 deg apart: the 3D angle between their viewing rays at the part centre (split_frames.py).
+  held out   (4b, 360-visual-qa check 2) a `fit` row is also scored on frames the fit did not use: split.json held_out
+             (else frames_used.json minus the fitted frames) is disjoint from the proof frames by name and by camera
+             centre, and every held-out frame scores the part in metrics_heldout.json (<= 4 px, >= 10 samples), newer
+             than params.json and the newest .blend. No held-out frame passes only when split.json says `few` and no
+             other frame in frames_used.json sees the part (docs/research/held-out-frames.md).
+Stdlib only. No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames and
+30 deg are the method's proof-frame rule, 1 mm is view_budget's same-centre test, fresh_slack is the gate's own.
 """
 import json
 import re
+import sys
 from pathlib import Path
+
+_OUTLINE = Path(__file__).resolve().parents[2] / "360-outline-fit" / "scripts"
+if str(_OUTLINE) not in sys.path:
+    sys.path.insert(0, str(_OUTLINE))
+import split_frames  # noqa: E402
 
 PARTS_FILE = "PARTS.md"
 SIZE_SOURCES = ("fit", "cloud", "ratio")
 EDGE_PX = 4.0          # pf_fit --edge-ok default; 360-outline-fit section 4b
 MIN_SAMPLES = 10       # pf_fit.PART_MIN_SAMPLES; section 4b
 MIN_FRAMES = 2         # the universal method: >= 2 proof frames (two views for a 3D size)
+MIN_SPREAD_DEG = split_frames.MIN_SPREAD_DEG     # 30: the method's rule, one view_budget sector
+FRAMES_REL = ("raw", "frames.json")
+HELDOUT_FILE = f"metrics_{split_frames.HELDOUT_TAG}.json"
 NEGATIVE_WORDS = ("lumpy", "blocky", "fake", "gap", "floating", "sloppy", "odd", "crude", "wrong", "off")
 _B = r"(?<![A-Za-z0-9])"
 _E = r"(?![A-Za-z0-9])"
@@ -249,8 +265,9 @@ def _part_entry(frame, rid):
     return None
 
 
-def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0):
-    """(ok, line) for one part from [(path, frames, when)]."""
+def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0, proof=(), cams=None):
+    """(ok, line) for one part from [(path, frames, when)]: the proof fit, then its held-out score. proof = the row's
+    PARTS.md proof frames, cams = read_cameras(raw/frames.json) or None (the same-centre test is then skipped)."""
     cands = [d for d in docs if any(_part_entry(v, rid) is not None for v in d[1].values())]
     if not cands:
         return False, (f"parts: part '{rid}' has no per-part fit result (metrics.json parts['{rid}'] from pf_fit.py "
@@ -280,16 +297,215 @@ def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0):
     if bad:
         return False, (f"parts: part '{rid}' per-part fit above {EDGE_PX:g} px or under {MIN_SAMPLES} samples in "
                        f"{len(bad)}/{len(scored)} frame(s) of {path}: " + ", ".join(bad[:6]))
-    return True, f"parts: part '{rid}' {len(scored)}/{len(scored)} frames <= {EDGE_PX:g} px ({path})"
+    ok, line = held_out_fit(rid, path, frames, proof, cams, newest_mtime, fresh_slack)
+    if not ok:
+        return False, line
+    return True, f"parts: part '{rid}' {len(scored)}/{len(scored)} proof frames <= {EDGE_PX:g} px, {line} ({path})"
+
+
+# ----------------------------------------------------------------------------- held-out frames
+def _read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _frames_used(folder):
+    doc = _read_json(Path(folder) / "frames_used.json")
+    if not isinstance(doc, list):
+        return None
+    return doc
+
+
+def _bad_frame(entry):
+    """None when a part entry passes, else why not."""
+    if entry is None:
+        return f"not scored (< {MIN_SAMPLES} samples)"
+    try:
+        med, n = float(entry[0]), int(entry[1])
+    except (TypeError, ValueError, IndexError):
+        return "unreadable"
+    if med > EDGE_PX or n < MIN_SAMPLES:
+        return f"{med:g} px ({n} samples)"
+    return None
+
+
+def held_out_fit(rid, path, frames, proof=(), cams=None, newest_mtime=None, fresh_slack=5.0):
+    """(ok, line): the held-out score of the fit whose metrics.json is `path` with frames `frames`."""
+    folder = Path(path).parent
+    split = split_frames.read_split(str(folder))
+    used = _frames_used(folder)
+    fit = {str(f) for f in frames} | {str(f) for f in proof} | {str(f) for f in (split or {}).get("proof") or []}
+    fit_low = {f.lower() for f in fit}
+    used_names = [str(o.get("frame")) for o in used or [] if isinstance(o, dict) and o.get("frame") is not None]
+    if split is not None:
+        held = [str(f) for f in split.get("held_out") or []]
+        src = f"{folder / split_frames.SPLIT_FILE}"
+    elif used is not None:
+        held = [f for f in used_names if f.lower() not in fit_low]
+        src = f"{folder / 'frames_used.json'} minus the fitted frames"
+    else:
+        return False, (f"parts: part '{rid}' has no held-out set: no {split_frames.SPLIT_FILE} or frames_used.json "
+                       f"next to {path} (fit each `fit` part in work/planefit/<id>/<part>/ and run split_frames.py)")
+    both = sorted({f for f in held if f.lower() in fit_low})
+    if both:
+        return False, (f"parts: part '{rid}' proof and held-out frames overlap ({', '.join(both[:6])}): a frame the "
+                       f"fit used is not a held-out frame ({src})")
+    if cams:
+        fit_c = [(f, split_frames.lookup(cams, f)) for f in sorted(fit)]
+        for h in held:
+            hc = split_frames.lookup(cams, h)
+            for f, fc in fit_c:
+                if hc is not None and fc is not None and split_frames.same_place(hc["C"], fc["C"]):
+                    return False, (f"parts: part '{rid}' held-out frame {h} shares a camera position with proof frame "
+                                   f"{f} (same centre within 1 mm): it is not independent of the fit ({src})")
+    if not held:
+        others = [f for f in used_names if f.lower() not in fit_low and
+                  f not in ((split or {}).get("set_aside") or [])]
+        if others:
+            return False, (f"parts: part '{rid}' has no held-out frame, but frames_used.json shows other frames that see "
+                           f"the part ({', '.join(others[:6])}): score them with --eval-only --tag "
+                           f"{split_frames.HELDOUT_TAG}")
+        if split is not None and split.get("status") == "few":
+            return True, "no held-out frame exists (split.json: few)"
+        return False, (f"parts: part '{rid}' has no held-out frame and no split.json saying so: run split_frames.py "
+                       f"in {folder}")
+    hpath = folder / HELDOUT_FILE
+    hdoc = _read_json(hpath)
+    if not isinstance(hdoc, dict):
+        return False, (f"parts: part '{rid}' was scored only on its proof frames: no {HELDOUT_FILE} in {folder} for "
+                       f"{len(held)} held-out frame(s) (pf_fit.py --eval-only --tag {split_frames.HELDOUT_TAG} "
+                       f"--only-frames {','.join(held[:8])}{',...' if len(held) > 8 else ''})")
+    raw = hdoc.get("_written_at")
+    when = float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else hpath.stat().st_mtime
+    params = folder / "params.json"
+    if params.is_file() and when < params.stat().st_mtime - fresh_slack:
+        return False, (f"parts: part '{rid}' held-out result {hpath} is older than {params}: re-score the held-out "
+                       f"frames after the last fit")
+    if newest_mtime is not None and when < newest_mtime - fresh_slack:
+        return False, (f"parts: part '{rid}' held-out result {hpath} is older than the newest .blend: re-score the "
+                       "held-out frames after the last save")
+    hframes = {str(k): v for k, v in hdoc.items() if isinstance(v, dict) and "pass" in v}
+    used_fit = sorted(f for f in hframes if f.lower() in fit_low)
+    if used_fit:
+        return False, (f"parts: part '{rid}' {HELDOUT_FILE} scores proof frame(s) {', '.join(used_fit[:6])}: held-out "
+                       f"scores use only frames the fit did not use")
+    low = {k.lower(): v for k, v in hframes.items()}
+    bad = []
+    for h in held:
+        why = _bad_frame(_part_entry(low[h.lower()], rid) if h.lower() in low else None)
+        if why:
+            bad.append(f"{h} {why}")
+    if bad:
+        return False, (f"parts: part '{rid}' held-out frame(s) above {EDGE_PX:g} px or under {MIN_SAMPLES} samples "
+                       f"in {len(bad)}/{len(held)} of {hpath}: " + ", ".join(bad[:6]))
+    return True, f"{len(held)}/{len(held)} held-out frames <= {EDGE_PX:g} px"
+
+
+# ----------------------------------------------------------------------------- proof-frame spread
+def frames_file(bdir):
+    """raw/frames.json of the scene: in the object folder, its parent or the scene root (artifact_gate's roots)."""
+    bdir = Path(bdir)
+    for root in (bdir, bdir.parent, bdir.parent.parent):
+        p = root.joinpath(*FRAMES_REL)
+        if p.is_file():
+            return p
+    return None
+
+
+def cameras(bdir):
+    """(cams or None, problem or None)."""
+    p = frames_file(bdir)
+    if p is None:
+        return None, None
+    try:
+        return split_frames.read_cameras(p), None
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        return None, f"parts: {p} cannot be read ({exc})"
+
+
+def _fit_dirs(bdir):
+    import stage_sessions
+    return stage_sessions._work_dirs(bdir)
+
+
+def _folder_centre(folder, cams):
+    split = split_frames.read_split(str(folder))
+    if split is not None and isinstance(split.get("centre"), list) and len(split["centre"]) == 3:
+        return [float(x) for x in split["centre"]]
+    return split_frames.centre_from_frames_used(_frames_used(folder), cams)
+
+
+def row_centre(bdir, row, rows, cams):
+    """(centre, source) of a row: its fit folder (split.json, then frames_used.json), then its parents' folders, then
+    the object's fit, then the median of its other parts, then the point closest to the proof frames' optical axes."""
+    ids = {r["id"]: r for r in rows}
+    dirs = _fit_dirs(bdir)
+
+    def part_dir(rid):
+        for d in dirs:
+            for c in sorted(d.iterdir()) if d.is_dir() else []:
+                if c.is_dir() and c.name.lower() == rid:
+                    return c
+        return None
+
+    seen, cur = set(), row
+    while cur is not None and cur["id"] not in seen:
+        seen.add(cur["id"])
+        d = part_dir(cur["id"])
+        c = _folder_centre(d, cams) if d is not None else None
+        if c is not None:
+            return c, str(d)
+        par = re.sub(r"[^a-z0-9_.-]", "", cur.get("parent", "").lower())
+        par = part_of(par, list(ids), Path(bdir).name) if par else None
+        cur = ids.get(par) if par else None
+    for d in dirs:
+        c = _folder_centre(d, cams)
+        if c is not None:
+            return c, str(d)
+    others = [c for c in (_folder_centre(x, cams) for d in dirs for x in sorted(d.iterdir()) if x.is_dir())
+              if c is not None]
+    if others:
+        return [split_frames._median([c[k] for c in others]) for k in range(3)], "median of the part fits"
+    cl = [split_frames.lookup(cams, f) for f in proof_frames(row.get("proof", ""))]
+    c = split_frames.axes_centre([x for x in cl if x is not None])
+    return (c, "proof frames' optical axes") if c is not None else (None, None)
+
+
+def proof_spread(bdir, rows, cams):
+    """the method's "two proof frames >= 30 deg apart", from the solved cameras."""
+    fails = []
+    for r in rows:
+        names = proof_frames(r.get("proof", ""))
+        if not r["id"] or len(names) < MIN_FRAMES:
+            continue                                    # the registry already fails the count
+        missing = [n for n in names if split_frames.lookup(cams, n) is None]
+        if missing:
+            fails.append(f"parts: row '{r['id']}' proof frame(s) {', '.join(missing[:6])} not in raw/frames.json "
+                         "(a proof frame is a solved camera)")
+            continue
+        centre, src = row_centre(bdir, r, rows, cams)
+        if centre is None:
+            fails.append(f"parts: row '{r['id']}' proof-frame spread cannot be checked: no part centre (no split.json "
+                         "or frames_used.json for it or its parent, and its proof frames' optical axes are parallel)")
+            continue
+        spread = split_frames.max_spread(centre, [split_frames.lookup(cams, n)["C"] for n in names])
+        if spread < MIN_SPREAD_DEG:
+            fails.append(f"parts: row '{r['id']}' proof frames {', '.join(names[:6])} are within {spread:.1f} deg of "
+                         f"each other at the part centre ({src}); two must be >= {MIN_SPREAD_DEG:g} deg apart "
+                         "(split_frames.py picks them)")
+    return fails
 
 
 def part_fits(bdir, rows, active, newest_mtime=None, fresh_slack=5.0):
-    """section 4b for every `fit` row in `active` (row ids that are PASS or have objects)."""
+    """section 4b for every `fit` row in `active` (row ids that are PASS or have objects): proof fit and held-out."""
     docs = _metrics_docs(bdir)
+    cams, _prob = cameras(bdir)
     fails = []
     for r in rows:
         if r["id"] in active and row_size(r) == "fit":
-            ok, line = part_fit(r["id"], docs, newest_mtime, fresh_slack)
+            ok, line = part_fit(r["id"], docs, newest_mtime, fresh_slack, proof_frames(r.get("proof", "")), cams)
             if not ok:
                 fails.append(line)
     return fails
@@ -322,7 +538,13 @@ def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=T
     by, _inv = map_objects(objects, rows, bid) if objects is not None else ({}, [])
     active = {r["id"] for r in rows if row_pass(r) or by.get(r["id"])}
     fails += negative_lines(bdir, rows, bid)
+    cams, prob = cameras(bdir)
+    if prob:
+        fails.append(prob)
+    elif cams is not None:
+        fails += proof_spread(bdir, rows, cams)
     fails += part_fits(bdir, rows, active, newest_mtime, fresh_slack)
     info = {"rows": len(rows), "objects": None if objects is None else len(objects),
-            "pass_rows": sum(1 for r in rows if row_pass(r)), "warnings": warns}
+            "pass_rows": sum(1 for r in rows if row_pass(r)), "warnings": warns,
+            "frames": str(frames_file(bdir)) if cams is not None else None}
     return not fails, fails, info
