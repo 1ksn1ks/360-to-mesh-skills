@@ -1,10 +1,12 @@
 # Universal decomposition: calibrated views → metric procedural mesh
 
-Status: architecture proposal, revision 6 · 2026-12-22. Revision 3 verifies the remaining licences
+Status: architecture proposal, revision 7 · 2026-12-22. Revision 3 verifies the remaining licences
 against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13). Revision 4 implements
 steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14). Revision 5 adds stage 2
 segmentation, parent-plane locking from repeated children and the repair tree as Spec 013 (§15). Revision 6
 adds the watertight manifold3d builder, the Blender 4.2 LTS bridge and the real-cloud CLI as Spec 014 (§16).
+Revision 7 adds the per-part multi-view renderer with evidence from photographs, the recess / opening repair,
+missing volumes from views and the cropped, seam-closed wrap as Spec 015 (§17).
 
 **Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
 normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
@@ -73,6 +75,17 @@ name parts, tag clutter and suggest splits; they never supply a number or choose
 | 4 | Independent numpy watertight check before any file is written; OBJ / GLB / PLY with per-part groups and measured median colour | §16.3 |
 | 5 | Real-cloud CLI: own PLY reader (plyfile is GPL-3.0), PCA + MST normals, σ and σ_n measured from the cloud | §16.2, §16.3 |
 | 6 | Blender 4.2 LTS bridge over files, checked by the existing `mesh_check.py` | §16.3 |
+
+### Changes in revision 7
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Per-part z-buffer render from real `frames.json` poses: id map, silhouette / occluding contours, seams, visible creases | §17.3 |
+| 2 | Free space and edges from the photographs (sky mixture, Y/u/v gradient edges at a Rayleigh false-alarm threshold), attributed to parts | §1, §17.3 |
+| 3 | MDL view terms take occluder depth and contour edges; the pipeline re-scores parts with attributed evidence | §6, §17.3 |
+| 4 | Recess / opening action: signed residuals, difference model, cutter extrusion as a `subtract` join | §8, §17.3 |
+| 5 | Missing volumes: carving by free space, support from outlines in ≥ 3 views ≥ 30° apart, MDL acceptance | §8, §17.3 |
+| 6 | Wrap cropped to its support and closed against locked neighbours; σ̄ decimation; optional QuadriFlow in Blender | §8, §17.3 |
 
 ---
 
@@ -514,9 +527,10 @@ Open patches are never sent straight to remeshing.
 1. Wrap the part's points watertight. Revision 6 (§16.3): an offset wrap (dilate, fill enclosed cavities,
    erode back) closed by manifold3d's level set, the idea of **3D Alpha Wrapping** (CGAL, GPL, idea only).
    Screened Poisson closes unobserved holes with a membrane, so it is no longer the default.
-2. Crop to the part's support (points within 3σ̄) and close the crop against locked seams.
-3. QEM-decimate to tolerance σ̄.
-4. QuadriFlow remesh (built into Blender).
+2. Crop to the part's support (points within 3σ̄) and close the crop against locked seams. Revision 7 (§17.3):
+   the wrap minus every locked neighbour's solid, so the seam face lies on the neighbour.
+3. QEM-decimate to tolerance σ̄ (manifold3d `simplify`).
+4. QuadriFlow remesh (built into Blender), optional, kept only if still watertight and within σ̄.
 5. Price with the mesh formula in §6.
 
 ---
@@ -1474,6 +1488,218 @@ Method changes forced by failing checks (no threshold was changed to pass a test
 - Missing-volume proposals from views (§1), and closing the wrap against locked seams (§8, fallback step 2).
 - QuadriFlow remeshing inside Blender (§8, fallback step 4).
 
+## 17. Spec 015: per-part views, recess repair, missing volumes, wrap completion (in progress)
+
+Spec 015 does the four items that §16.6 left open. (1) A per-part multi-view renderer reads real camera poses
+and keeps track of which part owns every pixel, contour and crease, occlusion included. It compares the renders
+with free space and edges measured from the photographs, and its evidence replaces the evidence splatted from
+the true surface in `views.py`. (2) The §8 recess / opening action becomes a `subtract` join. (3) Missing volumes
+are proposed from 2D outlines seen in ≥ 3 views ≥ 30° apart. (4) The offset wrap is cropped, closed against
+locked seams, decimated and optionally remeshed by QuadriFlow. The core stays numpy + scipy. manifold3d, Pillow
+and Blender stay optional.
+
+### 17.1 Root causes found before writing code
+
+1. **The view evidence is fake on real data.** `views.observe_model` renders the observed free space, contours
+   and creases from the true surface. On real input there is no true surface, only photographs. Until the
+   evidence comes from pixels, the MDL view terms of §6 never run on real data.
+2. **Evidence is not attributed to parts.** `pipeline._free_space_only` strips the silhouette and edge samples,
+   because nothing says which part an observed contour pixel belongs to. A contour pixel where part A hides
+   part B is A's contour. B's silhouette behind A is not observed at all. Scoring B against it charges B for
+   an edge nobody can see, and `view_bits` renders each candidate alone.
+3. **`frames.json` cameras are not ring cameras.** `views.project` uses one focal length. Real frames have
+   fx ≠ fy and images up to 8k wide. At full resolution a 24-view render of a 20-part card does not fit in
+   memory.
+4. **Residuals are unsigned.** Every `Model.residual` returns |d|, so "data behind the surface" (s_i < −3σ_i,
+   §8) cannot be computed. There is also no model for "part minus cutter", so a recess cannot be priced.
+5. **No recess, no volume, no crop.** `repair.py` proposes child, split, family and mesh only. Nothing
+   proposes geometry from views. The wrap of §16 overlaps a locked neighbour by its offset (2.5e), so step 2 of
+   the §8 fallback is missing.
+6. **A data hole is not a recess.** A face can lack points because it was occluded, too dark or never imaged.
+   Cutting every data hole would invent recesses. The trigger must need positive evidence behind the hole:
+   data deeper than 3σ, or free space seen through it.
+
+### 17.2 Prior art and licences (read from the LICENSE files on 2026-12-22)
+
+| Source | Licence (file read) | What we take |
+|---|---|---|
+| PyTorch3D rasterizer (`pix_to_face`, `zbuf`) | BSD-3-Clause (`LICENSE` on `main`, © Meta Platforms) | **Idea only**: a z-buffer that stores, per pixel, the id of the nearest primitive, so attribution and occlusion come from one depth test. We store the part id |
+| Open3D `VoxelGrid.carve_silhouette` / `carve_depth_map` | MIT (`LICENSE` on `main`, © 2018-2026 www.open3d.org) | **Idea only**: space carving. A voxel is removed when it projects onto a pixel known to be empty. We carve with free space only, never with unknown pixels |
+| Laurentini 1994, *The visual hull concept for silhouette-based image understanding* | paper | The visual hull is the largest shape that agrees with the silhouettes. It is why ≥ 3 well-separated views are needed before any volume is trusted |
+| scikit-image `feature.canny` | BSD-3-Clause (`LICENSE.txt` on `main`, © the scikit-image team) | **Idea only**: Gaussian gradient, non-maximum suppression along the gradient direction, a threshold from the noise |
+| scikit-learn `GaussianMixture` | BSD-3-Clause (`COPYING` on `main`) | **Idea only**: EM for a 2-component Gaussian mixture (the sky model of §1), written in numpy |
+| QuadriFlow (Huang, Zhou, Nießner, Shewchuk, Guibas 2018) | BSD-3-Clause (`LICENSE.txt` on `master`; an extra clause grants the authors a licence to enhancements sent to them, not a use restriction) | **External, optional**: Blender's built-in `object.quadriflow_remesh`, run in Blender 4.2 LTS over files. Not copied |
+| Pillow | MIT-CMU (`LICENSE` on `main`) | **Optional import** in `imgio.py` only, for JPEG and other formats. PNG is decoded with the standard library (`zlib`) |
+| Blender 4.2 LTS | GPL-2.0-or-later | External binary over files (as §16). The 4.2 API page answered 403. The operator's parameters were read from a local Blender with `get_rna_type()`: `mode` FACES / EDGE / RATIO, `target_faces`, `use_preserve_sharp`, `use_mesh_symmetry`, `seed` |
+
+Still excluded: nvdiffrast and Kaolin (NVIDIA non-commercial), 2DGS (Inria licence), SAM of any version,
+SuperPoint and GlueStick, LSD (AGPL), city / GIS / OSM data. Nothing in this spec invents geometry: a missing
+volume is the visual hull of real outlines, and it is accepted only by MDL against those outlines.
+
+### 17.3 Method
+
+**Cameras and the view subset (§1 stage 1a, §6).** `render.cams_from_frames` reads `frames.json` (c2w, fx, fy,
+cx, cy, width, height) and keeps fx and fy apart (`views.project` now uses them when present). Images are
+reduced by an integer block mean until the long side is ≤ 1024 px. σ_px = 0.7 px is defined at that working
+resolution, and the intrinsics are scaled by the same factor. `render.select_subset` keeps the frames that
+contain the object's bounding sphere and then picks greedily, max-min on viewing directions, between 150 and 300
+frames. With fewer than 150 usable frames all of them are kept, and the shortfall is reported. The MDL terms use
+the §6 subsample V′ of that subset (≤ 24 views, pairwise ≥ 15°).
+
+**Per-part render.** For every view and every part, surface samples at 0.5 px spacing are splatted into the
+part's own mask (closed, holes filled) and depth buffer. Pixels inside the mask that got no sample take the
+3 × 3 minimum of their neighbours, twice. The parts are then composited by depth into one id map (−1 =
+background) and one depth map, as a z-buffer with part ids. From the id map:
+
+- **silhouette contour of part k**: pixels of k with a 4-neighbour in the background;
+- **occluding contour of k**: pixels of k with a 4-neighbour of another part j that is farther than the depth
+  tolerance (3σ̄ + 3 px footprints, the tolerance of `views.visible_creases`). A boundary pixel where j is in
+  front belongs to j, never to k;
+- **seam**: a 4-neighbour of another part at the same depth (within the tolerance). It belongs to both;
+- **visible creases of k**: crease samples of k that face the camera and are not behind the composite depth.
+
+A part fully hidden in a view gets nothing in that view.
+
+**Evidence from photographs (§1 stage 1d).** Per working image:
+
+- **hit mask**: the fused points are splatted, then closed with as many iterations as their projected spacing in
+  pixels, and holes are filled. A hit pixel has data.
+- **sky model**: a 2-component Gaussian mixture in (Y, u, v) (luma and chromaticity) fitted by EM to the non-hit
+  pixels of the top 10 % of rows. It is kept only if at least half of that band is non-hit; otherwise there is
+  no sky in the view and no free space. A pixel is sky-coloured when its Mahalanobis distance² to a component is
+  ≤ 14.16, the 0.9973 quantile of χ²(3) (3σ in three channels).
+- **free** = non-hit and sky-coloured. **Object** = hit. Everything else is **unknown** and is never used as
+  free-space evidence.
+- **observed contour**: object or unknown pixels with a 4-neighbour that is free, thinned so that samples are
+  ≥ 2σ̄ apart at the contour's depth (as in `views.observe`).
+- **edges**: the Gaussian-gradient magnitude (σ = 1 px) of Y, u and v. Each channel's noise σ_g is the
+  1.4826 · MAD of its gradient components, which edges barely move because they are sparse. For pure noise the
+  magnitude is Rayleigh(σ_g), so a false-alarm rate p per pixel per channel needs t = σ_g √(2 ln(1/p)). We use
+  p = 10⁻⁴ / 3, so t = 4.54 σ_g. Then non-maximum suppression along the gradient direction. Edge points sit at
+  pixel centres. The quantisation error is 0.29 px, below σ_px.
+
+**Attribution.** An observed contour or edge sample is given to the part whose visible region is nearest in that
+view, if that distance is ≤ 10h back-projected at the part's median depth. 10h is the smallest structure the
+repair tree adds (§8: recess area (10h)², protrusion 30 points ≈ 10h along a line). Farther samples are
+unexplained. They stay with the scene and feed the missing-volume search.
+
+**MDL with attributed evidence.** `mdl.view_bits` reads two optional keys per view, so the old synthetic
+evidence still scores the same:
+
+- `occ_depth`: the depth of all other parts. A candidate's contour and crease pixels behind it are hidden and are
+  neither charged nor used.
+- `edges_from_contours`: in a photograph every visible model contour is also an image edge. Observed edges are
+  therefore explained by the nearest visible crease *or* visible contour pixel of the candidate.
+
+The free-space term is unchanged: a free pixel has no surface at all, so no other part can hide a violation.
+`pipeline.run` with image evidence works in two passes. Pass 1 is the current free-space-only pass. Pass 2
+renders the pass-1 card, attributes the evidence, then re-selects and repairs every part with its own
+silhouette, free-space and crease terms.
+
+**Signed residuals and the difference model.** `models.signed_distance(model, P)` uses an exact signed distance
+where the family has one (prism, extrusion). Otherwise it takes the sign of (P − x)·n at the nearest surface
+sample x, sampled at spacing h. `models.Difference(base, cutters)` is a repair-internal model. Its signed
+distance is max(sd_base, −min sd_cutter). Its surface is the base outside the cutters plus the cutters inside the
+base, with flipped normals. Its creases are the base creases outside the cutters, the cutter creases inside the
+base, and the mouth rim. Its area is counted from those samples, and its cost is the base cost plus the cutter
+costs. A card never holds a `difference`: `pipeline` writes it as the base part, one `extrusion` part per cutter
+and a `subtract` join, which the Spec 014 builder already carries out (the cutter is not emitted).
+
+**Recess / opening action (§8).**
+
+1. Sample the node's model at the thinning spacing h.
+2. A sample is a candidate when no cloud point lies within 3σ̄ of it (all points near the part, not only the
+   part's own, so a recess floor segmented into another part still counts) **and** there is evidence behind
+   it: a point with s < −3σ whose nearest sample is this one, or, with views, a view where the sample faces the
+   camera, is not hidden, and lands on a free pixel.
+3. Components of candidates (radius 2h, as for protrusions) with area > (10h)² are proposals. Area = sample
+   count × model area / total sample count.
+4. The outline is the component rasterised at h in its best-fit plane (closed once, holes filled, largest
+   region), traced and simplified at h/2. It is then offset outward by 3σ̄. Step 2 drops every sample within
+   3σ̄ of the rim data, so the raw outline is exactly 3σ̄ too small.
+5. Depth is the median of −s over the points behind. With free space and no data behind (an opening), the
+   depth is the model's thickness along −n at the component centroid plus 3σ̄.
+6. The cutter is an extrusion along −n that starts 3σ̄ outside the surface (the contact rule TOUCH_K σ̄, so the
+   boolean never meets a coplanar face). It is priced inside the difference model plus JOIN_BITS.
+
+Cutters are added greedily in order of area. Each one is kept only if it lowers DL by ≥ 30 bits, the absolute
+floor of rule 3. The whole action must pass rule 3, −ΔDL ≥ max(30 bits, 0.02 DL_node), like every other action.
+It breaks ties after child and before split (§8: child, inset, split, family switch).
+
+**Missing volumes (§8).**
+
+1. Per view, the unexplained region is the pixels that are neither free nor rendered by the card nor hit by data.
+   Its connected components that do not touch the image border are **outlines**: every pixel around them is
+   observed (free, card or data).
+2. A voxel grid over the scene box, enlarged by half its size on every side (an upper part, such as a missing
+   spire, lies outside the cloud's box), with at most 2 × 10⁶ voxels.
+3. A voxel is **carved** if it lands on a free pixel in any view where it is in frame. It is **supported** in a
+   view if it lands inside an outline there. Card and data pixels neither carve nor support, because they may
+   hide the voxel.
+4. Connected components of uncarved voxels supported in ≥ 3 views become proposals, but only if the supporting
+   viewing directions (from the component's centroid) include 3 that are pairwise ≥ 30° apart, chosen greedily.
+   Otherwise they are refused, with the count and spread recorded.
+5. A proposal is an oriented box. Its axes are the voxel principal axes, kept vertical when the first axis is
+   within 15° of Z. Its extent is the voxel extent. It is priced against the attributed evidence: L_family +
+   L_params + L_sil over the outline samples it explains, against the same samples coded raw at L_out2D, plus
+   L_free.
+6. It is accepted only if it passes the hard free-space backstop (≤ 5 % of samples free in fewer than 3 views)
+   and rule 3 against the raw coding of the outline samples. An accepted volume becomes a part with
+   `evidence: ["views"]` and status `proposed`. A join with a touching part is inferred as usual.
+
+**Wrap completion (§8 fallback, steps 2–4).** `build.wrap_part(points, sigma_bar, neighbours)`:
+
+1. **Support**: the part's points without those deeper than 3σ̄ inside a locked neighbour's solid. Those belong
+   to the neighbour, or are seam noise.
+2. Offset wrap of the support (§16.3).
+3. **Crop and close**: W − ⋃ neighbours with manifold3d. The crop is closed by construction: its seam face lies
+   on the neighbour's surface, so the later union is exact. A gap up to 3σ̄ left by step 1 is closed by the Spec
+   014 seam band.
+4. `simplify(σ̄)` (QEM-like decimation at tolerance σ̄).
+5. **Optional QuadriFlow**: `scripts/udecomp_quadriflow.py` in Blender 4.2 LTS, `quadriflow_remesh(mode='FACES',
+   target_faces = F/2, use_preserve_sharp=True, use_mesh_symmetry=False, seed=0)`. F/2 quads keep the vertex
+   budget of the σ̄-decimated mesh. The result is accepted only if `meshio.mesh_report` says watertight and
+   outward, and every vertex of each mesh lies within σ̄ of the other mesh. Otherwise the decimated mesh is
+   kept and the reason recorded, so the output is always watertight.
+
+**CLI.** `python -m udecomp.cli CLOUD --frames frames.json --images DIR` matches images to frames by `file`,
+then `name` (with any image extension). It reads PNG itself and other formats through Pillow (optional, with an
+install hint), builds the evidence, and runs pass 2, the recess action and the volume search. `summary.json`
+gains `views` (available, subset, V′), per-part view terms, `recesses`, `volumes` (accepted and refused with
+reasons) and `wrap`.
+
+### 17.4 Tests (known-good and known-bad)
+
+| Test file | Case | Must | Must not |
+|---|---|---|---|
+| `test_udecomp_render.py` | two boxes, the far one partly behind the near one, 12 frames | the near box owns the occluding contour; the far box's hidden silhouette is attributed to nobody; its visible silhouette is its own | the far box charged for contour pixels inside the near box |
+| | photograph of G1 against a sky (Lambert shading, noise 2/255) | free space inside the true background in every view, ≥ 99 % of the observed contour within 1.5 px of the true contour, crease edges found | free pixels on the object, or free space in a view without sky |
+| | MDL on G1 with photograph evidence | prism selected; per-part terms finite | a mesh or no-part winning |
+| | `select_subset` on 1000 frames / 40 frames | 150–300 frames with even coverage / all 40, shortfall reported | — |
+| `test_udecomp_recess.py` | wall with a 1.2 × 1.0 m recess 0.20 m deep | one subtract cutter, outline within 2h + 3σ̄, depth within 3σ̄, rule 3 passed | — |
+| | wall with a through opening seen to the sky | cutter through the wall from free space | — |
+| | flat wall (noise only) | no recess | any cutter |
+| | wall with an unobserved hole (no data, nothing behind) | no recess | a cutter from a data hole |
+| | card + build | the subtract join is built watertight, genus up by 0 (recess) or 1 (opening) | — |
+| `test_udecomp_volumes.py` | G1 + a second box with no points, 12 ring views | one accepted box near the truth (voxel + 1 px) | — |
+| | the same box in 2 views | refused: fewer than 3 views | a volume |
+| | the same box in 3 views within 20° | refused: spread < 30° | a volume |
+| | outline that touches the image border, or an empty scene | no proposal | — |
+| `test_udecomp_build.py` (+) | dome wrap on a locked tower | the cropped wrap is watertight; its union with the tower is one shell; no volume inside the tower; seam within σ̄ of the tower top | an open crop, or overlap left |
+| | a remesher that returns an open mesh | rejected, decimated mesh kept, reason recorded | an open mesh accepted |
+| `test_udecomp_blender.py` (+) | QuadriFlow on the cropped wrap in Blender 4.2 | watertight result accepted or the fallback kept, reason recorded | an open output |
+| `test_udecomp_cli.py` (+) | PNG images + frames.json (G1 + unpointed box) | summary has views, per-part terms, volumes; exit 0 | — |
+| | missing image, mismatched size, unreadable PNG | exit 2 with a reason | traceback |
+| `test_udecomp_licences.py` | L1 | Pillow only inside functions of `imgio.py`; the core imports with manifold3d and Pillow blocked | a module-level optional import |
+
+### 17.5 Measured results and what changed while coding
+
+(Filled in when the tests run.)
+
+### 17.6 Not in this spec
+
+To be filled in at the end of the spec.
+
 ## Sources
 
 - LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
@@ -1531,3 +1757,11 @@ Method changes forced by failing checks (no threshold was changed to pass a test
 - Hoppe, DeRose, Duchamp, McDonald and Stuetzle 1992, Surface reconstruction from unorganized points, SIGGRAPH
 - Portaneri, Rouxel-Labbé, Hemmer, Cohen-Steiner and Alliez 2022, Alpha wrapping with an offset, ACM TOG 41(4)
 - Doi and Koide 1991, An efficient method of triangulating equi-valued surfaces by using tetrahedral cells, IEICE Trans. E74(1)
+- PyTorch3D licence (BSD-3-Clause): https://github.com/facebookresearch/pytorch3d/blob/main/LICENSE
+- Open3D VoxelGrid (carve_silhouette, carve_depth_map): https://www.open3d.org/docs/release/python_api/open3d.geometry.VoxelGrid.html
+- scikit-image licence (BSD-3-Clause): https://github.com/scikit-image/scikit-image/blob/main/LICENSE.txt
+- Pillow licence (MIT-CMU): https://github.com/python-pillow/Pillow/blob/main/LICENSE
+- Laurentini 1994, The visual hull concept for silhouette-based image understanding, IEEE TPAMI 16(2)
+- Huang, Zhou, Nießner, Shewchuk and Guibas 2018, QuadriFlow: a scalable and robust method for quadrangulation, Computer Graphics Forum 37(5)
+- Canny 1986, A computational approach to edge detection, IEEE TPAMI 8(6)
+- Dempster, Laird and Rubin 1977, Maximum likelihood from incomplete data via the EM algorithm, JRSS B 39(1)
