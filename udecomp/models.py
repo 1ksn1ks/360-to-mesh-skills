@@ -135,11 +135,15 @@ class Prism(Model):
         self.A = np.asarray(axes, float)
         self.half = self.size / 2
 
-    def residual(self, P):
+    def sdf(self, P):
+        """Exact signed distance (negative inside)."""
         q = np.abs((np.asarray(P, float) - self.c) @ self.A) - self.half
         out = np.linalg.norm(np.maximum(q, 0.0), axis=1)
         ins = np.minimum(q.max(1), 0.0)
-        return np.abs(out + ins)
+        return out + ins
+
+    def residual(self, P):
+        return np.abs(self.sdf(P))
 
     def sample(self, h, rng):
         Ps, Ns = [], []
@@ -252,12 +256,15 @@ class Extrusion(Model):
         q = np.asarray(P, float) - self.o
         return np.column_stack([q @ self.u, q @ self.v]), q @ self.t
 
-    def residual(self, P):
+    def sdf(self, P):
+        """Exact signed distance (negative inside)."""
         Q, s = self._local(P)
         w0 = self._sd2(Q)
         w1 = np.abs(s - self.L / 2) - self.L / 2
-        sdf = np.minimum(np.maximum(w0, w1), 0.0) + np.hypot(np.maximum(w0, 0.0), np.maximum(w1, 0.0))
-        return np.abs(sdf)
+        return np.minimum(np.maximum(w0, w1), 0.0) + np.hypot(np.maximum(w0, 0.0), np.maximum(w1, 0.0))
+
+    def residual(self, P):
+        return np.abs(self.sdf(P))
 
     def outline_area(self):
         if self.kind == "circle":
@@ -422,6 +429,13 @@ class Revolve(Model):
     def residual(self, P):
         z, s = self._zs(P)
         return np.sqrt(_seg_dist2(np.column_stack([z, s]), self.path[:-1], self.path[1:]))
+
+    def sdf(self, P):
+        """Signed distance: the profile path closed along the axis is the meridian section."""
+        z, s = self._zs(P)
+        Q = np.column_stack([z, s])
+        d = np.sqrt(_seg_dist2(Q, self.path[:-1], self.path[1:]))
+        return np.where(_inside_polygon(Q, self.path), -d, d)
 
     def lateral_residual(self, P):
         """Distance to the profile alone, without the closing caps."""
@@ -914,3 +928,157 @@ class Mesh(Model):
 
     def params(self):
         return {"vertices": self.V, **self.info}
+
+
+# ----------------------------------------------------------------------------- signed distance, difference
+
+SIGN_SAMPLES = 40000              # generic sign: about this many surface samples (spacing sqrt(area / n))
+
+
+def signed_distance(model, P):
+    """Signed distance (negative inside). Exact for prism, extrusion and revolve; for an array the minimum over
+    members; otherwise |residual| with the sign of (P - x) . n at the nearest surface sample x."""
+    P = np.asarray(P, float)
+    if hasattr(model, "sdf"):
+        return model.sdf(P)
+    if isinstance(model, Array):
+        return np.min([signed_distance(m, P) for m in model.members()], axis=0)
+    cache = getattr(model, "_sign_cache", None)
+    if cache is None:
+        h = math.sqrt(max(model.area(), 1e-12) / SIGN_SAMPLES)
+        X, N = model.sample(h, np.random.default_rng(0))
+        cache = (cKDTree(X), X, N)
+        try:
+            model._sign_cache = cache
+        except AttributeError:
+            pass
+    tree, X, N = cache
+    _, j = tree.query(P)
+    s = np.sign(((P - X[j]) * N[j]).sum(1))
+    return np.where(s < 0, -1.0, 1.0) * model.residual(P)
+
+
+def has_oriented_surface(model):
+    """True when signed_distance is meaningful: every family but the mesh proxy (its leaf normals are not
+    oriented)."""
+    if isinstance(model, Difference):
+        return has_oriented_surface(model.base)
+    return not isinstance(model, Mesh)
+
+
+class Difference(Model):
+    """A base model minus cutter extrusions (repair-internal; research note section 17.3). The card writes it as
+    the base part, one extrusion part per cutter and a subtract join each."""
+
+    def __init__(self, base, cutters):
+        self.base = base
+        self.cutters = list(cutters)
+        self.family = base.family
+        self.n_parts = getattr(base, "n_parts", 1) + len(self.cutters)
+        self._area = None
+
+    def _cut_sd(self, P):
+        return np.min([c.sdf(P) for c in self.cutters], axis=0)
+
+    def sdf(self, P):
+        P = np.asarray(P, float)
+        return np.maximum(signed_distance(self.base, P), -self._cut_sd(P))
+
+    def residual(self, P):
+        return np.abs(self.sdf(P))
+
+    def _parts(self, h, rng):
+        Xb, Nb = self.base.sample(h, rng)
+        keep = self._cut_sd(Xb) > 0
+        Xs, Ns = [Xb[keep]], [Nb[keep]]
+        nb_all, nb_kept = len(Xb), int(keep.sum())
+        nc_all = nc_kept = 0
+        for k, c in enumerate(self.cutters):
+            Xc, Nc = c.sample(h, rng)
+            ok = signed_distance(self.base, Xc) < 0
+            others = [o for i, o in enumerate(self.cutters) if i != k]
+            if others:
+                ok &= np.min([o.sdf(Xc) for o in others], axis=0) > 0
+            Xs.append(Xc[ok])
+            Ns.append(-Nc[ok])
+            nc_all += len(Xc)
+            nc_kept += int(ok.sum())
+        return np.concatenate(Xs), np.concatenate(Ns), (nb_all, nb_kept, nc_all, nc_kept)
+
+    def sample(self, h, rng):
+        X, N, _ = self._parts(h, rng)
+        return X, N
+
+    def _rim(self, c, h):
+        """Mouth rim of cutter c: where its side first enters the base (bisection along the cutter axis)."""
+        V = c.boundary(h)
+        E = np.roll(V, -1, axis=0) - V
+        Q, nrm = [], []
+        for i in range(len(V)):
+            k = max(1, int(math.ceil(np.linalg.norm(E[i]) / h)))
+            a = (np.arange(k) + 0.5) / k
+            Q.append(V[i] + a[:, None] * E[i])
+            nrm.append(np.tile(unit(np.array([E[i, 1], -E[i, 0]])), (k, 1)))
+        Q, nrm = np.concatenate(Q), np.concatenate(nrm)
+        lo, hi = np.zeros(len(Q)), np.full(len(Q), c.L)
+        inside_hi = signed_distance(self.base, c._world(Q, hi)) < 0
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            ins = signed_distance(self.base, c._world(Q, mid)) < 0
+            hi = np.where(ins, mid, hi)
+            lo = np.where(ins, lo, mid)
+        X = c._world(Q, hi)[inside_hi]
+        n_side = (nrm[:, :1] * c.u + nrm[:, 1:2] * c.v)[inside_hi]
+        return X, np.tile(-c.t, (len(X), 1)), -n_side
+
+    def creases(self, h):
+        X, N1, N2 = self.base.creases(h)
+        out = [(X, N1, N2)]
+        if len(X):
+            ok = self._cut_sd(X) > 0
+            out = [(X[ok], N1[ok], N2[ok])]
+        for c in self.cutters:
+            Xc, A, B = c.creases(h)
+            if len(Xc):
+                ok = signed_distance(self.base, Xc) < 0
+                out.append((Xc[ok], -A[ok], -B[ok]))
+            out.append(self._rim(c, h))
+        return tuple(np.concatenate([o[i] for o in out]) for i in range(3))
+
+    def area(self):
+        if self._area is None:
+            h = math.sqrt(max(self.base.area(), 1e-12) / SIGN_SAMPLES)
+            _, _, (nb, kb, nc, kc) = self._parts(h, np.random.default_rng(0))
+            ca = sum(c.area() for c in self.cutters)
+            self._area = self.base.area() * kb / max(nb, 1) + (ca * kc / nc if nc else 0.0)
+        return self._area
+
+    def cost(self):
+        out = {"lengths": 0, "angles": 0, "ints": [], "bits": 0.0, "vertices": 0}
+        for m in [self.base] + self.cutters:
+            c = m.cost()
+            for k in ("lengths", "angles", "vertices"):
+                out[k] += c.get(k, 0)
+            out["bits"] += c.get("bits", 0.0)
+            out["ints"] += list(c.get("ints", []))
+        out["bits"] += 2.0 * len(self.cutters)      # one subtract join per cutter: op and seam, one bit each
+        return out
+
+    def moved(self, Rm, t):
+        return Difference(self.base.moved(Rm, t), [c.moved(Rm, t) for c in self.cutters])
+
+    def anchor(self):
+        return self.base.anchor()
+
+    def axis(self):
+        return self.base.axis()
+
+    def signature(self):
+        return self.base.signature()
+
+    def extent(self):
+        return self.base.extent()
+
+    def params(self):
+        return self.base.params()
+

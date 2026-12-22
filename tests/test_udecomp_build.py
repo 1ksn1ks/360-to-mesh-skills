@@ -236,6 +236,92 @@ def test_subtract_sweep_loft():
     check(np.max(dev) <= SB, f"helix faces leave the tube by {np.max(dev):.4f} m > sigma_bar")
 
 
+def _dome_on_tower(rng):
+    """A 2 x 2 x 2 m tower (analytic, locked) with a fallback dome of radius 1 m on its top: dome points with
+    sigma noise, plus 400 tower-top points the segmenter gave to the dome (0.2 m deep inside the tower)."""
+    tower = Prism([0, 0, 1.0], [2, 2, 2], np.eye(3))
+    n = 8000
+    k = np.arange(n) + 0.5
+    z = k / n                                             # upper hemisphere, even area
+    phi = math.pi * (1 + 5 ** 0.5) * k
+    r = np.sqrt(1 - z * z)
+    P = np.column_stack([r * np.cos(phi), r * np.sin(phi), 2.0 + z])
+    P += rng.normal(scale=SB, size=P.shape)
+    deep = np.column_stack([rng.uniform(-0.6, 0.6, 400), rng.uniform(-0.6, 0.6, 400), np.full(400, 1.8)])
+    return tower, np.concatenate([P, deep])
+
+
+def test_wrap_closed_against_locked_tower():
+    import manifold3d
+    tower, P = _dome_on_tower(np.random.default_rng(5))
+    tsol = B.analytic_solid(manifold3d, tower, SB)
+    sol, info = B.wrap_part(P, SB, [tsol], [tower])
+    V, F, _ = B._mesh(sol)
+    rep = meshio.mesh_report(V, F)
+    check(rep["ok"], f"cropped wrap must stay closed: {rep}")
+    check(info["cropped_points"] >= 400, f"the 400 points inside the tower are cropped, got {info['cropped_points']}")
+    overlap = (sol ^ tsol).volume()
+    check(overlap <= 1e-9, f"the wrap must not overlap its locked neighbour: {overlap:.3g} m^3")
+    # in a card: union join with the tower, one closed shell
+    crd = card_of([("tower", tower, None), ("dome", Mesh.proxy(P, SB, 0.02), None)],
+                  joins=[CD.make_join("tower", "dome", SB, locked=True)], order=["tower", "dome"])
+    res = B.build_card(crd, points={"dome": P})
+    s = res["solids"]
+    check(len(s) == 1, f"one solid, got {len(s)}")
+    solid_ok(s[0], "dome on tower")
+    check(s[0]["report"]["components"] == 1 and s[0]["report"]["genus"] == [0.0],
+          f"one shell of genus 0: {s[0]['report']['components']} / {s[0]['report']['genus']}")
+    w = res["parts"]["dome"]["wrap"]
+    print(f"   dome on tower: {w['cropped_points']} points cropped, {w['removed_m3']:.4f} m^3 of wrap inside the "
+          f"tower removed, union {s[0]['report']['n_faces']} faces")
+
+
+def test_remesher_kept_only_if_closed_and_close():
+    tower, P = _dome_on_tower(np.random.default_rng(6))
+    P = P[P[:, 2] > 2.0][::4]                             # a coarser wrap keeps the deviation check quick
+
+    def identity(V, F, sb):
+        return V, F
+
+    def open_mesh(V, F, sb):
+        return V, F[:-3]                                  # three triangles missing: not closed
+
+    def shrunk(V, F, sb):
+        c = V.mean(0)
+        return c + 0.97 * (V - c), F                      # closed, but 3 cm inside: farther than sigma_bar
+
+    _, a = B.wrap_part(P, SB, remesher=identity)
+    _, b = B.wrap_part(P, SB, remesher=open_mesh)
+    _, c = B.wrap_part(P, SB, remesher=shrunk)
+    print(f"   remesh gate: identity {a['remesh']}, open {b['remesh']}, shrunk {c['remesh']}")
+    check(a["remesh"]["kept"], "an identical remesh is kept")
+    check(not b["remesh"]["kept"] and "closed" in b["remesh"]["reason"], "an open remesh is refused")
+    check(not c["remesh"]["kept"] and "deviation" in c["remesh"]["reason"], "a remesh beyond sigma_bar is refused")
+
+
+def test_w2_recess_and_opening_build():
+    c = cases.make("W2", variant="recess")
+    out = pipeline.run(c)
+    res = B.build_card(out["card"])
+    check(len(res["solids"]) == 1 and res["cutters"], f"recess: one solid with a cutter, got {res['cutters']}")
+    s = res["solids"][0]
+    solid_ok(s, "W2 recess")
+    sx, sy, sz = c["gt"]["size"]
+    full = sx * sy * sz
+    check(s["report"]["genus"] == [0.0], f"a recess keeps genus 0, got {s['report']['genus']}")
+    check(s["report"]["volume"] < full, "the niche is removed")
+    v_recess = s["report"]["volume"]
+    from test_udecomp_recess import _photographs
+    o = cases.make("W2", variant="opening")
+    out = pipeline.run(o, evidence=_photographs(o))
+    res = B.build_card(out["card"])
+    s = res["solids"][0]
+    solid_ok(s, "W2 opening")
+    check(len(res["solids"]) == 1 and s["report"]["genus"] == [1.0],
+          f"an opening through the wall gives genus 1, got {s['report']['genus']}")
+    print(f"   W2: recess volume {v_recess:.3f} of {full:.3f} m^3 (genus 0), opening genus {s['report']['genus']}")
+
+
 def test_exports_round_trip_far_from_origin():
     shift = (512345.0, 5123456.0, 120.0)
     res = B.build_card(g8_card(1.5 * SB, shift=shift, colours=True))

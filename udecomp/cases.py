@@ -5,7 +5,8 @@
     cloud = cases.make("G5", sigma=0.02)
 
 CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
-Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) and 6 (Spec 014, build) are asserted now. Cases
+Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) and 6 (Spec 014, build) are asserted now;
+Spec 015 adds O1 (views), V1 and W2 (repair). Cases
 owned by stage 7 (gate) are generated and sanity-checked by tests/test_udecomp_synth.py and listed as pending.
 """
 import math
@@ -418,6 +419,118 @@ def wall_frames(sigma=S.SIGMA, seed=301, h=S.H, variant="good", standoff=0.5, ti
                           "must": "lock" if variant == "good" else "refuse the lock"})
 
 
+# ----------------------------------------------------------------------------- Spec 015 scenes (views, repair)
+
+def box_model(size, center=(0.0, 0.0, 0.0), yaw=0.0):
+    """The Prism of a synth.sample_box box (base at center z)."""
+    from .models import Prism
+    size = np.asarray(size, float)
+    return Prism(np.asarray(center, float) + np.array([0.0, 0.0, size[2] / 2]), size, S.rot_z(yaw))
+
+
+def box_models(gt):
+    return [box_model(b["size"], b["center"], b["yaw"]) for b in gt["boxes"]]
+
+
+def _boxes(boxes, sigma, seed, h, pointed=None):
+    rng = _rng(seed)
+    p = S.Parts()
+    for k, b in enumerate(boxes):
+        if pointed is None or pointed[k]:
+            S.sample_box(p, b["size"], h, rng, center=b["center"], yaw=b["yaw"], label0=10 * k)
+    return rng, p
+
+
+TWO_BOXES = [{"size": [2.0, 2.0, 2.0], "center": [0.0, 0.0, 0.0], "yaw": 0.0, "colour": [0.75, 0.45, 0.35]},
+             {"size": [1.6, 1.6, 3.0], "center": [0.9, 3.0, 0.0], "yaw": 0.0, "colour": [0.45, 0.60, 0.35]}]
+
+
+def two_boxes(sigma=S.SIGMA, seed=401, h=S.H):
+    """Occlusion case (section 17.4): a 2 m cube and a taller box behind it along +y, so cameras on the -y side
+    see the far box partly hidden. Box k = labels 10 k + face."""
+    rng, p = _boxes(TWO_BOXES, sigma, seed, h)
+    return S.finalize(p, rng, sigma=sigma, cap=0.0, gt={"boxes": TWO_BOXES, "parts": "box k = labels 10 k + 0..5"})
+
+
+UNPOINTED = [{"size": [4.0, 3.0, 2.5], "center": [0.0, 0.0, 0.0], "yaw": math.radians(17.0),
+              "colour": [0.70, 0.55, 0.40]},
+             {"size": [1.2, 1.2, 1.8], "center": [4.0, 0.6, 0.0], "yaw": 0.0, "colour": [0.62, 0.38, 0.30]}]
+
+
+def unpointed_box(sigma=S.SIGMA, seed=402, h=S.H):
+    """Missing-volume case (section 17.4): the G1 box with points and a 1.2 x 1.2 x 1.8 m box beside it that has
+    no points at all (too dark or textureless for MVS) but shows in every photograph."""
+    rng, p = _boxes(UNPOINTED, sigma, seed, h, pointed=(True, False))
+    return S.finalize(p, rng, sigma=sigma, cap=0.0,
+                      gt={"boxes": UNPOINTED, "pointed": [True, False], "missing": 1})
+
+
+WALL = {"size": [2.4, 0.6, 3.0], "mouth_x": [-0.6, 0.6], "mouth_z": [0.5, 2.1], "depth": 0.30}
+WIDE_WALL = [6.0, 0.6, 3.0]
+
+
+def _rect(rng, h, x, z, y, normal, label, p, hole=None):
+    n = S._count((x[1] - x[0]) * (z[1] - z[0]), h)
+    X = np.column_stack([rng.uniform(x[0], x[1], n), np.full(n, y), rng.uniform(z[0], z[1], n)])
+    if hole is not None:
+        X = X[~((X[:, 0] > hole[0][0]) & (X[:, 0] < hole[0][1]) & (X[:, 2] > hole[1][0]) & (X[:, 2] < hole[1][1]))]
+    p.add(X, np.tile(normal, (len(X), 1)), label)
+
+
+def _side(rng, h, a, b, axis, value, y0, y1, normal, label, p):
+    """A recess side wall: axis 0 (x = value, z in [a, b]) or 2 (z = value, x in [a, b]), y in [y0, y1]."""
+    n = S._count((b - a) * (y1 - y0), h)
+    s, y = rng.uniform(a, b, n), rng.uniform(y0, y1, n)
+    X = np.column_stack([np.full(n, value), y, s]) if axis == 0 else np.column_stack([s, y, np.full(n, value)])
+    p.add(X, np.tile(normal, (n, 1)), label)
+
+
+def recess_wall(sigma=S.SIGMA, seed=403, h=S.H, variant="recess"):
+    """Recess / opening case (section 17.4). A 2.4 x 0.6 x 3 m pier, front face normal -y at y = -0.3, with a
+    1.2 x 1.6 m niche mouth (x in [-0.6, 0.6], z in [0.5, 2.1]). variant "recess": 0.30 m deep with a floor;
+    "wide": the same recess in a 6 m wall (rule 3 refuses it: it saves < 2 % of the wall's bits); "opening":
+    through the wall; "flat": no mouth; "hole": the mouth has no data and nothing behind it (a data hole, not a
+    recess). Labels: wall faces 0..5 (sample_box), recess sides 20..23, floor 24."""
+    rng = _rng(seed)
+    p = S.Parts()
+    size = WIDE_WALL if variant == "wide" else WALL["size"]
+    sx, sy, sz = size
+    mx, mz, dep = WALL["mouth_x"], WALL["mouth_z"], WALL["depth"]
+    mouth = (mx, mz) if variant != "flat" else None
+    skip = (2, 3) if variant == "opening" else (3,)
+    S.sample_box(p, size, h, rng, skip=skip)
+    _rect(rng, h, (-sx / 2, sx / 2), (0.0, sz), -sy / 2, [0.0, -1.0, 0.0], 3, p, hole=mouth)
+    if variant == "opening":
+        _rect(rng, h, (-sx / 2, sx / 2), (0.0, sz), sy / 2, [0.0, 1.0, 0.0], 2, p, hole=mouth)
+    if variant in ("recess", "wide", "opening"):
+        y1 = -sy / 2 + dep if variant != "opening" else sy / 2
+        _side(rng, h, mz[0], mz[1], 0, mx[0], -sy / 2, y1, [1.0, 0.0, 0.0], 20, p)
+        _side(rng, h, mz[0], mz[1], 0, mx[1], -sy / 2, y1, [-1.0, 0.0, 0.0], 21, p)
+        _side(rng, h, mx[0], mx[1], 2, mz[0], -sy / 2, y1, [0.0, 0.0, 1.0], 22, p)
+        _side(rng, h, mx[0], mx[1], 2, mz[1], -sy / 2, y1, [0.0, 0.0, -1.0], 23, p)
+    if variant in ("recess", "wide"):
+        _rect(rng, h, mx, mz, -sy / 2 + dep, [0.0, -1.0, 0.0], 24, p)
+    must = {"recess": "one cutter", "opening": "one cutter (with views)", "wide": "proposed, refused by rule 3"}
+    return S.finalize(p, rng, sigma=sigma, cap=0.0,
+                      gt={"variant": variant, **WALL, "size": list(size), "front_y": -sy / 2,
+                          "must": must.get(variant, "no cutter")})
+
+
+def recess_wall_model(gt):
+    """The true solid of a W2 variant: the pier minus its niche or opening (models.Difference), for photographs."""
+    from .models import Difference, Extrusion, Prism
+    sx, sy, sz = gt["size"]
+    wall = Prism([0.0, 0.0, sz / 2], [sx, sy, sz], np.eye(3))
+    if gt["variant"] == "flat":
+        return wall
+    (x0, x1), (z0, z1) = gt["mouth_x"], gt["mouth_z"]
+    depth = sy + 0.1 if gt["variant"] == "opening" else gt["depth"] + 0.05
+    # outline in (u, v) = (x, -z): v = t x u with t = +y, u = +x
+    cut = Extrusion([0.0, -sy / 2 - 0.05, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], depth, "polygon",
+                    [[x0, -z0], [x1, -z0], [x1, -z1], [x0, -z1]])
+    return Difference(wall, [cut])
+
+
 # ----------------------------------------------------------------------------- registry
 
 CASES = {
@@ -448,6 +561,10 @@ CASES = {
     "B13": ("G1 box vs a 6-vertex-per-face mesh of the same box", b13, "tests/test_mdl.py", 5),
     "B11": ("flat wall, painted stripe reported as 3D lines and a colour band", b11, "tests/test_segment.py", 2),
     "W1": ("noisy wall sliver + row of 8 window frames (parent lock)", wall_frames, "tests/test_parent_lock.py", 4),
+    "O1": ("two boxes, the far one partly behind the near one", two_boxes, "tests/test_udecomp_render.py", 5),
+    "V1": ("G1 box + a box with no points (missing volume)", unpointed_box, "tests/test_udecomp_volumes.py", 8),
+    "W2": ("pier with a 1.2 x 1.6 m niche (variants wide, opening, flat, hole)", recess_wall,
+           "tests/test_udecomp_recess.py", 8),
 }
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Spec 014: udecomp build -> Blender 4.2 LTS .blend round trip (research note section 16.4).
+"""Specs 014-015: udecomp build -> Blender 4.2 LTS .blend round trip (section 16.4); QuadriFlow wrap remesh (17).
 
     python tests/test_udecomp_blender.py --blender ~/blender/blender     # needs numpy, scipy, manifold3d
 
@@ -90,9 +90,30 @@ def test_g10_wrap():
     round_trip("G10", crd, pts)
 
 
+def test_quadriflow_round_trip_stays_watertight():
+    """Section 8 step 4: QuadriFlow (Blender) on the dome-on-tower wrap; kept only if closed and within sigma_bar,
+    else the wrap stays. Either way the part and the card build watertight."""
+    import manifold3d
+    from udecomp import card as CD, meshio
+    from udecomp.models import Mesh
+    tower, P = TB._dome_on_tower(np.random.default_rng(7))
+    rm = B.blender_quadriflow(BLENDER)
+    tsol = B.analytic_solid(manifold3d, tower, TB.SB)
+    sol, info = B.wrap_part(P, TB.SB, [tsol], [tower], remesher=rm)
+    r = info["remesh"]
+    print(f"   QuadriFlow: {r}")
+    check("kept" in r and (r["kept"] or r.get("reason")), f"a kept remesh or a reason: {r}")
+    V, F, _ = B._mesh(sol)
+    check(meshio.mesh_report(V, F)["ok"], "the fallback part is watertight")
+    crd = TB.card_of([("tower", tower, None), ("dome", Mesh.proxy(P, TB.SB, 0.02), None)],
+                     joins=[CD.make_join("tower", "dome", TB.SB, locked=True)], order=["tower", "dome"])
+    res = B.build_card(crd, points={"dome": P}, remesher=rm)
+    check(len(res["solids"]) == 1 and res["solids"][0]["report"]["ok"], "the card builds one watertight solid")
+
+
 if __name__ == "__main__":
     if "--blender" not in sys.argv:
         print("usage: test_udecomp_blender.py --blender BLENDER")
         sys.exit(2)
     BLENDER = sys.argv[sys.argv.index("--blender") + 1]
-    run(dict(globals()), "udecomp build -> Blender .blend (Spec 014)")
+    run(dict(globals()), "udecomp build -> Blender .blend (Specs 014-015)")

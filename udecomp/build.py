@@ -1,6 +1,7 @@
 """Stage 6: card.json -> closed, 2-manifold, outward solids (research note section 16.3).
 
     res = build_card(card, points={"p3": P3})   # points only for `mesh` parts (part_points.npz from the CLI)
+    res = build_card(card, points, remesher=blender_quadriflow(blender))   # optional QuadriFlow of the wraps
     res["solids"]      # [{"name", "parts", "V", "F", "face_part", "report"}], world coordinates, float64
     res["joins"]       # what every join did: overlap / welded (moved_m) / not welded (gap_m) / subtract
     files = export(res, out_dir)                # model.obj + .mtl, model.glb, model.ply, build.json
@@ -22,7 +23,7 @@ from scipy.spatial import cKDTree
 
 from . import card as CD
 from . import meshio
-from .models import Array, Extrusion, Loft, Prism, Revolve, Sweep, basis, rotation, unit
+from .models import Array, Extrusion, Loft, Prism, Revolve, Sweep, basis, rotation, signed_distance, unit
 
 MIN_SEGMENTS = 6               # a round part never collapses into a sheet (section 16.3)
 MAX_SEGMENTS = 1024
@@ -308,10 +309,11 @@ def spacing(P):
     return float(np.median(d[:, 1]))
 
 
-def wrap_points(P, sigma_bar, h=None, m3d=None):
+def wrap_points(P, sigma_bar, h=None, m3d=None, closers=()):
     """Closed, manifold wrap of points (section 16.3): exact dilation by r_out = 3e, enclosed cavities filled,
     the level half a grid step inside the dilated set (surface r_out - e/2 = 2.5e outside the points), manifold3d
-    level set, simplify(sigma_bar). Returns (solid, info)."""
+    level set, simplify(sigma_bar). closers: analytic models whose interiors count as occupied for the cavity fill
+    (a dome open at its base, closed by the tower it sits on); the caller subtracts them. Returns (solid, info)."""
     m3d = m3d or _m3d()
     P = np.asarray(P, float)
     P = P[np.all(np.isfinite(P), axis=1)]
@@ -337,6 +339,13 @@ def wrap_points(P, sigma_bar, h=None, m3d=None):
     dist, _ = cKDTree(P).query(lo + nodes * e, distance_upper_bound=r_out + e)
     D = np.zeros(shape, bool)
     D[tuple(nodes[dist <= r_out].T)] = True                                   # exact dilation by r_out
+    for m in closers:
+        flat = np.zeros(D.size, bool)
+        step = 1_000_000
+        for s in range(0, D.size, step):
+            ijk = np.stack(np.unravel_index(np.arange(s, min(s + step, D.size)), shape), axis=1)
+            flat[s:s + len(ijk)] = signed_distance(m, lo + ijk * e) <= 0
+        D |= flat.reshape(shape)
     n_dil = int(D.sum())
     D = ndimage.binary_fill_holes(D)
     filled = int(D.sum()) - n_dil
@@ -370,6 +379,95 @@ def wrap_points(P, sigma_bar, h=None, m3d=None):
     info = {"spacing_h": h, "grid_e": e, "dilate_m": r_out, "offset_m": r_out - 0.5 * e, "grid_shape": shape.tolist(),
             "cavity_filled": bool(filled > 0), "seconds": round(time.time() - t0, 2), "n_points": int(len(P))}
     return sol, info
+
+
+# ----------------------------------------------------------------------------- wrap completion (section 8)
+SUPPORT_K = 3.0                # a fallback's points deeper than 3 sigma_bar inside a locked neighbour are the
+                               # neighbour's surface, not the fallback's support
+
+
+def two_sided_deviation(V1, F1, V2, F2, rng=None):
+    """Largest vertex-to-surface distance either way between two meshes (Hausdorff over vertices)."""
+    rng = rng or np.random.default_rng(0)
+    _, d12, _, _ = _vertex_to_mesh(V1, V2, F2, rng)
+    _, d21, _, _ = _vertex_to_mesh(V2, V1, F1, rng)
+    return float(max(d12.max(initial=0.0), d21.max(initial=0.0)))
+
+
+def wrap_part(P, sigma_bar, neighbours=(), neighbour_models=(), remesher=None, m3d=None):
+    """Section 8 fallback, steps 2-4: crop the points to the part's own support (not deeper than 3 sigma_bar inside
+    a locked neighbour's analytic surface), wrap, optionally remesh (kept only if closed and within sigma_bar of
+    the wrap both ways), then subtract the locked neighbours so the fallback closes against their seams instead
+    of overlapping them. Returns (solid, info)."""
+    m3d = m3d or _m3d()
+    P = np.asarray(P, float)
+    keep = np.ones(len(P), bool)
+    for m in neighbour_models:
+        keep &= signed_distance(m, P) >= -SUPPORT_K * sigma_bar
+    if keep.sum() < 4:
+        raise BuildError(f"fallback has {int(keep.sum())} points outside its locked neighbours")
+    sol, info = wrap_points(P[keep], sigma_bar, m3d=m3d, closers=neighbour_models)
+    info["support_points"] = int(keep.sum())
+    info["cropped_points"] = int((~keep).sum())
+    if remesher is not None:
+        V, F, _ = _mesh(sol)
+        rinfo = {"tool": getattr(remesher, "name", "remesher"), "kept": False}
+        try:
+            got = remesher(V, F, sigma_bar)
+        except Exception as e:  # noqa: BLE001 - an external tool may fail in any way; the wrap stays
+            got, rinfo["reason"] = None, f"{type(e).__name__}: {e}"
+        if got is not None:
+            V2, F2 = np.asarray(got[0], float), np.asarray(got[1], np.int64)
+            rep_ = meshio.mesh_report(V2, F2) if len(F2) else {"ok": False}
+            if not rep_["ok"]:
+                rinfo["reason"] = "remeshed surface is not closed and manifold"
+            else:
+                dev = two_sided_deviation(V, F, V2, F2)
+                rinfo["deviation_m"] = round(dev, 6)
+                if dev > sigma_bar:
+                    rinfo["reason"] = f"deviation {dev:.4f} m > sigma_bar {sigma_bar:.4f} m"
+                else:
+                    sol = _from_arrays(m3d, V2, F2)
+                    rinfo.update(kept=True, n_faces=int(len(F2)))
+        info["remesh"] = rinfo
+    if neighbours:
+        cut = sol
+        for nb in neighbours:
+            cut = cut - nb
+        if cut.is_empty() or not cut.volume() > 0:
+            raise BuildError("fallback lies entirely inside its locked neighbours")
+        info["neighbours_subtracted"] = len(neighbours)
+        info["removed_m3"] = round(float(sol.volume() - cut.volume()), 6)
+        sol = cut
+    return sol, info
+
+
+def blender_quadriflow(blender, script=None, timeout=1800, faces_div=2):
+    """A remesher for wrap_part: QuadriFlow (BSD-3-Clause) inside Blender 4.2 LTS, over OBJ files (section 8).
+    Blender is an external install; nothing of it is imported or copied."""
+    import subprocess
+    import tempfile
+    script = Path(script) if script else Path(__file__).resolve().parents[1] / "scripts" / "udecomp_quadriflow.py"
+
+    def remesh(V, F, sigma_bar):
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.obj", Path(d) / "out.obj"
+            with open(src, "w", encoding="ascii") as fh:
+                fh.write("o wrap\ng wrap\n")
+                fh.writelines(f"v {x:.9g} {y:.9g} {z:.9g}\n" for x, y, z in V)
+                fh.writelines(f"f {a + 1} {b + 1} {c + 1}\n" for a, b, c in F)
+            cmd = [str(blender), "--background", "--factory-startup", "--python", str(script), "--",
+                   "--in", str(src), "--out", str(dst), "--faces", str(max(len(F) // faces_div, 8))]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            if r.returncode != 0 or not dst.exists():
+                raise BuildError(f"QuadriFlow failed (exit {r.returncode}): {r.stderr[-400:]}")
+            solids, _ = meshio.read_obj(dst)
+            if not solids:
+                return None
+            return solids[0]["V"], solids[0]["F"]
+
+    remesh.name = "quadriflow (Blender)"
+    return remesh
 
 
 # ----------------------------------------------------------------------------- weld
@@ -476,9 +574,11 @@ def _shift_params_points(P, O):
     return None if P is None else np.asarray(P, float) - O
 
 
-def build_card(card, points=None, m3d=None):
+def build_card(card, points=None, m3d=None, remesher=None):
     """Build every part, run the joins in build order, check every solid. points: {part id: (n, 3)} for mesh
-    parts. Raises BuildError for an invalid or unbuildable card, or for a solid that is not watertight."""
+    parts, which are wrapped after the analytic parts and closed against the analytic parts they are joined to
+    (wrap_part); remesher: optional (V, F, sigma_bar) -> (V, F), e.g. blender_quadriflow. Raises BuildError for an
+    invalid or unbuildable card, or for a solid that is not watertight."""
     errs = CD.validate_card(card) if isinstance(card, dict) else ["card must be a JSON object"]
     if errs:
         raise BuildError("invalid card: " + "; ".join(errs[:6]))
@@ -508,11 +608,17 @@ def build_card(card, points=None, m3d=None):
         raise BuildError(f"cutter part(s) {sorted(cutters & in_union)} also appear in a union join")
 
     solids, id_of, part_info = {}, {}, {}
-    for pid in order:
+    analytic_first = [pid for pid in order if models[pid] is not None] + [pid for pid in order if models[pid] is None]
+    for pid in analytic_first:
         mdl = models[pid]
         info = {"family": entries[pid]["family"], "fallback": None}
         if mdl is None:
-            sol, winfo = wrap_points(_shift_params_points(points[pid], O), sb, m3d=m3d)
+            nbs = sorted({j["b"] if j["a"] == pid else j["a"] for j in joins
+                          if j["op"] == "union" and pid in (j["a"], j["b"])})
+            nbs = [q for q in nbs if models[q] is not None and q in solids]
+            sol, winfo = wrap_part(_shift_params_points(points[pid], O), sb, [solids[q] for q in nbs],
+                                   [models[q].moved(np.eye(3), -O) for q in nbs], remesher=remesher, m3d=m3d)
+            winfo["neighbours"] = nbs
             info["wrap"] = winfo
         else:
             mdl = mdl.moved(np.eye(3), -O)

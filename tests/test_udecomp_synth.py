@@ -19,7 +19,7 @@ from udecomp.noise import robust_sigma
 
 SURFACE_CASES = [k for k in cases.CASES if k not in ("B1", "B10")]
 ASSERTED_STAGES = {2, 3, 4, 5, 6, 8}   # 3 (Spec 011), 4-5 (Spec 012), 2 and 8 (Spec 013), 6 (Spec 014, build)
-NO_CAP = ("B11", "W1")             # their occlusion is part of the case (painted wall, wall sliver)
+NO_CAP = ("B11", "W1", "O1", "V1", "W2")   # their occlusion is part of the case (wall sliver, views, recess)
 
 
 def _same(a, b):

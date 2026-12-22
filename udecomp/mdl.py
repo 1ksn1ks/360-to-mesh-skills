@@ -37,6 +37,8 @@ BITS_PER_VERTEX = 17.0            # section 6: 12-16 bits geometry + 2 bits conn
 TIE_BITS = 30.0                   # section 6: within 30 bits, the candidate with fewer parameters wins
 INLIER_K = 3.0                    # inliers: |d| <= 3 sigma_i
 FREE_K = 3.0                      # free-space violation: > 3 sigma_px inside free space
+RENDER_BUDGET = 5_000_000         # surface samples per splat (memory): a fit far larger than the scene (a revolve
+                                  # of 100 m radius from a small face) is sampled coarser, never by billions
 REJECT_FRAC = 0.05                # hard reject: > 5 % of the surface samples ...
 REJECT_VIEWS = 3                  # ... in >= 3 views
 CREASE_ALPHA = 1.0
@@ -114,6 +116,19 @@ def _pixel_bits(e, sigma_px, L2):
     return np.minimum(e ** 2 / (2 * sigma_px ** 2 * LN2) + HALF_LOG2_2PI, L2)
 
 
+def free_space_only(evidence):
+    """Evidence reduced to the free-space test and the crease check: no silhouette or edge samples to attribute."""
+    if not evidence:
+        return None
+    out = []
+    for e in evidence:
+        f = dict(e)
+        f["bnd_pix"] = (np.zeros(0, int), np.zeros(0, int))
+        f["edge_sparse"] = np.zeros((0, 2))
+        out.append(f)
+    return out
+
+
 def view_bits(model, data, evidence, sigma_px=VW.SIGMA_PX, alpha=CREASE_ALPHA, seed=0, h_render=None):
     """L_sil, L_free and L_crease over the views, and the hard free-space reject."""
     sb = data["sigma_bar"]
@@ -122,8 +137,9 @@ def view_bits(model, data, evidence, sigma_px=VW.SIGMA_PX, alpha=CREASE_ALPHA, s
     if h_render is None:
         c, r = VW.scene_sphere(data["points"])
         h_render = VW.render_spacing(cams, c, r)
-    Xs, _ = model.sample(h_render, rng)
-    Xf, _ = model.sample(2 * sb, rng)
+    h_min = math.sqrt(max(float(model.area()), 0.0) / RENDER_BUDGET)
+    Xs, _ = model.sample(max(h_render, h_min), rng)
+    Xf, _ = model.sample(max(2 * sb, h_min), rng)
     cd = model.creases(h_render)
     cs = model.creases(2 * sb)
     out = {"L_sil": 0.0, "L_free": 0.0, "L_crease": 0.0, "free_frac": [], "bad_views": 0,
@@ -132,9 +148,17 @@ def view_bits(model, data, evidence, sigma_px=VW.SIGMA_PX, alpha=CREASE_ALPHA, s
         cam = e["cam"]
         L2 = math.log2(cam["W"] * cam["H"])
         mask, zb = VW.splat(cam, Xs)
+        mb = VW.boundary(mask)
+        occ = e.get("occ_depth")
+        if occ is not None:
+            # section 17.3: contour and crease pixels behind another part are hidden, neither charged nor used
+            zfill = np.where(np.isfinite(zb), zb, np.inf)
+            if mb.any():
+                zz = ndimage.grey_erosion(np.where(np.isfinite(zfill), zfill, 1e30), size=3)
+                mb &= ~(zz > occ + 3 * sb + 3.0 * np.where(np.isfinite(occ), occ, 0.0) / cam["f"])
+            zb = np.minimum(zb, occ)
         bv, bu = e["bnd_pix"]
         if len(bv):
-            mb = VW.boundary(mask)
             if mb.any():
                 dist = ndimage.distance_transform_edt(~mb)[bv, bu]
                 out["L_sil"] += float(_pixel_bits(dist, sigma_px, L2).sum())
@@ -161,8 +185,13 @@ def view_bits(model, data, evidence, sigma_px=VW.SIGMA_PX, alpha=CREASE_ALPHA, s
         obs = e["edge_sparse"]
         if len(obs):
             vis_d, ud, vd = VW.visible_creases(cam, *cd, zb, tol, VW.LENIENT_DEPTH)
-            if vis_d.any():
-                dd, _ = cKDTree(np.column_stack([ud[vis_d], vd[vis_d]])).query(obs)
+            expl = np.column_stack([ud[vis_d], vd[vis_d]])
+            if e.get("edges_from_contours") and mb.any():
+                # in a photograph every visible model contour is also an image edge (section 17.3)
+                cv, cu = np.nonzero(mb)
+                expl = np.concatenate([expl, np.column_stack([cu + 0.5, cv + 0.5])])
+            if len(expl):
+                dd, _ = cKDTree(expl).query(obs)
                 out["L_crease"] += alpha * float(_pixel_bits(dd, sigma_px, L2).sum())
                 out["unexplained_edges"] += int((dd > FREE_K * sigma_px).sum())
             else:

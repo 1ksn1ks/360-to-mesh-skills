@@ -56,7 +56,8 @@ def project(cam, X):
     Xc = (np.asarray(X, float) - cam["C"]) @ cam["R"].T
     z = Xc[:, 2]
     zs = np.where(z > 1e-9, z, 1e-9)
-    return cam["f"] * Xc[:, 0] / zs + cam["cx"], cam["f"] * Xc[:, 1] / zs + cam["cy"], z
+    fx, fy = cam.get("fx", cam["f"]), cam.get("fy", cam["f"])          # real frames keep fx and fy apart
+    return fx * Xc[:, 0] / zs + cam["cx"], fy * Xc[:, 1] / zs + cam["cy"], z
 
 
 def pixels(cam, u, v, z):
