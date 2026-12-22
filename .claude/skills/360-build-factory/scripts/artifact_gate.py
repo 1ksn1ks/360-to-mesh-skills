@@ -32,7 +32,8 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
     that the silhouette misses. --evidence also fails a detail seen in fewer than two photos.
 
 Universal method (parts_gate.py, docs/research/gate-checks-universal-method.md), --parts-check off|auto|require
-(auto = when PARTS.md exists; default auto): PARTS.md registry and counts against the mesh_check object list (an
+(auto = when PARTS.md exists, default; without --mesh-check its registry-against-the-model part is a warning, under
+require a failure): PARTS.md registry and counts against the mesh_check object list (an
 object without a row fails), >= 2 proof frames per row, negative words on HANDOFF/review lines about a PASS part, and
 the per-part fit of every `fit` row (work/planefit/<id>/<part>/ included; <= 4 px, >= 10 samples, newer than the
 newest .blend). Card checks apply only where the card has roofed volumes (parts); with card checks on and an empty or
@@ -555,9 +556,11 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     checks["parts"] = None
     parts_info = None
     if run_parts:
-        ok, lines, parts_info = parts_gate.check(bdir, objects, newest.stat().st_mtime if newest else None, fresh_slack)
+        ok, lines, parts_info = parts_gate.check(bdir, objects, newest.stat().st_mtime if newest else None, fresh_slack,
+                                                 need_objects=parts_check == "require")
         checks["parts"] = ok
         missing.extend(lines)
+        warnings.extend(parts_info.get("warnings") or [])
         if no_roof:
             warnings.append("card: no roofed volumes" + (" (empty card)" if has_card else " (no card)") +
                             ": card_check skipped, the PARTS.md inventory is checked instead")

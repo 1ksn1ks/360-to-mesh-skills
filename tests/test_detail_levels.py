@@ -47,7 +47,9 @@ def scene(tmp, b01_detail="High", tris=9000):
     """example scene + detail queue; the config's gate Blender is a fake mesh_check reporting `tris` triangles, so
     the tests hold whether the template has mesh_check on or off. b01 also gets a passing outline-fit result where
     pf_fit writes it (work/planefit/b01/metrics.json), so the tests hold whether the template's require_fit_pass
-    is on or off (docs/research/detail-levels-systemexit.md)."""
+    is on or off (docs/research/detail-levels-systemexit.md). b01 also gets a one-row PARTS.md that the fake
+    mesh_check's object list matches, so they hold whether the template's parts_check is on or off
+    (docs/research/gate-checks-universal-method.md)."""
     s = Path(tmp) / "scene"
     shutil.copytree(EXAMPLE, s)
     (s / "wiki" / "index.md").write_text(QUEUE.replace("| 3 | High |", f"| 3 | {b01_detail} |"), encoding="utf-8")
@@ -59,6 +61,10 @@ def scene(tmp, b01_detail="High", tris=9000):
     fit.mkdir(parents=True, exist_ok=True)
     frames = {f"f{i:04d}": {"edge_med": 1.5, "iou": 0.95, "pass": True} for i in (1, 2, 3)}
     (fit / "metrics.json").write_text(json.dumps(frames, indent=1), encoding="utf-8")
+    (s / "wiki" / "b01" / "PARTS.md").write_text(
+        "| id | noun | parent | family | count | symmetry | held by | proof frames | size source | status |\n"
+        "|---|---|---|---|---|---|---|---|---|---|\n"
+        "| mass | main mass | - | prism | 1 | none | ground | f0001, f0002 | cloud | PASS |\n", encoding="utf-8")
     return s
 
 
@@ -67,9 +73,13 @@ def template_requires_fit_pass():
 
 
 def fake_blender(tmp, tris):
-    """an executable that answers like mesh_check.py with `tris` triangles and exit 0."""
+    """an executable that answers like mesh_check.py with `tris` triangles and exit 0 (and its --json object list)."""
     py = Path(tmp) / "fake_blender.py"
-    py.write_text("print('mesh_check: whole file, 3 meshes, triangles=%d (max 60000, after modifiers)')\n"
+    py.write_text("import json, sys\n"
+                  "a = sys.argv\n"
+                  "if '--json' in a:\n"
+                  "    open(a[a.index('--json') + 1], 'w').write(json.dumps({'objects': {'b01_mass': {'instances': 1}}}))\n"
+                  "print('mesh_check: whole file, 3 meshes, triangles=%d (max 60000, after modifiers)')\n"
                   "print('mesh_check: PASS')\n" % tris, encoding="utf-8")
     if os.name == "nt":
         exe = Path(tmp) / "fake_blender.cmd"

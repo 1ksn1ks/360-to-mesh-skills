@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """parts_gate.py - the universal method's checks that can be read from files (docs/research/gate-checks-universal-method.md).
 
-    check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0) -> (ok, failure lines, info)
+    check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=True) -> (ok, failure lines, info)
 
 Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) and checks:
   registry   (360-visual-qa check 6) every object maps to one row (an object without a row is an invented part);
              the instance count of a row that has objects or is PASS equals its locked count; a PASS row has its
              object; every row has >= 2 distinct proof frames, a numeric count and a size source of fit|cloud|ratio.
              objects = {name: mesh_check record}; a record's "instances" (mesh_check.instance_count) counts the copies
-             one object renders (fixed-count arrays, mirrors). None = no object list: the registry fails and says so.
+             one object renders (fixed-count arrays, mirrors). None = no object list: with need_objects the registry
+             fails and says so, without it (the gate's auto mode) that part is a warning in info["warnings"].
   negative   (check 5) a HANDOFF.md, JUDGE_NOTE.md or *review*.md|.txt line that names a PASS part and holds a word
              of check 5's list fails, unless a negation earlier in the same clause cancels it ("no gap").
   part fits  (360-outline-fit 4b) a `fit` row that is PASS or has objects passes only with >= 2 frames scoring
@@ -306,18 +307,22 @@ def load(bdir):
     return rows, probs
 
 
-def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0):
-    """-> (ok, failure lines, info). objects None = no object list (the registry fails)."""
+def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=True):
+    """-> (ok, failure lines, info). objects None = no object list: a failure with need_objects, else a warning."""
     bdir = Path(bdir)
     rows, probs = load(bdir)
     if rows is None:
         return False, probs, {"rows": 0}
     bid = bdir.name
     fails = registry(rows, objects, bid)
+    warns = []
+    if objects is None and not need_objects:
+        warns = [f for f in fails if "no object list" in f]
+        fails = [f for f in fails if "no object list" not in f]
     by, _inv = map_objects(objects, rows, bid) if objects is not None else ({}, [])
     active = {r["id"] for r in rows if row_pass(r) or by.get(r["id"])}
     fails += negative_lines(bdir, rows, bid)
     fails += part_fits(bdir, rows, active, newest_mtime, fresh_slack)
     info = {"rows": len(rows), "objects": None if objects is None else len(objects),
-            "pass_rows": sum(1 for r in rows if row_pass(r))}
+            "pass_rows": sum(1 for r in rows if row_pass(r)), "warnings": warns}
     return not fails, fails, info

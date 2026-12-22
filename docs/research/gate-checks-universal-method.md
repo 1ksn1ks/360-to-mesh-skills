@@ -86,7 +86,9 @@ Fail when:
 - the count is not a number;
 - the size source is not exactly one of `fit`, `cloud`, `ratio`.
 
-With `require` and no object list (the gate ran without `--mesh-check`), the registry fails and says so.
+With `require` and no object list (the gate ran without `--mesh-check`), the registry fails and says so. With
+`auto`, that one part is a warning, so a quick CLI gate without Blender still checks the rows, the words and the fits.
+The factory template uses `require` with `mesh_check` on.
 
 **2. Negative words (check 5).**
 - Files: `HANDOFF.md`, `JUDGE_NOTE.md`, and every `*review*.md|.txt` in the object folder and `qa/`.

@@ -75,7 +75,7 @@ def test_known_good_object_passes():
     b = scene()
     ok, lines, info = run(b, newest=time.time() - 120)
     assert ok, lines
-    assert info == {"rows": 4, "objects": 5, "pass_rows": 4}, info
+    assert info == {"rows": 4, "objects": 5, "pass_rows": 4, "warnings": []}, info
 
 
 def test_instance_count():
@@ -205,6 +205,8 @@ def test_known_bad_pass_row_without_object():
 def test_known_bad_no_object_list():
     ok, lines, _info = pg.check(scene(), None, time.time() - 120, 5.0)
     assert not ok and any("no object list to check PARTS.md against" in ln for ln in lines), lines
+    ok, lines, info = pg.check(scene(), None, time.time() - 120, 5.0, need_objects=False)   # the gate's auto mode
+    assert ok and any("no object list" in w for w in info["warnings"]), (lines, info)
 
 
 # ----------------------------------------------------------------------------- the gate wiring
