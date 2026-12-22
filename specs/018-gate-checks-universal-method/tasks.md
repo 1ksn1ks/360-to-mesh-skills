@@ -15,4 +15,4 @@
 
 - [x] T006 `tests/test_parts_gate.py` known-good + known-bad, wired into CI; known-bad index rows
 - [x] T007 Local checks; settings-log row 129
-- [ ] T008 Push, every CI job green, fast-forward `main`
+- [x] T008 Push, every CI job green, fast-forward `main` (CI run 51160079522 failed the detail-levels fixture, fixed in c30e102; CI run 51165971756 9/9 green, main fast-forwarded to c30e102)
