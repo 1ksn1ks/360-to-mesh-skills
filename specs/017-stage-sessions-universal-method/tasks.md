@@ -13,4 +13,4 @@
 
 - [x] T004 Local: compile, tests, `research_first.py` self-test and range, prompt sizes in the research note; `edge_gate_mode` still `warn`
 - [x] T005 Settings log row 128
-- [ ] T006 Push, every CI job green, fast-forward `main`
+- [x] T006 Push, every CI job green, fast-forward `main` (CI run 51132028585 9/9 green, main fast-forwarded to c51f54c)
