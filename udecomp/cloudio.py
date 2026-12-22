@@ -150,7 +150,8 @@ def load_frames(path):
         try:
             M = np.asarray(r["c2w"], float)
             cams.append({"C": M[:3, 3], "R": M[:3, :3], "fx": float(r["fx"]), "fy": float(r.get("fy", r["fx"])),
-                         "cx": float(r["cx"]), "cy": float(r["cy"]), "w": int(r["width"]), "h": int(r["height"])})
+                         "cx": float(r["cx"]), "cy": float(r["cy"]), "w": int(r["width"]), "h": int(r["height"]),
+                         "name": r.get("name"), "file": r.get("file") or r.get("file_path")})
         except (KeyError, TypeError, ValueError, IndexError):
             continue
     if not cams:

@@ -1488,7 +1488,7 @@ Method changes forced by failing checks (no threshold was changed to pass a test
 - Missing-volume proposals from views (§1), and closing the wrap against locked seams (§8, fallback step 2).
 - QuadriFlow remeshing inside Blender (§8, fallback step 4).
 
-## 17. Spec 015: per-part views, recess repair, missing volumes, wrap completion (in progress)
+## 17. Spec 015: per-part views, recess repair, missing volumes, wrap completion
 
 Spec 015 does the four items that §16.6 left open. (1) A per-part multi-view renderer reads real camera poses
 and keeps track of which part owns every pixel, contour and crease, occlusion included. It compares the renders
@@ -1673,32 +1673,83 @@ reasons) and `wrap`.
 | Test file | Case | Must | Must not |
 |---|---|---|---|
 | `test_udecomp_render.py` | two boxes, the far one partly behind the near one, 12 frames | the near box owns the occluding contour; the far box's hidden silhouette is attributed to nobody; its visible silhouette is its own | the far box charged for contour pixels inside the near box |
-| | photograph of G1 against a sky (Lambert shading, noise 2/255) | free space inside the true background in every view, ≥ 99 % of the observed contour within 1.5 px of the true contour, crease edges found | free pixels on the object, or free space in a view without sky |
+| | photograph of G1 against a sky (Lambert shading, noise 2/255) | free space inside the true background in every view, ≥ 99 % of the observed contour within 3σ̄·f/z + 0.5 px of the true contour (§17.5: 1.5 px was below the noise), crease edges found | free pixels on the object, or free space in a view without sky |
 | | MDL on G1 with photograph evidence | prism selected; per-part terms finite | a mesh or no-part winning |
-| | `select_subset` on 1000 frames / 40 frames | 150–300 frames with even coverage / all 40, shortfall reported | — |
-| `test_udecomp_recess.py` | wall with a 1.2 × 1.0 m recess 0.20 m deep | one subtract cutter, outline within 2h + 3σ̄, depth within 3σ̄, rule 3 passed | — |
-| | wall with a through opening seen to the sky | cutter through the wall from free space | — |
+| | `select_subset` on 1000 frames / 40 frames | 150–300 frames, covering radius ≤ 2 × the hexagonal optimum (the farthest-point bound) / all 40, shortfall reported | frames that look away |
+| `test_udecomp_recess.py` | 2.4 × 0.6 × 3 m pier with a 1.2 × 1.6 m niche 0.30 m deep (§17.5: the planned 6 m wall is the rule-3 refusal case) | one subtract cutter, every mouth edge within 2h + 3σ̄, depth within 3σ̄, rule 3 passed; through the pipeline, the niche's floor and side parts merged by MDL | — |
+| | the same niche in a 6 m wall | proposed, refused by rule 3 (saves < 2 % of the wall) | a cutter |
+| | the pier with a through opening, 12 photographs at 320 × 240 against a sky | cutter through the wall from the free space seen through it (pipeline, pass 1 and 2) | a volume added |
 | | flat wall (noise only) | no recess | any cutter |
 | | wall with an unobserved hole (no data, nothing behind) | no recess | a cutter from a data hole |
 | | card + build | the subtract join is built watertight, genus up by 0 (recess) or 1 (opening) | — |
-| `test_udecomp_volumes.py` | G1 + a second box with no points, 12 ring views | one accepted box near the truth (voxel + 1 px) | — |
+| `test_udecomp_volumes.py` | G1 + a second box with no points, 12 ring views | one accepted box, every face within 3σ̄ + 1.5 px at the box's depth | — |
 | | the same box in 2 views | refused: fewer than 3 views | a volume |
 | | the same box in 3 views within 20° | refused: spread < 30° | a volume |
-| | outline that touches the image border, or an empty scene | no proposal | — |
-| `test_udecomp_build.py` (+) | dome wrap on a locked tower | the cropped wrap is watertight; its union with the tower is one shell; no volume inside the tower; seam within σ̄ of the tower top | an open crop, or overlap left |
-| | a remesher that returns an open mesh | rejected, decimated mesh kept, reason recorded | an open mesh accepted |
+| | both boxes already in the scene | no volume accepted | — |
+| `test_udecomp_build.py` (+) | dome wrap on a locked tower, 400 tower points given to the dome | the points inside the tower cropped; the wrap watertight with no overlap with the tower; the card one shell of genus 0 | an open crop, overlap, or a hollow under the dome |
+| | remeshers returning the same mesh / an open mesh / a closed mesh 3 % smaller | kept / refused (not closed) / refused (deviation > σ̄) | an open or distant mesh kept |
+| | W2 recess and opening through the pipeline | one watertight solid each, genus 0 and genus 1 | — |
 | `test_udecomp_blender.py` (+) | QuadriFlow on the cropped wrap in Blender 4.2 | watertight result accepted or the fallback kept, reason recorded | an open output |
-| `test_udecomp_cli.py` (+) | PNG images + frames.json (G1 + unpointed box) | summary has views, per-part terms, volumes; exit 0 | — |
-| | missing image, mismatched size, unreadable PNG | exit 2 with a reason | traceback |
+| `test_udecomp_cli.py` (+) | PNG images + frames.json (G1 + unpointed box) | summary has views, per-part terms, volumes; the box added with `evidence: ["views"]`; exit 0 | — |
+| | missing image, mismatched size, unreadable PNG, `--images` without `--frames` | exit 2 with a reason, no card | traceback |
 | `test_udecomp_licences.py` | L1 | Pillow only inside functions of `imgio.py`; the core imports with manifold3d and Pillow blocked | a module-level optional import |
 
 ### 17.5 Measured results and what changed while coding
 
-(Filled in when the tests run.)
+**Measured (synthetic, local run on 2026-12-22; CI runs the same scripts).**
+
+| Test | Result |
+|---|---|
+| view subset | 1000 frames → 300, covering radius 5.54° (bound 2 × 5.14° = 10.28°; 300 random frames: 10.88°); 40 frames → all 40, `below_min` |
+| G1 photographs | 0 free pixels on the object; ≥ 99 % of the observed contour within 3σ̄·f/z + 0.5 px; 99.9 % of the visible crease samples meet an image edge |
+| MDL with photographs | prism 1,028,952 bits, mesh 1,108,840 bits (L_crease 13,008) |
+| recess (pier) | one cutter, 17,463 bits saved (3.0 %); mouth x −0.630…0.631, z ±0.82 around 1.30 (truth ±0.6 / ±0.8 plus the 3σ̄ offset); depth 0.293 m (truth 0.30) |
+| recess (6 m wall) | proposed, refused by rule 3 (saves 1.1 % of the wall) |
+| flat wall, data hole | no proposal |
+| recess, pipeline | the floor and side parts merged into the wall (MDL), one cutter, subtract join; built 3.749 m³ (truth 3.744), genus 0 |
+| opening, photographs | wall rejected by free space, cut variant selected; side parts merged (12,225 bits saved, 9,689 needed); built 3.211 m³ (truth 3.168), genus 1 |
+| volume, 12 views | box c (4.011, 0.603, 0.888), size 1.172 × 1.241 × 1.827 (truth (4, 0.6, 0.9), 1.2 × 1.2 × 1.8); worst face 0.032 m (bound 0.066); 88,005 bits saved, 2,074 needed; 8 supporting views |
+| volume, 2 views / 3 views over 20° | refused: no voxel supported in ≥ 3 views / only 1 pair ≥ 30° apart |
+| dome on a locked tower | 400 points cropped, 0.39 m³ of wrap inside the tower removed, one shell of genus 0 |
+| QuadriFlow (Blender 5.3 locally, 4.2 in CI) | first output had a 6-edge hole (now filled in the script); then 0.026–0.027 m from the wrap > σ̄ = 0.01 m: refused, the wrap kept, watertight |
+| CLI, V1 photographs | 2 parts, the box 1.172 × 1.241 × 1.827 from 8 views, 93 s; bad images exit 2 |
+| Specs 011–014 suites | all pass with the new repair and pipeline code (repair e2e 7/7, MDL 9/9, build 10/10, CLI 5/5, …) |
+
+**What changed from §17.3 while coding, and why.**
+
+| Planned | Changed to | Why (measured) |
+|---|---|---|
+| hit mask closed with holes filled | only points with ≥ 3 neighbours within 2h are splatted; non-free specks ≤ 2 px with no hit are filled; no hole fill | stray points and sky false negatives put the observed contour 10 px off; filled holes hid sky seen through openings |
+| one chroma noise σ per image | σ_u, σ_v scaled by brightness: σ_rgb·√((S−R)² + 2R²)/S² | chromaticity noise grows in dark faces: 94 % of the edges were false alarms inside faces |
+| part layer: empty pixels take the 3 × 3 minimum, twice | a 3 × 3 median fills see-through pixels | random samples leave e⁻⁴ ≈ 1.8 % pixels empty, where back faces showed through; crease edges explained rose from 14 % to 98 % |
+| observed contour within 1.5 px | within 3σ̄·f/z + 0.5 px | 3σ of point noise alone is 1.7 px at 9.6 m with f = 543 px: an expectation error, not a threshold change |
+| subset "even coverage" | covering radius ≤ 2 × the hexagonal optimum | the farthest-point rule is a 2-approximation of the k-centre optimum |
+| data behind: the point's nearest sample | every sample within √(d² + h²) whose lateral offset is ≤ h | the floor lies between the two faces, so a nearest-sample test split it between them and flagged too few samples |
+| outline simplified at h/2 | MDL chooses among h, 2h, 4h | raster stairs stray 0.71h from a straight edge: h/2 left 124 vertices |
+| candidates = samples with evidence | connected empty areas whose samples are mostly supported (data behind or free); kind by majority (data behind = recess, free = opening) | seen at a slant, the bottom of an opening shows its own side face (neither behind nor free); rim samples catch the opening's side walls as data behind |
+| split / child priced by their parts | plus assignment bits Σ n_c log₂(n / n_c) | root cause in Specs 012–013: a split saved ≈ 1 bit per point for free (the tangential term), now paid by naming each point's part |
+| proposals scored with the node's evidence | every repair proposal scored with the free-space evidence (silhouette and edge samples stripped) | root cause: `_best` scored family / child / split candidates without evidence while the node had it, so with photographs they looked 850 kbit cheaper; silhouette samples are not attributed among the pieces of a split, so the full view terms stay in pass 2 |
+| recess action inside repair only | `pipeline._absorb_recesses` merges parts that lie (by majority) inside a proposed or existing cutter, by the rule-3 stop; cut variants join pass-1 and pass-2 selection | the segmenter makes the floor and sides parts of their own, so the base had nothing to gain; sky through an opening rejects the uncut wall by free space, so the mesh won |
+| niche 1.2 × 1.0 × 0.2 m in a 6 m wall | 1.2 × 1.6 × 0.3 m niche in a 2.4 m pier; the 6 m wall is the refusal case | rule 3 (2 % of the node) refused it: a recess point saves only 3–5 bits. Rule 3 is not changed (§17.6) |
+| volume box = voxel extent (PCA axes) | yaw from the minimum-area rectangle; the six faces then moved to minimise the outline XOR over observed pixels | PCA of a square footprint gave 45°; the 12-view visual hull bulges (x 3.43–4.74 for 3.4–4.6), so the hull's box entered free space |
+| — | splat sampling capped at 5 × 10⁶ samples (`mdl.RENDER_BUDGET`) | a 100 m revolve fitted to one face asked for 6.5 × 10⁹ samples |
+| wrap minus neighbours | the neighbours' interiors count as occupied in the wrap grid before the cavity fill; the remesh runs before the subtraction | a dome open at its base left a −1.72 m³ hollow on the tower; subtracting last keeps the seam exact |
 
 ### 17.6 Not in this spec
 
-To be filled in at the end of the spec.
+1. **Rule 3 is biased against small features in large parts.** A recess point saves 3–5 bits, so a niche must hold
+   ≥ 2 % of the part's bits: in a 6 m wall a 1.2 × 1.6 m niche is refused. A per-region or per-feature gain rule
+   needs its own derivation and known-bad cases.
+2. **Sky only.** Free space comes from a sky model fitted to the top 10 % of rows. Views without sky there (indoors,
+   close-ups, ground behind an opening) give no free space, so openings and volumes are not found in them.
+3. **Synthetic photographs only.** Lambert shading, uniform sky, Gaussian noise. Real photographs (shadows,
+   reflections, vegetation, exposure changes between frames) are not yet tested.
+4. **QuadriFlow rarely passes.** On the test dome it came within 0.026 m of the wrap, more than σ̄ = 0.01 m, so the
+   decimated wrap is kept. The gate works; the remesh is mostly a no-op.
+5. **Volumes are boxes.** A missing cylinder or roof is proposed as its bounding box fitted to the outlines.
+6. **Cost.** The opening through the pipeline takes ≈ 2 min at 320 × 240 with 12 views; 150–300 views at 1024 px
+   need the CI budget checked on real data.
+7. **Recesses in curved faces** use the best-fit plane of the empty area; they are untested.
 
 ## Sources
 

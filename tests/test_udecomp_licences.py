@@ -4,8 +4,9 @@
     python tests/test_udecomp_licences.py
 
 L1: udecomp/ imports only the standard library, numpy and scipy; the one optional dependency, manifold3d
-(Apache-2.0), is imported only inside functions of udecomp/build.py (Spec 014), so udecomp.pipeline, .build and
-.cli import with manifold3d and bpy absent; requirements.txt and the installed environment hold none of the
+(Apache-2.0), is imported only inside functions of udecomp/build.py (Spec 014), and Pillow (MIT-CMU) only inside
+udecomp/imgio.py's JPEG/TIFF reader (Spec 015), so udecomp.pipeline, .build, .cli, .render and .imgio import with
+manifold3d, Pillow and bpy absent; requirements.txt and the installed environment hold none of the
 excluded packages (SAM, AGPL LSD, SuperPoint-based matchers, GPL plyfile); no weight files are committed.
 L2: the research note pins LIMAP to SOLD2. Also: no personal paths in the library. Standard library only.
 Research note: docs/research/universal-decomposition.md
@@ -20,7 +21,8 @@ from udecomp_testlib import ROOT, check, run
 
 LIB = ROOT / "udecomp"
 ALLOWED = {"numpy", "scipy", "udecomp"}
-OPTIONAL = {"build.py": {"manifold3d"}}      # optional builder dependency: only inside functions (lazy)
+OPTIONAL = {"build.py": {"manifold3d"},      # optional builder dependency: only inside functions (lazy)
+            "imgio.py": {"PIL"}}             # Pillow (MIT-CMU), optional: JPEG/TIFF frames; PNG is read natively
 EXCLUDED = re.compile(r"^(segment[-_]anything.*|sam2?|sam[-_].*|pytlsd|superpoint.*|superglue.*|gluestick.*|"
                       r"lsd[-_]?python|plyfile)$", re.I)
 WEIGHTS = {".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".h5"}
@@ -58,8 +60,9 @@ def test_l1_library_imports():
 
 
 def test_l1_core_imports_without_optional_packages():
-    code = ("import sys; sys.modules['manifold3d'] = None; sys.modules['bpy'] = None; "
-            "import udecomp.pipeline, udecomp.build, udecomp.cli, udecomp.cloudio, udecomp.meshio; print('ok')")
+    code = ("import sys; sys.modules['manifold3d'] = None; sys.modules['bpy'] = None; sys.modules['PIL'] = None; "
+            "import udecomp.pipeline, udecomp.build, udecomp.cli, udecomp.cloudio, udecomp.meshio, udecomp.render, "
+            "udecomp.imgio, udecomp.volumes, udecomp.outline, udecomp.repair; print('ok')")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(ROOT))
     check(r.returncode == 0 and r.stdout.strip() == "ok", f"udecomp needs an optional package to import: {r.stderr}")
 

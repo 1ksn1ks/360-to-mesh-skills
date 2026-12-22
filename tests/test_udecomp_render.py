@@ -18,7 +18,6 @@ from scipy import ndimage
 
 from udecomp_testlib import check, run
 from udecomp import cases, fit, mdl, render as RD, views as VW
-from udecomp.models import unit
 
 SB = 0.01
 

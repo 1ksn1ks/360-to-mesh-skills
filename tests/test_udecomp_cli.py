@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Spec 014: the real-cloud command line (research note section 16.4).
+"""Specs 014-015: the real-cloud command line (research note sections 16.4 and 17).
 
     python tests/test_udecomp_cli.py            # full: numpy, scipy and manifold3d
     python tests/test_udecomp_cli.py --core     # numpy + scipy only (the udecomp matrix rows)
@@ -8,6 +8,9 @@ Known-good: G1 written as binary and as ASCII PLY gives the same card (one box w
 --build writes watertight OBJ / GLB / PLY and a summary; G1 without normals gets PCA + MST normals, sigma within
 20 % of the true 1 cm, and still one box. Known-bad: empty, header-only, truncated, z-less, NaN, garbage and
 too-small files exit 2 with a reason and no card; --build without manifold3d exits 4 with an install hint.
+Spec 015: V1 as a PLY plus 12 PNG photographs and frames.json: all frames kept (shortfall reported), sky in every
+view, the box with no points added from the views; a missing, wrongly sized or unreadable image, and --images
+without --frames, exit 2 with no card.
 The CLI runs as a subprocess (python -m udecomp.cli), exactly as a user runs it.
 Research note: docs/research/universal-decomposition.md
 """
@@ -182,11 +185,86 @@ def test_build_without_manifold3d_refused():
     check((TMP / "nobuild" / "card.json").is_file(), "the card must still be written before the build")
 
 
-CORE = {"test_binary_and_ascii_same_card", "test_missing_normals_estimated", "test_bad_inputs_refused",
+def v1_photos():
+    """V1 (a prism with points, a box with none) photographed from 12 ring views: cloud, PNGs, frames.json."""
+    if "v1" in _runs:
+        return _runs["v1"]
+    from udecomp import imgio, render as RD, views as VW
+    c = cases.make("V1")
+    models = cases.box_models(c["gt"])
+    cams = VW.ring_cameras([2.0, 0.3, 1.2], 4.2, n=12)
+    h = RD.scene_spacing(models, cams)
+    d = TMP / "v1"
+    (d / "images").mkdir(parents=True, exist_ok=True)
+    write_cloud(d / "cloud.ply", c["points"], c["normals"])
+    frames = []
+    for i, cam in enumerate(cams):
+        img, _ = RD.photograph(models, [b["colour"] for b in c["gt"]["boxes"]], cam, h, rng=np.random.default_rng(i))
+        imgio.write_png(d / "images" / f"view_{i:02d}.png", img)
+        M = np.eye(4)
+        M[:3, :3], M[:3, 3] = cam["R"].T, cam["C"]            # camera to world, OpenCV axes
+        frames.append({"name": f"view_{i:02d}", "file": f"frames/view_{i:02d}.png", "c2w": M.tolist(),
+                       "fx": cam["f"], "fy": cam["f"], "cx": cam["cx"], "cy": cam["cy"],
+                       "width": cam["W"], "height": cam["H"]})
+    (d / "frames.json").write_text(json.dumps({"frames": frames}), encoding="utf-8")
+    _runs["v1"] = (c, d)
+    return _runs["v1"]
+
+
+def test_frames_and_images_add_the_unseen_box():
+    c, d = v1_photos()
+    rc, out, err = cli([d / "cloud.ply", "--out", TMP / "v1_out", "--frames", d / "frames.json", "--images",
+                        d / "images", "--sigma", "0.01"])
+    check(rc == 0, f"exit {rc}: {err[-400:]}")
+    s = json.loads((TMP / "v1_out" / "summary.json").read_text())
+    v = s["views"]
+    check(v["subset"]["kept"] == 12 and v["subset"]["below_min"], f"all 12 frames kept, shortfall reported: "
+                                                                   f"{v['subset']}")
+    check(v["views"]["with_sky"] == 12, f"sky found in every view: {v['views']}")
+    acc = v["volumes"]["accepted"]
+    check(len(acc) == 1, f"one volume from the views, got {len(acc)}; refused {v['volumes']['refused']}")
+    crd = json.loads((TMP / "v1_out" / "card.json").read_text())
+    vols = [p for p in crd["parts"] if p.get("evidence") == ["views"]]
+    check(len(vols) == 1 and vols[0]["family"] == "prism", f"the card holds the box from views: {vols}")
+    size = np.sort(np.asarray(vols[0]["params"]["size"], float))
+    print(f"   V1 via CLI: {s['n_parts']} parts, volume {np.round(size, 3)} (truth [1.2 1.2 1.8]), "
+          f"{v['volumes']['accepted'][0].get('views')} views, {s['seconds']} s")
+    # two faces, each within 3 sigma-bar + 1.5 px at the box's depth (test_udecomp_volumes._face_bound)
+    cams = json.loads((d / "frames.json").read_text())["frames"]
+    z = float(np.median([np.linalg.norm(np.asarray(f["c2w"])[:3, 3] - [4.0, 0.6, 0.9]) for f in cams]))
+    tol = 2 * (3 * 0.01 + 1.5 * z / cams[0]["fx"])
+    check(np.all(np.abs(size - [1.2, 1.2, 1.8]) <= tol), f"box size {size}, bound {tol:.3f} m")
+
+
+def test_bad_images_refused():
+    import shutil
+    c, d = v1_photos()
+    from udecomp import imgio
+    cases_ = {}
+    for tag in ("missing", "size", "garbage"):
+        q = TMP / f"img_{tag}"
+        if q.exists():
+            shutil.rmtree(q)
+        shutil.copytree(d / "images", q)
+        cases_[tag] = q
+    (cases_["missing"] / "view_03.png").unlink()
+    imgio.write_png(cases_["size"] / "view_05.png", np.zeros((10, 12, 3)))
+    (cases_["garbage"] / "view_07.png").write_bytes(b"not a png at all")
+    want = {"missing": "no image", "size": "frame says", "garbage": "cannot read"}
+    for tag, q in cases_.items():
+        rc, out, err = cli([d / "cloud.ply", "--out", TMP / f"bad_{tag}", "--frames", d / "frames.json",
+                            "--images", q, "--sigma", "0.01"])
+        check(rc == 2 and want[tag] in err, f"{tag}: exit {rc}: {err.strip()[-200:]}")
+        check(not (TMP / f"bad_{tag}" / "card.json").exists(), f"{tag}: no card written")
+    rc, out, err = cli([d / "cloud.ply", "--out", TMP / "bad_noframes", "--images", d / "images"])
+    check(rc == 2 and "--frames" in err, f"--images without --frames: exit {rc}: {err.strip()[-200:]}")
+
+
+CORE = {"test_frames_and_images_add_the_unseen_box", "test_bad_images_refused", "test_binary_and_ascii_same_card", "test_missing_normals_estimated", "test_bad_inputs_refused",
         "test_build_without_manifold3d_refused"}
 
 if __name__ == "__main__":
     ns = dict(globals())
     if "--core" in sys.argv:
         ns = {k: v for k, v in ns.items() if not k.startswith("test_") or k in CORE}
-    run(ns, "udecomp CLI (Spec 014)" + (" core" if "--core" in sys.argv else ""))
+    run(ns, "udecomp CLI (Specs 014-015)" + (" core" if "--core" in sys.argv else ""))

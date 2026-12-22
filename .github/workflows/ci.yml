@@ -162,7 +162,13 @@ jobs:
         run: python tests/test_parent_lock.py
       - name: Spec 013 step 3, repair tree (B6, B7, noise plane) and the pipeline end to end (G1, G8, B8, W1)
         run: python tests/test_repair_e2e.py
-      - name: Spec 014 core, real-cloud CLI without manifold3d (binary = ASCII card, missing normals, bad PLY refused, --build refused)
+      - name: Spec 015 renderer (view subset, occlusion attribution, photograph evidence, no sky = no free space, MDL with photographs)
+        run: python tests/test_udecomp_render.py
+      - name: Spec 015 recess and opening repair (niche cut, wide wall refused by rule 3, flat / data hole untouched, pipeline merge, opening from photographs)
+        run: python tests/test_udecomp_recess.py
+      - name: Spec 015 missing volumes from views (box from 12 views, 2 views refused, 3 views within 20 deg refused, explained scene adds nothing)
+        run: python tests/test_udecomp_volumes.py
+      - name: Spec 014-015 core, real-cloud CLI without manifold3d (binary = ASCII card, missing normals, bad PLY refused, --build refused, frames + PNG images, bad images refused)
         run: python tests/test_udecomp_cli.py --core
 
   udecomp-build:
@@ -177,9 +183,9 @@ jobs:
         run: python -m pip install numpy scipy manifold3d
       - name: Licence rule L1 with manifold3d installed (still lazy, only in build.py)
         run: python tests/test_udecomp_licences.py
-      - name: Builder (G1, B8 array with missing bars, G8 weld / gap refused / raw cloud, G10 wrap, N-gon corners, subtract, sweep, loft, exports at 5e5 m, broken cards)
+      - name: Builder (G1, B8 array with missing bars, G8 weld / gap refused / raw cloud, G10 wrap, N-gon corners, subtract, sweep, loft, exports at 5e5 m, broken cards; Spec 015 wrap closed against a locked tower, remesh gate, W2 recess genus 0 / opening genus 1)
         run: python tests/test_udecomp_build.py
-      - name: CLI with --build (binary and ASCII PLY, watertight OBJ / GLB / PLY, missing normals, refusals)
+      - name: CLI with --build (binary and ASCII PLY, watertight OBJ / GLB / PLY, missing normals, refusals, frames + images)
         run: python tests/test_udecomp_cli.py
 
   georef:
@@ -298,7 +304,7 @@ jobs:
         run: python tests/test_repair_loop.py --blender ~/blender/blender
       - name: Gate-owned judge, live save refusal
         run: python tests/test_gate_owned.py --blender ~/blender/blender
-      - name: udecomp build -> .blend (bridge checks, mesh_check --no-logic, materials read back; G8, B8, G10)
+      - name: udecomp build -> .blend (bridge checks, mesh_check --no-logic, materials read back; G8, B8, G10) and QuadriFlow wrap remesh (kept only if closed and within sigma_bar)
         run: python tests/test_udecomp_blender.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
