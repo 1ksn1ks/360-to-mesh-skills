@@ -99,8 +99,14 @@ With `require` and no object list (the gate ran without `--mesh-check`), the reg
 - A hit on a part whose PARTS.md status is PASS fails, naming the file, line and word.
 
 **3. Per-part fit (section 4b).**
-- Every row with size source `fit` that is PASS or has objects is checked. The reader also reads
-  `work/planefit/<id>/*/metrics.json` (`fit_metrics_files`, one level more), so the stage check sees a part's fit too.
+- Every row with size source `fit` that is PASS or has objects is checked. A new reader,
+  `stage_sessions.part_metrics_files`, adds `work/planefit/<id>/*/metrics.json` to the whole-model files.
+  `fit_metrics_files` itself is unchanged: a part's own model scores a partial silhouette, so its frame `pass` (IoU)
+  must never become the whole model's verdict.
+- The stage `fit` check (`stage_sessions.fit_check`) with a PARTS.md also needs the per-part fit of every PASS `fit`
+  row. With PARTS.md and no whole-model `metrics.json` (an object fitted only part by part), the per-part fits decide,
+  and at least one PASS `fit` row must exist. The gate's `--require-fit-pass` defers to the parts check in the same
+  case.
 - For each part, the newest file (by its `_written_at` stamp, else mtime) that scores `parts[<part>]` in any frame
   is the verdict.
 - Pass:

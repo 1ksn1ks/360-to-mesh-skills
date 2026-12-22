@@ -31,6 +31,13 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
   * support contact: a gap or an overlap between a part and what holds it up, and roof or wall area in the photos
     that the silhouette misses. --evidence also fails a detail seen in fewer than two photos.
 
+Universal method (parts_gate.py, docs/research/gate-checks-universal-method.md), --parts-check off|auto|require
+(auto = when PARTS.md exists; default auto): PARTS.md registry and counts against the mesh_check object list (an
+object without a row fails), >= 2 proof frames per row, negative words on HANDOFF/review lines about a PASS part, and
+the per-part fit of every `fit` row (work/planefit/<id>/<part>/ included; <= 4 px, >= 10 samples, newer than the
+newest .blend). Card checks apply only where the card has roofed volumes (parts); with card checks on and an empty or
+(auto) absent card, the PARTS.md check runs instead whatever --parts-check says.
+
 Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
 folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
 
@@ -63,6 +70,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -287,7 +295,7 @@ def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol
 
 
 def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, building_id=None, other_ids=(),
-                    outlier_m=15.0, building_dir=None, support=True, evidence=False):
+                    outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None):
     exe = blender or os.environ.get("BLENDER") or "blender"
     cmd = [exe, "-b", str(blend), "--python", str(MESH_CHECK), "--", "--max-tris", str(max_tris)]
     if collection:
@@ -299,13 +307,15 @@ def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, buildi
     if outlier_m:
         cmd += ["--outlier-m", str(outlier_m)]
     cmd += mesh_check_tail(building_dir, support=support, evidence=evidence)
+    if json_out:
+        cmd += ["--json", str(json_out)]
     return cmd
 
 
 def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
-                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False):
+                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None):
     cmd = mesh_check_args(blend, blender, max_tris, collection, building_id, other_ids, outlier_m,
-                          building_dir, support, evidence)
+                          building_dir, support, evidence, json_out)
     exe = cmd[0]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -355,6 +365,27 @@ def run_card_check(bdir, newest, blender=None, collection=None, stage="all", tim
     return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
 
 
+def read_objects(path):
+    """{object name: record} from a mesh_check --json report, or None when it is missing or unreadable."""
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    objs = doc.get("objects") if isinstance(doc, dict) else None
+    return objs if isinstance(objs, dict) else None
+
+
+def card_parts(bdir):
+    """the card's parts (roofed volumes: structure_card.py makes parts only from roof surfaces), [] for none, None
+    when there is no card or it cannot be read."""
+    try:
+        doc = json.loads((Path(bdir) / CARD_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    parts = doc.get("parts") if isinstance(doc, dict) else None
+    return parts if isinstance(parts, list) else None
+
+
 # ----------------------------------------------------------------------------- gate
 def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
     """measured colours (qa/materials_*.json from sample_materials.py) vs the newest .blend's shader colours.
@@ -379,7 +410,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
                    colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False,
-                   support_evidence=False):
+                   support_evidence=False, parts_check="off"):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -486,31 +517,55 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     checks["mesh_check"] = None
     mesh_report = None
     passed_objects = {}
+    objects = None                                          # mesh_check's object list, for the PARTS.md registry
     if mesh_check:
         if newest is None:
             missing.append("mesh_check: no valid .blend to check")
             checks["mesh_check"] = False
         else:
-            ok, mesh_report, passed = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
-                                                     other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m,
-                                                     building_dir=bdir, support=True, evidence=bool(support_evidence))
+            with tempfile.TemporaryDirectory() as td:
+                jpath = Path(td) / "mesh_check.json"
+                ok, mesh_report, passed = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
+                                                         other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m,
+                                                         building_dir=bdir, support=True,
+                                                         evidence=bool(support_evidence), json_out=jpath)
+                objects = read_objects(jpath)
             for name in passed:
                 passed_objects.setdefault(name, []).append("mesh_check")
             warnings += [x for x in (mesh_report or "").split(" | ") if x.startswith("EXEMPT ")]   # shown, never silent
             checks["mesh_check"] = ok
             if not ok:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
+    import parts_gate
+    has_card = (bdir / CARD_FILE).is_file()
+    roofed = card_parts(bdir) if has_card else None
+    no_roof = card_check in ("auto", "require") and ((has_card and roofed == []) or (card_check == "auto" and not has_card))
+    has_parts = (bdir / parts_gate.PARTS_FILE).is_file()
+    run_parts = parts_check == "require" or no_roof or (parts_check == "auto" and has_parts)
     checks["fit_pass"] = None
     if require_fit_pass:                                    # the critic RESULT, not only a critic image
         import stage_sessions
-        ok, line = stage_sessions.fit_result(bdir)
-        checks["fit_pass"] = ok
-        if not ok:
-            missing.append(line)
+        if run_parts and has_parts and stage_sessions.metrics_choice(bdir)[0] is None:
+            warnings.append("fit_pass: no whole-model metrics.json; the per-part fits (parts check) are the verdict")
+        else:
+            ok, line = stage_sessions.fit_result(bdir)
+            checks["fit_pass"] = ok
+            if not ok:
+                missing.append(line)
+    checks["parts"] = None
+    parts_info = None
+    if run_parts:
+        ok, lines, parts_info = parts_gate.check(bdir, objects, newest.stat().st_mtime if newest else None, fresh_slack)
+        checks["parts"] = ok
+        missing.extend(lines)
+        if no_roof:
+            warnings.append("card: no roofed volumes" + (" (empty card)" if has_card else " (no card)") +
+                            ": card_check skipped, the PARTS.md inventory is checked instead")
     checks["card_check"] = None
     card_report = None
-    has_card = (bdir / CARD_FILE).is_file()
-    if card_check == "require" and not has_card:
+    if no_roof:
+        pass
+    elif card_check == "require" and not has_card:
         checks["card_check"] = False
         missing.append(f"card_check: no {CARD_FILE} (360-outline-fit/scripts/structure_card.py writes it before "
                        "the model is built)")
@@ -535,7 +590,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
-            "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report}
+            "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report, "parts": parts_info}
 
 
 def main(argv=None):
@@ -564,6 +619,10 @@ def main(argv=None):
                     help="the outline-fit metrics.json (pf_fit.py; a _written_at stamp wins over a touched mtime; "
                          "in the building folder or <scene>/work/planefit/<id>/) must exist with every frame PASS: "
                          "a critic image alone is not proof")
+    ap.add_argument("--parts-check", choices=("off", "auto", "require"), default="auto",
+                    help="universal method checks from PARTS.md (registry and counts, proof frames, negative words, "
+                         "per-part fits): auto = when PARTS.md exists (default), require = fail without it, off. "
+                         "The registry needs --mesh-check (its object list)")
     ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
                     help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
@@ -616,7 +675,7 @@ def main(argv=None):
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
                          a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass,
-                         a.evidence)
+                         a.evidence, a.parts_check)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -647,6 +706,8 @@ def main(argv=None):
             print(f"  [{'x' if c['mesh_check'] else ' '}] mesh_check")
         if c.get("fit_pass") is not None:
             print(f"  [{'x' if c['fit_pass'] else ' '}] fit_pass")
+        if c.get("parts") is not None:
+            print(f"  [{'x' if c['parts'] else ' '}] parts")
         if c.get("card_check") is not None:
             print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:

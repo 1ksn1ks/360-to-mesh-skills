@@ -312,6 +312,23 @@ def inward_faces(bmesh, bm):
         ref.free()
 
 
+def instance_count(modifiers):
+    """Copies one object renders, for the PARTS.md count (360-visual-qa check 6): each render-enabled fixed-count
+    Array multiplies by its count, a Mirror by 2 per mirrored axis. None = an Array that is not fixed-count: its count
+    is not locked (docs/research/gate-checks-universal-method.md)."""
+    n = 1
+    for m in modifiers:
+        if not getattr(m, "show_render", True):
+            continue
+        if m.type == "ARRAY":
+            if getattr(m, "fit_type", "FIXED_COUNT") != "FIXED_COUNT":
+                return None
+            n *= max(1, int(m.count))
+        elif m.type == "MIRROR":
+            n *= 2 ** sum(1 for a in getattr(m, "use_axis", (True, False, False)) if a)
+    return n
+
+
 def passed_objects(names, failures):
     """objects this check verified and no failure names. A failure that names no checked object (the
     triangle budget, a missing texture) could be any of them, so then nothing is named as passing."""
@@ -366,7 +383,8 @@ def main():
         over = [e for e in bm.edges if len(e.link_faces) > 2]
         boundary = [e for e in bm.edges if len(e.link_faces) == 1]
         loose = [v for v in bm.verts if not v.link_edges]
-        rec = {"tris": tris_n, "open_card": is_open, "stray": len(stray), "over2": len(over), "boundary": len(boundary), "loose": len(loose)}
+        rec = {"tris": tris_n, "open_card": is_open, "stray": len(stray), "over2": len(over), "boundary": len(boundary), "loose": len(loose),
+               "instances": instance_count(ob.modifiers)}
         if is_open:
             if stray or over or loose:
                 failures.append(f"{ob.name}: open card has stray={len(stray)} >2-face={len(over)} loose_verts={len(loose)}")

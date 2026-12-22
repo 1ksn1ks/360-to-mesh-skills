@@ -13,7 +13,9 @@ After each stage session the FACTORY (not the agent) runs that stage's checks:
   card        structure.json exists, parses and has the structure-card schema
   fit         metrics.json stamped during this attempt (pf_fit.py _written_at), every frame passing;
               or an earlier all-PASS whose model.py and params.json are not newer than that stamp.
-              A pre-existing failing file is not this attempt's verdict.
+              A pre-existing failing file is not this attempt's verdict. With a PARTS.md, every PASS `fit` row also
+              needs its per-part fit (parts_gate.part_fit, work/planefit/<id>/<part>/ included); with PARTS.md and no
+              whole-model metrics.json, the per-part fits are the verdict.
   mesh        mesh_check.py on the newest .blend (hygiene + roof_logic + support contact)
   card:shell  card_check.py --stage shell against the approved card
   card:roof   card_check.py --stage roof
@@ -213,6 +215,35 @@ def fit_metrics_files(bdir):
     for d in _work_dirs(bdir):
         found += list(d.glob("metrics.json"))
     return found
+
+
+def part_metrics_files(bdir):
+    """fit_metrics_files plus the per-part fits of 360-outline-fit section 4b: work/planefit/<id>/<part>/metrics.json.
+    Only parts_gate reads these: a part's own model scores a partial silhouette, so its frame verdict is never the
+    whole model's (docs/research/gate-checks-universal-method.md)."""
+    found = fit_metrics_files(bdir)
+    for d in _work_dirs(bdir):
+        found += list(d.glob("*/metrics.json"))
+    return found
+
+
+def fit_check(bdir, since=None, newest_mtime=None, fresh_slack=5.0):
+    """(ok, line) for the stage `fit` check: fit_result, and with a PARTS.md the per-part fit of every PASS `fit` row.
+    PARTS.md and no whole-model metrics.json: the per-part fits decide, and at least one PASS `fit` row must exist."""
+    import parts_gate
+    rows, _probs = parts_gate.load(bdir)
+    if rows is None:
+        return fit_result(bdir, since)
+    done = {r["id"] for r in rows if parts_gate.row_pass(r) and parts_gate.row_size(r) == "fit"}
+    fails = parts_gate.part_fits(bdir, rows, done, newest_mtime, fresh_slack)
+    whole = metrics_choice(bdir)[0] is not None or _attempt_file(bdir, since or 0) is not None
+    if whole:
+        ok, line = fit_result(bdir, since)
+        return ok and not fails, " | ".join(([] if ok else [line]) + fails) or line
+    if not done:
+        return False, (f"fit: no whole-model metrics.json and no PASS `fit` row with a per-part fit in PARTS.md "
+                       f"(looked in {searched_places(bdir)} and its <part>/ folders)")
+    return not fails, " | ".join(fails) or f"fit: {len(done)} PASS part(s), every per-part fit <= 4 px"
 
 
 def _work_dirs(bdir):
@@ -564,7 +595,9 @@ def make_checker(bdir, gate, cfg):
         if kind == "card":
             return check_card_file(bdir)
         if kind == "fit":
-            return fit_result(bdir, since)
+            b = blend()
+            return fit_check(bdir, since, b.stat().st_mtime if b is not None else None,
+                             float(g.get("fresh_slack") or 5.0))
         if kind == "mesh":
             b = blend()
             if b is None:

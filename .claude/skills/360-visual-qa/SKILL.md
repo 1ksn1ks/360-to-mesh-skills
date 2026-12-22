@@ -45,9 +45,11 @@ wheel, cushion)? A placeholder never passes.
    If one is passed, all PASS verdicts of that reviewer on this object are void until it catches them.
 5. **Negative words.** If a review or HANDOFF line about a part contains a negative word (lumpy, blocky, fake, gap,
    floating, sloppy, odd, crude, wrong, off) and that part is still marked PASS, the gate fails it. Fix now; never
-   log it as an open issue.
+   log it as an open issue. The gate reads `HANDOFF.md`, `JUDGE_NOTE.md` and every `*review*.md|.txt` (write the
+   part tables to `qa/review_<id>.md`); "no gap" in the same clause is not a defect report.
 6. **Inventory registry.** Every object maps to one PARTS.md row; instance count = row count; a row with
-   status PASS has its object. An object without a row is an invented part = FAIL.
+   status PASS has its object. An object without a row is an invented part = FAIL. The gate maps `<id>_<row id>`
+   (plus `.001`, `_02`, `_L`, `_R`) to the row and counts fixed-count Array copies and mirrored axes as instances.
 7. **Fresh re-review.** Every 5 parts, and at the end, a fresh session re-does the part table for the whole object
    from new renders, trusting no earlier report. The object is DONE only after 3 clean reviews in a row with fresh
    renders; the 3rd is in a fresh session. Any change resets the count to 0.
