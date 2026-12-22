@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: In progress
+**Status**: Done (branch pushed; testing and merge on Ubuntu)
 
 **Input**: Later step 1 of spec 019. Make review checks 3 (blind naming) and 4 (planted defects) of
 `360-visual-qa/SKILL.md` real: tools that run them through the existing judge plumbing, deterministic records, and

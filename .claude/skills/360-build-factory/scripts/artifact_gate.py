@@ -411,7 +411,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
                    colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False,
-                   support_evidence=False, parts_check="off"):
+                   support_evidence=False, parts_check="off", review_audit="off"):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -557,7 +557,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     parts_info = None
     if run_parts:
         ok, lines, parts_info = parts_gate.check(bdir, objects, newest.stat().st_mtime if newest else None, fresh_slack,
-                                                 need_objects=parts_check == "require")
+                                                 need_objects=parts_check == "require", review=review_audit)
         checks["parts"] = ok
         missing.extend(lines)
         warnings.extend(parts_info.get("warnings") or [])
@@ -596,6 +596,33 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report, "parts": parts_info}
 
 
+def run_review(bdir, url, model, timeout=120, blender=None, slot_dir="", fresh_slack=5.0, ask_fn=None, **plant_kw):
+    """with a judge: blind-name every PASS part whose record is missing or of an older close-up, and run the
+    planted-defect audit when the gate would fail or warn on it (360-visual-qa checks 3 and 4). -> infra error lines
+    (an unreachable judge or a render that could not run; the records are left as they were)."""
+    import blind_naming
+    import parts_gate
+    import planted_defects
+    import review_common
+    rows, _probs = parts_gate.load(bdir)
+    if not rows or not any(parts_gate.row_pass(r) for r in rows):
+        return []
+    errs = []
+    try:
+        blind_naming.run(bdir, only_needed=True, url=url, model=model, timeout=timeout, ask_fn=ask_fn, slot_dir=slot_dir)
+    except review_common.Unreachable as exc:
+        errs.append(f"blind naming: judge model not available at {url} ({exc})")
+    if not errs and planted_defects.needed(bdir, rows, fresh_slack):
+        try:
+            planted_defects.run_audit(bdir, url, model, ask_fn=ask_fn, timeout=timeout, slot_dir=slot_dir,
+                                      blender=blender, **plant_kw)
+        except review_common.Unreachable as exc:
+            errs.append(f"planted defects: judge model not available at {url} ({exc})")
+        except RuntimeError as exc:
+            errs.append(f"planted defects: the audit could not run ({exc})")
+    return errs
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Mechanical artifact gate for a finished 360-to-mesh building.")
     ap.add_argument("building_dir", help="building folder, e.g. my_scene/wiki/b01")
@@ -626,6 +653,12 @@ def main(argv=None):
                     help="universal method checks from PARTS.md (registry and counts, proof frames, negative words, "
                          "per-part fits): auto = when PARTS.md exists (default), require = fail without it, off. "
                          "The registry needs --mesh-check (its object list)")
+    ap.add_argument("--review-audit", choices=("off", "auto", "require"), default="auto",
+                    help="with the parts check: 360-visual-qa checks 3 and 4 from qa/blind_naming.json and "
+                         "qa/planted_audit.json (blind_naming.py, planted_defects.py). auto = enforced when the records "
+                         "exist, missing = warning (default); require = missing fails; off. With --visual-judge-url and "
+                         "a visual judge mode other than off the gate runs both reviewers first when a record is "
+                         "missing or stale")
     ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
                     help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
@@ -675,10 +708,18 @@ def main(argv=None):
         import detail_levels
         DETAIL["warn_below_tris"] = detail_levels.apply_to_gate_args(
             a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
+    review_infra = []
+    if a.visual_judge_url and a.visual_judge_mode != "off" and a.review_audit != "off" and a.parts_check != "off":
+        review_infra = run_review(bdir, a.visual_judge_url, a.visual_judge_model, a.visual_judge_timeout,
+                                  a.blender, a.vlm_slot_dir, a.fresh_slack)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
                          a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass,
-                         a.evidence, a.parts_check)
+                         a.evidence, a.parts_check, a.review_audit)
+    for msg in review_infra:
+        rep["ok"] = False
+        rep.setdefault("infra_errors", []).append(msg)
+        rep["missing"].append("infra_error: " + msg)
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
@@ -710,7 +751,7 @@ def main(argv=None):
         if c.get("fit_pass") is not None:
             print(f"  [{'x' if c['fit_pass'] else ' '}] fit_pass")
         if c.get("parts") is not None:
-            print(f"  [{'x' if c['parts'] else ' '}] parts")
+            print(f"  [{'x' if c['parts'] else ' '}] parts{' + review' if a.review_audit != 'off' else ''}")
         if c.get("card_check") is not None:
             print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:

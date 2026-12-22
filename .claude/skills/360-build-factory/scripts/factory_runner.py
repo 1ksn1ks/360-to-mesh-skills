@@ -431,7 +431,7 @@ DEFAULTS = {
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
              "colour_check", "colour_max_de", "card_check", "card_stage", "require_fit_pass", "support_evidence",
-             "parts_check")
+             "parts_check", "review_audit")
 
 
 def resolve_toolkit(td, root, base):
@@ -508,6 +508,7 @@ def gate_cmd(cfg, rel_dir):
     if g.get("require_fit_pass"):
         flags.append("--require-fit-pass")
     flags.append(f"--parts-check {g.get('parts_check') or 'off'}")     # the same mode the factory's own check uses
+    flags.append(f"--review-audit {g.get('review_audit') or 'off'}")
     if g.get("card_check") in ("auto", "require"):
         flags.append(f"--card-check {g['card_check']}")
         if g.get("card_stage"):

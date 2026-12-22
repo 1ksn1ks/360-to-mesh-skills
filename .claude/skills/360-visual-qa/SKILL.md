@@ -40,10 +40,25 @@ wheel, cushion)? A placeholder never passes.
    held-out frame <= 4 px with >= 10 samples, disjoint from the proof frames, newer than the last fit and save.
 3. **Blind naming.** A fresh session with no HANDOFF, no PARTS.md and no file names gets only the part's close-up
    and writes one noun. It must match the PARTS.md noun (same thing, synonyms allowed). A mismatch = FAIL.
+   Run `360-build-factory/scripts/blind_naming.py wiki/<id> --url <judge>` (or `--prepare`, then a fresh session
+   answers, then `--score answers.json`). It sends only `qa/closeup_<part>.png|jpg` under an opaque name with its
+   metadata stripped. It matches the answer's head noun, or one of at most 3 alternatives in the noun cell
+   (`post / pole`). With a judge it also asks a text-only synonym question. Generic answers (thing, object,
+   structure) never match. The gate reads `qa/blind_naming.json`: a mismatch, or a result for an older close-up,
+   fails the PASS row; an `organic` part that fails twice in a row must be set to NEEDS_REVIEW.
 4. **Planted defects.** Before the first PASS on an object, and again every 5 parts, the reviewer gets copies of
    the current version with ONE planted defect each, in random order with the real one: a part removed, a part
    scaled by 1.2, a sibling moved, one array member missing. Every planted copy must be failed for the right reason.
    If one is passed, all PASS verdicts of that reviewer on this object are void until it catches them.
+   Run `360-build-factory/scripts/planted_defects.py wiki/<id> --url <judge>` (or `--prepare` / `--score
+   verdicts.json` for a fresh review session). It plants every kind that applies (a kind that does not, e.g. no
+   repeated part, is listed as skipped) and renders all copies with `render_cams.py` from the targeted parts'
+   proof frames. The real copy must pass too. The gate reads `qa/planted_audit.json`:
+   - a FAILED newest audit voids every PASS row;
+   - an audit of an older `.blend` is stale;
+   - after every 5 PASS parts a new audit is due.
+
+   The gate runs both tools itself when it has a judge URL and `--review-audit` is not `off`.
 5. **Negative words.** If a review or HANDOFF line about a part contains a negative word (lumpy, blocky, fake, gap,
    floating, sloppy, odd, crude, wrong, off) and that part is still marked PASS, the gate fails it. Fix now; never
    log it as an open issue. The gate reads `HANDOFF.md`, `JUDGE_NOTE.md` and every `*review*.md|.txt` (write the

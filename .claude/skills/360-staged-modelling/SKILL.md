@@ -65,7 +65,8 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
 - Openings and recesses: a real cut with real depth, placed from `openings.json` or the metric grid on the parent.
 - Organic: overall size and position fitted to the outline and the cloud box; inner form from a standard generator
   for that class (tree generator, surface-grown ivy, leaf cards), never blobs or squashed spheres. A figure or
-  statue is a fitted block-out with relief detail; if blind naming (360-visual-qa) fails twice, set NEEDS_REVIEW.
+  statue is a fitted block-out with relief detail; if blind naming (360-visual-qa check 3, `blind_naming.py`) fails
+  twice in a row on an `organic` row, set it to NEEDS_REVIEW (the gate fails the row while it is PASS).
 
 ### D. HANDOFF.md between sessions (short)
 current version | current PARTS.md row | its fitted params file and frames used | QA verdict per finished row

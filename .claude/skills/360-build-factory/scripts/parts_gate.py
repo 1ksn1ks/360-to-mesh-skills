@@ -22,6 +22,11 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
              centre, and every held-out frame scores the part in metrics_heldout.json (<= 4 px, >= 10 samples), newer
              than params.json and the newest .blend. No held-out frame passes only when split.json says `few` and no
              other frame in frames_used.json sees the part (docs/research/held-out-frames.md).
+  review     (360-visual-qa checks 3 and 4, review="auto"|"require") qa/blind_naming.json: every PASS part named
+             blind as its PARTS.md noun from its current close-up, an organic part failing twice in a row asks for
+             NEEDS_REVIEW (blind_naming.gate_lines); qa/planted_audit.json: the newest reviewer audit PASSED on the
+             newest .blend and was run at >= 5 * floor((PASS rows - 1) / 5) PASS rows, else every PASS verdict is void
+             (planted_defects.gate_lines). auto = missing records are warnings (docs/research/planted-defects-blind-naming.md).
 Stdlib only. No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames and
 30 deg are the method's proof-frame rule, 1 mm is view_budget's same-centre test, fresh_slack is the gate's own.
 """
@@ -523,8 +528,20 @@ def load(bdir):
     return rows, probs
 
 
-def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=True):
-    """-> (ok, failure lines, info). objects None = no object list: a failure with need_objects, else a warning."""
+def review_lines(bdir, rows, mode="auto", fresh_slack=5.0):
+    """(failures, warnings) of the blind-naming and planted-defect records (360-visual-qa checks 3 and 4)."""
+    if mode == "off":
+        return [], []
+    import blind_naming
+    import planted_defects
+    f1, w1 = blind_naming.gate_lines(bdir, rows, mode)
+    f2, w2 = planted_defects.gate_lines(bdir, rows, mode, fresh_slack)
+    return f1 + f2, w1 + w2
+
+
+def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=True, review="off"):
+    """-> (ok, failure lines, info). objects None = no object list: a failure with need_objects, else a warning.
+    review off | auto | require: the blind-naming and planted-defect records (review_lines)."""
     bdir = Path(bdir)
     rows, probs = load(bdir)
     if rows is None:
@@ -544,6 +561,9 @@ def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=T
     elif cams is not None:
         fails += proof_spread(bdir, rows, cams)
     fails += part_fits(bdir, rows, active, newest_mtime, fresh_slack)
+    rf, rw = review_lines(bdir, rows, review, fresh_slack)
+    fails += rf
+    warns = warns + rw
     info = {"rows": len(rows), "objects": None if objects is None else len(objects),
             "pass_rows": sum(1 for r in rows if row_pass(r)), "warnings": warns,
             "frames": str(frames_file(bdir)) if cams is not None else None}
