@@ -1,9 +1,10 @@
 # Universal decomposition: calibrated views → metric procedural mesh
 
-Status: architecture proposal, revision 5 · 2026-12-21. Revision 3 verifies the remaining licences
+Status: architecture proposal, revision 6 · 2026-12-22. Revision 3 verifies the remaining licences
 against their LICENSE files (§9) and implements build steps 1–3 as Spec 011 (§13). Revision 4 implements
 steps 4–5 (MDL selector, grouping and arrays, `card.json`) as Spec 012 (§14). Revision 5 adds stage 2
-segmentation, parent-plane locking from repeated children and the repair tree as Spec 013 (§15).
+segmentation, parent-plane locking from repeated children and the repair tree as Spec 013 (§15). Revision 6
+adds the watertight manifold3d builder, the Blender 4.2 LTS bridge and the real-cloud CLI as Spec 014 (§16).
 
 **Decision.** Parts and primitive families are chosen from surface geometry alone. A kinematic
 normal test proposes the top 2–3 candidate families per patch. Minimum description length (MDL),
@@ -61,6 +62,17 @@ name parts, tag clutter and suggest splits; they never supply a number or choose
 | 5 | Repair tree: family action refits all top-k families (B7 in 1 action); stop rules of §8 | §15.3 |
 | 6 | Found while coding: a second, bilaterally filtered pass of the edge odds; per-point spacing h; robust tube PCA; a width-based strip test; a density-contrast cluster pass; convex-cell assembly with a touch rule | §15.5 |
 | 7 | Found while coding: two fit fixes (unobserved prism faces re-measured in the refined frame; round outlines need curvature above noise), fit at a part's own noise and price at the scene's | §15.5 |
+
+### Changes in revision 6
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Builder: card → closed solids with manifold3d (Apache-2.0, optional), tessellation at σ̄, per-part check and inversion fix | §16.1, §16.3 |
+| 2 | Weld closes a seam gap up to the 3σ̄ contact rule by moving the child, never the parent; larger gaps are reported, not closed | §16.3 |
+| 3 | Watertight fallback is an offset wrap (dilate, fill, erode) closed by manifold's level set, not Screened Poisson | §8, §16.3 |
+| 4 | Independent numpy watertight check before any file is written; OBJ / GLB / PLY with per-part groups and measured median colour | §16.3 |
+| 5 | Real-cloud CLI: own PLY reader (plyfile is GPL-3.0), PCA + MST normals, σ and σ_n measured from the cloud | §16.2, §16.3 |
+| 6 | Blender 4.2 LTS bridge over files, checked by the existing `mesh_check.py` | §16.3 |
 
 ---
 
@@ -499,8 +511,9 @@ triangulated, then accepted only if they pass the stop rule and the free-space b
 
 Open patches are never sent straight to remeshing.
 
-1. Wrap the part's points watertight: **Screened Poisson** (Open3D, MIT) by default, or **3D Alpha
-   Wrapping** (CGAL, GPL, separate install) when Poisson leaks through gaps.
+1. Wrap the part's points watertight. Revision 6 (§16.3): an offset wrap (dilate, fill enclosed cavities,
+   erode back) closed by manifold3d's level set, the idea of **3D Alpha Wrapping** (CGAL, GPL, idea only).
+   Screened Poisson closes unobserved holes with a membrane, so it is no longer the default.
 2. Crop to the part's support (points within 3σ̄) and close the crop against locked seams.
 3. QEM-decimate to tolerance σ̄.
 4. QuadriFlow remesh (built into Blender).
@@ -528,6 +541,9 @@ fails the build if any excluded package or weight file is present (test L1).
 | DeepLSD | line detection and refinement | MIT per mirror metadata (reviewer: BSD-3); permissive either way, re-check LICENSE | import, **with a non-AGPL detector backend** (see trap) |
 | MapAnything, `facebook/map-anything-apache` weights | depth prior | Apache-2.0 | import; pin these weights; ≤ 20 m until drift is measured |
 | pyransac3d | quick primitive fits | Apache-2.0 | import |
+| manifold3d 4.0.0 (elalish/manifold) | booleans, welds, revolve / extrude, level-set wrap | Apache-2.0, read from `LICENSE` on `master` and from the wheel's `licenses/LICENSE` (2026-12-22) | import, optional: `udecomp/build.py` only, inside functions |
+| Clipper2 (inside manifold's CrossSection) | 2D outlines | Boost Software License 1.0, read from `LICENSE` | through manifold3d |
+| PoissonRecon | Screened Poisson | MIT, read from `LICENSE` | not used (§16.3) |
 | CGAL Shape Detection | Efficient RANSAC, region growing | GPL | separate install, CLI only |
 
 ### The LIMAP licence trap and our pinned config
@@ -556,10 +572,9 @@ line2d.matcher   = sold2
 |---|---|---|---|
 | OpenCV | photometric/chromaticity edges | Apache-2.0 | import |
 | NumPy, SciPy, scikit-learn | maths, robust fits, clustering | BSD-3-Clause | import |
-| trimesh | mesh I/O, distances | MIT | import |
+| trimesh | mesh I/O, distances | MIT (read 2026-12-22, §16.2) | idea only; not imported |
 | Shapely | 2D outlines | BSD-3-Clause | import |
-| manifold3d | booleans, seam unions | Apache-2.0 | import |
-| CGAL 3D Alpha Wrapping | watertight wrap (optional) | GPL | separate install, CLI only |
+| CGAL 3D Alpha Wrapping | watertight wrap | GPL (read 2026-12-22, §16.2) | idea only (§16.3) |
 | Blender (bpy) | build, runs QuadriFlow | GPL-2.0-or-later | separate install; our builder module stays MIT (GPL-compatible) |
 | PyMeshLab | optional repair | GPL-3.0 | separate install, optional |
 
@@ -576,6 +591,7 @@ line2d.matcher   = sold2
 | PartField | NVIDIA Source Code License | part-feature fields as a concept |
 | Original 2DGS repo | built on Inria Gaussian-Splatting code (licence not verified) | use gsplat's 2DGS |
 | PrimitiveAnything, Marching-Primitives | licence not verified | at most coarse proposals |
+| python-plyfile | GPL-3.0 (`COPYING`, read 2026-12-22) | the PLY format only; our own reader |
 | SuperDec released checkpoints (`shapenet`, `normalized`) | trained on ShapeNet: "non-commercial research and educational purposes" only | the code (MIT) with our own commercial-safe training data, if ever |
 
 ---
@@ -607,7 +623,7 @@ line2d.matcher   = sold2
 | G7 | Helical handrail: pitch 3 m, radius 1.2 m, tube r = 25 mm | `sweep` along a helix; helix beats revolve by DL | pitch ≤ 2 %, radius ≤ 2σ |
 | G8 | Composite: box tower + octagonal helm + 4 gabled dormers | 1 prism, 1 ngon_revolve, 4 extrusions; `union` joins with locked welded seams; output watertight | as G1/G2/G5; manifold check passes |
 | G9 | Organic statue: sum of 12 random Gaussian bumps, ~2 m | `mesh` (or `superquadric` if enabled), watertight | ≤ 1 analytic part (base allowed) |
-| G10 | Open patch: half-dome shell seen only from outside | Screened Poisson wrap is watertight before QuadriFlow | manifold, no holes |
+| G10 | Open patch: half-dome shell seen only from outside | the watertight wrap (§16.3) is one closed shell before QuadriFlow | manifold, genus 0, no holes |
 
 ### Known-bad / adversarial cases (must not invent structure)
 
@@ -1190,6 +1206,231 @@ the tests accept any of the three box forms and check the dimensions.
   `pipeline.run`.
 - The recess / opening action of §8 (a `subtract` join) and the missing-volume proposals from views.
 
+## 16. Spec 014: watertight builder and real-cloud CLI (implemented)
+
+Spec 014 closes stage 6 of §1 for the library. A validated `card.json` becomes closed, 2-manifold solids with
+outward normals. Every union, weld and subtract of the card runs through manifold3d. A Blender 4.2 LTS script
+turns the solids into a `.blend`. A command line runs the whole chain on a real point cloud. G8 (compound join)
+and G10 (open patch) are now asserted, so stage 6 joins the asserted stages. The core stays numpy + scipy:
+`import udecomp.pipeline` never loads manifold3d or bpy.
+
+### 16.1 Root causes found before writing code
+
+Each item was measured with manifold3d 4.0.0 (the current wheel) before the design was fixed.
+
+1. **Fitted parts do not touch.** Joins are inferred when two parts come within TOUCH_K σ̄ = 3σ̄ of each other
+   (`card.infer_joins`). Two fitted surfaces in contact can therefore be up to 3σ̄ apart. A 5 mm gap between two
+   unit cubes stays 2 components after a manifold3d union, and `min_gap` reports 5.0 mm. A plain union of a
+   card's parts leaves the helm floating above the tower. The weld has to close the gap.
+2. **No error does not mean outward.** manifold3d builds a solid from an inside-out mesh with status `NoError`
+   and volume −2.83. Orientation has to be checked with the signed volume of each shell, not with the status.
+3. **Open meshes cannot be joined.** A mesh with two triangles removed raises `ManifoldError: Not manifold`. An
+   open fallback patch (the G10 half-dome seen only from outside) cannot enter a boolean until it is wrapped.
+4. **A `mesh` part has no geometry in the card.** `Mesh.params()` writes only the vertex count and the source.
+   The builder needs the part's own points to wrap. The CLI keeps them in `part_points.npz` next to the card.
+5. **Single-precision export.** `Manifold.to_mesh()` returns float32 positions. At 5 × 10⁵ m (projected or
+   ENU-offset scene coordinates) float32 has a 3 cm spacing, more than σ̄. The builder reads `to_mesh64()`, and
+   the writers keep float64 where the format allows (PLY `double`, OBJ text). GLB positions are float32 by the
+   glTF spec, so GLB is written relative to a stored origin (node translation in float64-safe metres).
+6. **Real clouds are not synthetic clouds.** A real cloud has no σ, σ_n or labels, often no normals, and comes
+   as ASCII or binary PLY with extra properties. The common Python PLY reader, plyfile, is GPL-3.0 (§16.2), so
+   it cannot be imported. The library reads PLY itself.
+
+### 16.2 Prior art and licences (read from the LICENSE files on 2026-12-22)
+
+| Source | Licence (file read) | What we take |
+|---|---|---|
+| manifold (elalish/manifold), Python wheel `manifold3d` 4.0.0 | Apache-2.0: `LICENSE` on `master`, and `licenses/LICENSE` + `AUTHORS` inside the wheel. The Windows wheel bundles only the MSVC runtime. | **Imported, optional** (builder only). Booleans (`+`, `-`, `batch_boolean`), `revolve`, `extrude`, `cube`, `level_set` (marching tetrahedra on a body-centred cubic grid, manifold output by construction), `simplify(tolerance)`, `min_gap`, `decompose`, `as_original` + `run_original_id` for per-part face groups |
+| Clipper2 (used by manifold's `CrossSection`) | Boost Software License 1.0 (`LICENSE` on `main`) | Through manifold only |
+| CGAL 3D Alpha Wrapping (Portaneri, Rouxel-Labbé, Hemmer, Cohen-Steiner, Alliez; CGAL 5.5) | GPL (CGAL package overview) | **Idea only**: wrap by dilation, then erosion back towards the input (an offset surface), so an open patch becomes a thin closed shell and gaps narrower than the dilation are bridged |
+| Screened Poisson reconstruction (Kazhdan and Hoppe 2013), PoissonRecon | MIT (`LICENSE`, © 2015 mkazhdan) | Considered, not used: see 16.3 |
+| Hoppe, DeRose, Duchamp, McDonald and Stuetzle 1992, *Surface reconstruction from unorganized points* | paper | PCA normals and orientation by propagation along a minimum spanning tree of the k-NN graph |
+| trimesh | MIT (`LICENSE.md`, © 2023 Michael Dawson-Haggerty) | Idea only, not imported: watertight = every edge shared by exactly two faces in opposite directions; winding-consistent signed volume |
+| python-plyfile | **GPL-3.0** (`COPYING`) | **Excluded.** Our own PLY reader (header + numpy structured dtype), written from the PLY format description |
+| glTF 2.0 specification (Khronos) | text CC-BY-4.0 | GLB layout: magic `0x46546C67`, JSON chunk `0x4E4F534A` first, BIN chunk `0x004E4942` second; "when normals are not specified, the mesh primitive has implicit flat normals" |
+| Blender 4.2 LTS (`bpy`) | GPL-2.0-or-later | External binary, run as `blender --background --python scripts/udecomp_to_blend.py` over files. Our script is MIT (GPL-compatible) and nothing under `udecomp/` imports `bpy` |
+
+### 16.3 Method
+
+**Card to models.** `build.model_from_params` is the exact inverse of each `params()` in `models.py`: prism
+(centre, size, axes), extrusion (origin, direction, u, length, polygon / circle / ellipse), ngon_revolve
+(axis, frame, N or ∞, θ0, profile), sweep (helix and tube radius), loft (sections × azimuths), array (base
+family, translate or rotate, count, missing members, start). A part with non-finite numbers, an unknown family or
+an array whose base is an array or a mesh is refused before anything is built.
+
+**One solid per family.** Each solid is meshed at one geometric tolerance, the card's σ̄. A curve of radius R is
+cut into n ≥ π / arccos(1 − σ̄ / R) segments, so the chord leaves the true surface by at most σ̄, the noise of the
+points it was fitted to. The minimum is 6 segments, so a round part thinner than σ̄ never collapses into a sheet.
+
+| Family | Solid |
+|---|---|
+| prism | `Manifold.cube(size, center)` moved by the axes and centre (a reflection frame is made right-handed first) |
+| extrusion | `CrossSection(outline)` → `extrude(length)` in the frame (u, v = t × u, t), a right-handed frame by construction |
+| ngon_revolve | profile (0, z₀), (R₀, z₀) … (R_K, z_K), (0, z_K) → `revolve(N)` for an N-gon (manifold puts the first corner at angle 0, and R is the circumradius as in the model), or `revolve(n)` for N = ∞; turned by θ0 into the frame (e1, e2, d) |
+| sweep | a closed tube mesh along the helix: rings of m ≥ 6 vertices, capped ends, and its own signed volume decides the winding |
+| loft | rings of the M azimuth columns at the K section heights, bilinear quads cut into triangles, two capped ends |
+| array | the base solid moved to every present member (j + start) · generator, or rotated by (j + start) · angle about the axis; missing members are not built |
+| mesh | the watertight wrap of the part's own points (below) |
+
+Every part solid is checked on its own: status `NoError`, not empty, and positive volume. A negative volume is
+an inverted winding and is flipped. If a closed analytic mesh cannot be formed (a self-crossing tube, or a loft
+ring of zero radius), the solid falls back to the wrap of the model's own surface samples at spacing σ̄. The
+report records this as `fallback: wrap` with the reason. A part whose area is below σ̄² is refused as degenerate.
+The builder never wraps a single point into a ball.
+
+**Joins, in build order.** Parts start as singleton groups. Joins are applied in the order of the rank of their
+`b` part in `build_order`, so a child is joined only after its parents.
+
+- `union` with `seam: weld`. First the intersection volume of group(a) and group(b) is measured.
+  - If it is positive, the solids overlap and are unioned.
+  - Otherwise the gap g = `min_gap` is measured. If g ≤ TOUCH_K · `tolerance_m`, the same 3σ̄ contact rule that
+    created the join, the child part b is moved by g + `tolerance_m` along the closing direction, then unioned.
+    The closing direction is the mean of the shortest vertex-to-surface vectors between the two meshes, taken
+    within g + σ̄ of the minimum. The move leaves a seam band one σ̄ deep, so the union is one shell.
+  - The parent never moves. A locked seam stays on the parent's surface. A child already welded to another
+    parent is not moved again, because that would open its first seam.
+  - A gap above the rule is not closed. The join is reported `welded: false` with the gap, the two solids stay
+    separate closed shells, and the summary lists the join as failed. The builder never moves a part further
+    than the rule allows.
+- `union` with `seam: none`: plain union.
+- `subtract`: group(a) − solid(b). The cutter b is not emitted. A cutter that also appears in a union join is
+  refused (its volume cannot be both added and removed).
+
+**Watertight wrap (G10 and every fallback).** This is the offset-wrap idea of Alpha Wrapping, computed on a grid
+with scipy and closed by manifold's level set:
+
+1. Grid spacing e = max(h, σ̄). h is the median nearest-neighbour spacing of the points, measured on the points.
+2. Occupancy: voxels holding a point. Dilation: every grid node within r_out = 3e of an occupied voxel (Euclidean
+   distance transform). Gaps up to 2 r_out = 6 point spacings are bridged. A larger hole, such as the occluded
+   cap, is not bridged.
+3. Cavities fully enclosed by the dilation are filled (`binary_fill_holes`). A closed cloud becomes a solid, and
+   an open patch stays a shell.
+4. Signed distance to the dilated set, d = d_in − d_out (two distance transforms), then f = d − (r_out − e).
+   This is the erosion back to a surface e outside the points. An open patch becomes a closed shell 2e thick,
+   and a closed cloud becomes a solid e larger than its points. The report records `offset_m = e`.
+5. `Manifold.level_set(f, bounds, e)` with trilinear interpolation of f. Its marching tetrahedra on a BCC grid
+   give a manifold surface whatever f is.
+6. `simplify(σ̄)`: edge collapses within σ̄, the QEM step of the §8 fallback.
+
+The grid is capped at 8 · 10⁶ nodes. This is a compute budget, not a fit parameter: above it, e grows until the
+grid fits, and the report records the e used.
+
+Screened Poisson was not chosen, for three reasons:
+
+- On an open patch it returns either a closed membrane over the hole that was never observed, or, after density
+  trimming, an open surface again. Neither is the closed shell of what was seen.
+- It needs Open3D or a PoissonRecon binary as a new dependency.
+- Its output still needs a manifold repair before booleans.
+
+The wrap above needs only scipy and manifold3d, which the builder already uses.
+
+**Independent check before anything is written.** `meshio.mesh_report(V, F)` uses numpy only, never manifold3d's
+own status. It counts:
+
+- boundary edges (one face);
+- non-manifold edges (more than two faces, or two faces with the same direction);
+- the Euler characteristic and genus per connected component;
+- the signed volume per component, which must be positive.
+
+A solid passes only with 0 boundary edges, 0 non-manifold edges and every component's volume > 0. A failing
+solid stops the build with a `BuildError`, and nothing is written.
+
+**Exports.** Per-part grouping comes from manifold's run ids: each part solid gets its own original id, so after
+the unions every triangle still names its part.
+
+- **OBJ**: `o` per solid, `g` + `usemtl` per part, positions in float64 text, and an `.mtl` with Kd (sRGB),
+  `Pr` and `Pm`.
+- **GLB**: one node per solid and one primitive per part. All primitives share one POSITION accessor, so the
+  solid stays watertight in the file. There is no NORMAL attribute (glTF: implicit flat normals). Materials are
+  `pbrMetallicRoughness` in linear colour.
+- **PLY**: binary little-endian, double positions, and per face the part index and its sRGB colour.
+
+**Colour (no photo textures).** A part's material holds:
+
+- `base_color_srgb`: the per-channel median of its points' RGB, when the cloud has colour;
+- `roughness` 0.5 and `metallic` 0.0, written with `pbr_source: "default, not measured"` (Blender's Principled
+  defaults). A point cloud does not measure them.
+
+Linear colour for glTF and Blender is the sRGB transfer function applied to the median. No texture is baked or
+projected.
+
+**Real-cloud CLI.** `python -m udecomp.cli CLOUD.ply --out DIR [--frames frames.json] [--lines lines.json]
+[--build] [--blender BLENDER]`.
+
+- **PLY reading.** The header is parsed and the vertex element read as a numpy structured array (ASCII, binary
+  little- or big-endian). Faces and other elements are skipped. A list property before the vertex element is
+  refused in a binary file, because its size is unknown.
+- **Refusals (exit 2).** Fewer than `segment.MIN_POINTS` points, a missing x/y/z, non-finite coordinates, a
+  truncated body, or an unknown format.
+- **Normals.** When the file has none, PCA over k = 16 neighbours (Hoppe 1992). Each normal is oriented by
+  propagation along the minimum spanning tree of the k-NN graph (weight 1 − |nᵢ·nⱼ|), seeded at the highest
+  point of each component facing +z (the topmost surface of anything seen from above faces the sky). With
+  `frames.json`, each normal faces its nearest camera centre that has it in front.
+- **σ.** From the file (`sigma` property) if present. Otherwise the median over points of
+  √(λ₀ · k / (k − 3)), where λ₀ is the smallest eigenvalue of the k-neighbourhood covariance. A plane fitted to
+  k points absorbs 3 of the k residual degrees of freedom, so E[λ₀] = σ²(k − 3)/k on a plane. The median
+  ignores edge and corner neighbourhoods.
+- **σ_n.**
+  - From the file if present.
+  - For supplied normals: the angle between nearest-neighbour normals is Rayleigh with scale σ_n √2, so
+    σ_n = median / (√(2 ln 2) · √2).
+  - For PCA normals: the slope error of a least-squares plane, σ_n = σ / √(k · √(λ₁λ₂)), median over points.
+- **Thinning.** Clouds above `--max-points` (default 200 000, a compute budget recorded in the summary) are
+  Poisson-disk thinned with `noise.poisson_thin`.
+- **3D lines.** JSON list of segments `[[x, y, z], [x, y, z]]` or `{"start", "end"}`, passed to the
+  segmentation as soft boundaries.
+- **Frames.** `frames.json` records (`c2w`, `fx`, `fy`, `cx`, `cy`, `width`, `height`, OpenCV axes) orient the
+  normals and give each part `n_views`, the number of frames whose image contains the part's anchor in front of
+  the camera.
+- **Outputs.** `card.json` (validated), `part_points.npz` (mesh parts), `summary.json`, and with `--build`:
+  `model.obj` / `.mtl` / `.glb` / `.ply` and `build.json`, plus `model.blend` with `--blender`.
+- **Exit codes.** 0 done; 2 bad input; 3 invalid card; 4 build failed (manifold3d missing, a solid not
+  watertight, or Blender failed).
+- **`summary.json`.** Part count; families; `mdl_bits_total`; `mdl_bits_raw` (the parts' points coded as
+  outliers, n · L_out); `bits_saved` = raw − total; parent-plane locks with their saved bits; residuals
+  (rms/σ per part); and the watertight status per solid with failed joins.
+
+**Blender bridge.** `scripts/udecomp_to_blend.py` reads `model.obj` and `build.json`.
+
+- One object per solid, with one material slot per part. Each slot is a Principled BSDF with the linear base
+  colour, roughness and metallic. Each object keeps the part ids as a custom property.
+- It checks in Blender, with bmesh, that every edge has two faces, the signed volume is positive, and
+  Recalculate Outside flips no face. Then it saves the `.blend`.
+- Exit 1 when a check fails. CI then runs the existing `mesh_check.py --no-logic` on the saved file, so the
+  same rules as every built building apply: closed solids, 0 non-manifold edges, no inside-out faces.
+
+### 16.4 Tests (known-good and known-bad)
+
+| Test | Case | Must | Must not |
+|---|---|---|---|
+| `test_udecomp_build.py` | G1 truth card (box 4 × 3 × 2.5 m, yaw 17°) | one closed shell, volume 30 m³ to 10⁻⁶, outward | — |
+| | B8 truth card: posts, rail, array of 14 bars with missing [5, 6, 7] | 11 bars built (bar centres inside, missing centres outside), every solid watertight | build a missing bar |
+| | G8 truth card with the helm 1.5σ̄ above the tower | weld closes it: one shell, volume within 0.5 % of the gap-free union | leave a floating helm |
+| | G8 truth card with one dormer 10σ̄ off the helm | `welded: false` with the gap; still closed shells | move a part beyond 3σ̄ |
+| | G8 raw cloud → `pipeline.run` → build | every union join welded or overlapping, compound watertight, outward | open or inverted shell |
+| | G10 half-dome shell seen only from outside, wrapped | one closed shell, genus 0, ≥ 95 % of the shell's points within e + 3σ of the wrap | holes, or a membrane over the open base |
+| | Exports | OBJ / GLB / PLY read back watertight with the same part groups and colours | float32 drift above σ̄ |
+| | Broken cards | refused: invalid card, unknown family, NaN parameters, a mesh part without points, a cutter in a union, a degenerate part | crash or emit a solid |
+| `test_udecomp_cli.py` | G1 written as binary and as ASCII PLY | the same card from both, one box within 5 cm, watertight build | — |
+| | G1 without normals | normals estimated, σ within 20 % of 1 cm, one box within 5 cm | — |
+| | Empty, header-only, truncated, no z, NaN, garbage files | exit 2 with a reason, no card written | a traceback or exit 0 |
+| | `--build` without manifold3d (core matrix) | exit 4 with an install hint | traceback |
+| `test_udecomp_blender.py` (Blender 4.2 job) | the build of the cases above | `.blend` saved, bridge checks pass, `mesh_check.py --no-logic` passes, base colours read back | — |
+| `test_udecomp_licences.py` | L1 | manifold3d only in `build.py` and only inside functions; `udecomp.pipeline`, `.build`, `.cli` import with manifold3d blocked | a module-level manifold3d or bpy import |
+
+### 16.5 Measured results and what changed while coding
+
+(Filled in when the tests run.)
+
+### 16.6 Not in this spec (Spec 015)
+
+- A real multi-view per-part renderer: each part's silhouette and crease edges rendered in every frame and
+  attributed to that part, so the pipeline can price per-part silhouette and crease terms on real images.
+- The recess / opening action of §8: signed residuals below a fitted face → a `subtract` join with a cutter
+  (the builder already executes subtract joins).
+- Missing-volume proposals from views (§1), and closing the wrap against locked seams (§8, fallback step 2).
+- QuadriFlow remeshing inside Blender (§8, fallback step 4).
+
 ## Sources
 
 - LIMAP repository (BSD-3-Clause): https://github.com/cvg/limap
@@ -1236,3 +1477,14 @@ the tests accept any of the three box forms and check the dimensions.
 - Kinematic surfaces: H. Pottmann, T. Randrup, "Rotational and helical surface approximation for
   reverse engineering", Computing 60 (1998); H. Pottmann et al., "Line geometry for 3D shape
   understanding and reconstruction", ECCV 2004.
+- manifold licence (Apache-2.0): https://github.com/elalish/manifold/blob/master/LICENSE
+- Clipper2 licence (Boost Software License 1.0): https://github.com/AngusJohnson/Clipper2/blob/main/LICENSE
+- python-plyfile licence (GPL-3.0, excluded): https://github.com/dranjan/python-plyfile/blob/master/COPYING
+- trimesh licence (MIT): https://github.com/mikedh/trimesh/blob/main/LICENSE.md
+- PoissonRecon licence (MIT): https://github.com/mkazhdan/PoissonRecon/blob/master/LICENSE
+- CGAL 3D Alpha Wrapping (GPL): https://doc.cgal.org/latest/Manual/packages.html#PkgAlphaWrap3
+- glTF 2.0 specification: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+- Kazhdan and Hoppe 2013, Screened Poisson surface reconstruction, ACM TOG 32(3)
+- Hoppe, DeRose, Duchamp, McDonald and Stuetzle 1992, Surface reconstruction from unorganized points, SIGGRAPH
+- Portaneri, Rouxel-Labbé, Hemmer, Cohen-Steiner and Alliez 2022, Alpha wrapping with an offset, ACM TOG 41(4)
+- Doi and Koide 1991, An efficient method of triangulating equi-valued surfaces by using tetrahedral cells, IEICE Trans. E74(1)
