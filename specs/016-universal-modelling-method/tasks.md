@@ -14,4 +14,4 @@
 
 - [x] T005 Local check: every `stage_sessions.DEFAULT_STAGES` skill reference resolves; bare summaries unchanged; `edge_gate_mode` still `warn`
 - [x] T006 Settings log row 127
-- [ ] T007 Push, every CI job green, fast-forward `main`
+- [x] T007 Push, every CI job green, fast-forward `main` (CI run 51117508912 9/9 green, main fast-forwarded to bfb2551)
