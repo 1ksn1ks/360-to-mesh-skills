@@ -9,7 +9,34 @@ on:
 permissions:
   contents: read
 
+# A newer push to a branch or PR cancels its older run. main gets a group per run, so a main run is never
+# cancelled, and never replaced while pending (docs/research/ci-path-filters.md).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  changes:
+    name: changed paths (udecomp jobs run only when udecomp, its tests or this workflow change)
+    # Native git diff, no third-party action. dispatch, an unknown base or a git error -> everything runs.
+    runs-on: ubuntu-latest
+    outputs:
+      udecomp: ${{ steps.paths.outputs.udecomp }}
+      udecomp_blender: ${{ steps.paths.outputs.udecomp_blender }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Which optional jobs this push or pull request needs
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: python3 .github/scripts/ci_changes.py --event "$EVENT" --ref "$REF" --before "$BEFORE" --base "$BASE" --head "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
   research-first:
     name: research note with every code change (AGENTS.md, Research first)
     runs-on: ubuntu-latest
@@ -88,6 +115,12 @@ jobs:
         run: python tests/test_stage_sessions.py
       - name: Universal method gate (PARTS.md registry and counts, proof frames, negative words, per-part fits, card scope)
         run: python tests/test_parts_gate.py
+      - name: CI workflow (YAML syntax, concurrency, udecomp path filter on push / new branch / PR / dispatch)
+        env:
+          REQUIRE_YAML: "1"
+        run: |
+          python -m pip install pyyaml
+          python tests/test_ci_workflow.py
       - name: Fit diagnostics (limit failed, direction, empty mask, edges pass but IoU fails, stage line, work-dir case)
         run: python tests/test_fit_diag.py
       - name: Shell fit root cause (splat growth + band, slope cut, card-selected silhouette, 3D audit, model from the card)
@@ -126,6 +159,8 @@ jobs:
 
   udecomp:
     name: universal decomposition library (numpy + scipy only; ${{ matrix.label }})
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp != 'false') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -175,6 +210,8 @@ jobs:
 
   udecomp-build:
     name: udecomp watertight builder and CLI (numpy + scipy + manifold3d, Apache-2.0)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -249,6 +286,9 @@ jobs:
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)
+    # needs changes only for its udecomp step; !cancelled() keeps the job running if the changes job fails
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       BLENDER_VERSION: "4.2.0"
@@ -307,6 +347,7 @@ jobs:
       - name: Gate-owned judge, live save refusal
         run: python tests/test_gate_owned.py --blender ~/blender/blender
       - name: udecomp build -> .blend (bridge checks, mesh_check --no-logic, materials read back; G8, B8, G10) and QuadriFlow wrap remesh (kept only if closed and within sigma_bar)
+        if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp_blender != 'false' }}
         run: python tests/test_udecomp_blender.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
