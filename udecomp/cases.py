@@ -6,7 +6,7 @@
 
 CASES maps each id to its title, maker, the test that owns its assertions and the stage that can assert it.
 Stages 3 (Spec 011), 4 and 5 (Spec 012), 2 and 8 (Spec 013) and 6 (Spec 014, build) are asserted now;
-Spec 015 adds O1 (views), V1 and W2 (repair). Cases
+Spec 015 adds O1 (views), V1 and W2 (repair); Spec 016 adds W3 (curved recess) and V2 (unpointed cylinder). Cases
 owned by stage 7 (gate) are generated and sanity-checked by tests/test_udecomp_synth.py and listed as pending.
 """
 import math
@@ -465,6 +465,29 @@ def unpointed_box(sigma=S.SIGMA, seed=402, h=S.H):
                       gt={"boxes": UNPOINTED, "pointed": [True, False], "missing": 1})
 
 
+UNPOINTED_CYL = {"radius": 0.6, "height": 1.8, "base": [4.0, 0.6, 0.0], "colour": [0.62, 0.38, 0.30]}
+
+
+def unpointed_cylinder(sigma=S.SIGMA, seed=405, h=S.H):
+    """Missing-volume case of another part family (Spec 016): the V1 scene with the box beside G1 replaced by an
+    upright cylinder (r 0.6 m, 1.8 m tall) that has no points at all but shows in every photograph."""
+    rng, p = _boxes(UNPOINTED[:1], sigma, seed, h)
+    return S.finalize(p, rng, sigma=sigma, cap=0.0,
+                      gt={"boxes": UNPOINTED[:1], "cylinder": UNPOINTED_CYL, "missing": 1})
+
+
+def unpointed_models(gt):
+    """Truth models and colours of V1 / V2: the pointed G1 box first, then the unpointed volume."""
+    from .models import Revolve
+    models = box_models(gt)
+    colours = [b["colour"] for b in gt["boxes"]]
+    cyl = gt.get("cylinder")
+    if cyl is not None:
+        models.append(Revolve(cyl["base"], [0, 0, 1.0], [0.0, cyl["height"]], [cyl["radius"]] * 2, N=0))
+        colours.append(cyl["colour"])
+    return models, colours
+
+
 WALL = {"size": [2.4, 0.6, 3.0], "mouth_x": [-0.6, 0.6], "mouth_z": [0.5, 2.1], "depth": 0.30}
 WIDE_WALL = [6.0, 0.6, 3.0]
 
@@ -488,9 +511,11 @@ def _side(rng, h, a, b, axis, value, y0, y1, normal, label, p):
 def recess_wall(sigma=S.SIGMA, seed=403, h=S.H, variant="recess"):
     """Recess / opening case (section 17.4). A 2.4 x 0.6 x 3 m pier, front face normal -y at y = -0.3, with a
     1.2 x 1.6 m niche mouth (x in [-0.6, 0.6], z in [0.5, 2.1]). variant "recess": 0.30 m deep with a floor;
-    "wide": the same recess in a 6 m wall (rule 3 refuses it: it saves < 2 % of the wall's bits); "opening":
-    through the wall; "flat": no mouth; "hole": the mouth has no data and nothing behind it (a data hole, not a
-    recess). Labels: wall faces 0..5 (sample_box), recess sides 20..23, floor 24."""
+    "wide": the same recess in a 6 m wall (section 17 refused it by rule 3 on the whole wall; section 18 cuts
+    it); "opening": through the wall; "flat": no mouth; "hole": the mouth has no data and nothing behind it (a data
+    hole, not a recess); "floaters": the data hole with MVS floaters behind it (section 18.3: half the surface's
+    point density per mouth area, spread through the wall's depth, as reflections fused behind glass; no floor). Labels:
+    wall faces 0..5 (sample_box), recess sides 20..23, floor 24, floaters -2."""
     rng = _rng(seed)
     p = S.Parts()
     size = WIDE_WALL if variant == "wide" else WALL["size"]
@@ -510,8 +535,14 @@ def recess_wall(sigma=S.SIGMA, seed=403, h=S.H, variant="recess"):
         _side(rng, h, mx[0], mx[1], 2, mz[1], -sy / 2, y1, [0.0, 0.0, -1.0], 23, p)
     if variant in ("recess", "wide"):
         _rect(rng, h, mx, mz, -sy / 2 + dep, [0.0, -1.0, 0.0], 24, p)
-    must = {"recess": "one cutter", "opening": "one cutter (with views)", "wide": "proposed, refused by rule 3"}
-    return S.finalize(p, rng, sigma=sigma, cap=0.0,
+    extra = None
+    if variant == "floaters":
+        n_f = S._count(0.5 * (mx[1] - mx[0]) * (mz[1] - mz[0]), h)      # half the surface density per mouth area
+        Xf = np.column_stack([rng.uniform(mx[0], mx[1], n_f), rng.uniform(-sy / 2 + 0.05, sy / 2 - 0.05, n_f),
+                              rng.uniform(mz[0], mz[1], n_f)])
+        extra = (Xf, rng.normal(size=(n_f, 3)), -2)
+    must = {"recess": "one cutter", "opening": "one cutter (with views)", "wide": "one cutter (section 18)"}
+    return S.finalize(p, rng, sigma=sigma, cap=0.0, extra=extra,
                       gt={"variant": variant, **WALL, "size": list(size), "front_y": -sy / 2,
                           "must": must.get(variant, "no cutter")})
 
@@ -521,7 +552,7 @@ def recess_wall_model(gt):
     from .models import Difference, Extrusion, Prism
     sx, sy, sz = gt["size"]
     wall = Prism([0.0, 0.0, sz / 2], [sx, sy, sz], np.eye(3))
-    if gt["variant"] == "flat":
+    if gt["variant"] in ("flat", "hole", "floaters"):       # a data hole is a solid wall without points
         return wall
     (x0, x1), (z0, z1) = gt["mouth_x"], gt["mouth_z"]
     depth = sy + 0.1 if gt["variant"] == "opening" else gt["depth"] + 0.05
@@ -529,6 +560,54 @@ def recess_wall_model(gt):
     cut = Extrusion([0.0, -sy / 2 - 0.05, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], depth, "polygon",
                     [[x0, -z0], [x1, -z0], [x1, -z1], [x0, -z1]])
     return Difference(wall, [cut])
+
+
+CURVED = {"radius": 1.2, "height": 3.0, "mouth_x": [-0.6, 0.6], "mouth_z": [0.5, 2.1], "depth": 0.30}
+
+
+def curved_niche(sigma=S.SIGMA, seed=404, h=S.H, variant="recess", radius=CURVED["radius"]):
+    """W3, a niche in a curved face (section 18.3 item 7): a solid cylinder tower (axis +z through the origin, radius
+    1.2 m, height 3 m) with a box niche cut into it along +y: mouth x in [-0.6, 0.6], z in [0.5, 2.1], a flat floor at
+    y = -r + 0.30. On r = 1.2 m the mouth's sagitta is 0.16 m, so the mean of the mouth lies 5 cm inside the face.
+    variant "recess", "flat" (no niche) or "hole" (the mouth has no data and nothing behind it). Labels: lateral
+    face 0, top 1, floor 24, sides 20 / 21, top and bottom of the niche 22 / 23."""
+    rng = _rng(seed)
+    p = S.Parts()
+    r, hh = float(radius), CURVED["height"]
+    (x0, x1), (z0, z1), dep = CURVED["mouth_x"], CURVED["mouth_z"], CURVED["depth"]
+    yf = -r + dep
+    n = S._count(2 * math.pi * r * hh, h)
+    phi, z = rng.uniform(0, 2 * math.pi, n), rng.uniform(0, hh, n)
+    X = np.column_stack([r * np.cos(phi), r * np.sin(phi), z])
+    N = np.column_stack([np.cos(phi), np.sin(phi), np.zeros(n)])
+    if variant != "flat":
+        hole = (X[:, 1] < 0) & (X[:, 0] > x0) & (X[:, 0] < x1) & (z > z0) & (z < z1)
+        X, N = X[~hole], N[~hole]
+    p.add(X, N, 0)
+    n = S._count(math.pi * r * r, h)
+    rr, th = r * np.sqrt(rng.uniform(0, 1, n)), rng.uniform(0, 2 * math.pi, n)
+    p.add(np.column_stack([rr * np.cos(th), rr * np.sin(th), np.full(n, hh)]), np.tile([0, 0, 1.0], (n, 1)), 1)
+    if variant == "recess":
+        _rect(rng, h, (x0, x1), (z0, z1), yf, [0.0, -1.0, 0.0], 24, p)
+        ys = -math.sqrt(r * r - x1 * x1)
+        _side(rng, h, z0, z1, 0, x0, ys, yf, [1.0, 0.0, 0.0], 20, p)
+        _side(rng, h, z0, z1, 0, x1, ys, yf, [-1.0, 0.0, 0.0], 21, p)
+        for zz, nz, lab in ((z0, 1.0, 22), (z1, -1.0, 23)):
+            m = S._count((x1 - x0) * dep, h)
+            x, y = rng.uniform(x0, x1, m), rng.uniform(-r, yf, m)
+            ok = y > -np.sqrt(r * r - x * x)
+            k = int(ok.sum())
+            p.add(np.column_stack([x[ok], y[ok], np.full(k, zz)]), np.tile([0, 0, nz], (k, 1)), lab)
+    must = {"recess": "one cutter opening the whole mouth"}
+    return S.finalize(p, rng, sigma=sigma, cap=0.0,
+                      gt={"variant": variant, **CURVED, "radius": r, "floor_y": yf,
+                          "must": must.get(variant, "no cutter")})
+
+
+def curved_model(gt):
+    """The W3 tower as a smooth revolve (flat caps included)."""
+    from .models import Revolve
+    return Revolve([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, gt["height"]], [gt["radius"], gt["radius"]])
 
 
 # ----------------------------------------------------------------------------- registry
@@ -563,7 +642,11 @@ CASES = {
     "W1": ("noisy wall sliver + row of 8 window frames (parent lock)", wall_frames, "tests/test_parent_lock.py", 4),
     "O1": ("two boxes, the far one partly behind the near one", two_boxes, "tests/test_udecomp_render.py", 5),
     "V1": ("G1 box + a box with no points (missing volume)", unpointed_box, "tests/test_udecomp_volumes.py", 8),
-    "W2": ("pier with a 1.2 x 1.6 m niche (variants wide, opening, flat, hole)", recess_wall,
+    "V2": ("G1 box + a cylinder with no points (missing volume, another family)", unpointed_cylinder,
+           "tests/test_udecomp_volumes.py", 8),
+    "W2": ("pier with a 1.2 x 1.6 m niche (variants wide, opening, flat, hole, floaters)", recess_wall,
+           "tests/test_udecomp_recess.py", 8),
+    "W3": ("cylinder r 1.2 m with a 1.2 x 1.6 m niche (variants flat, hole)", curved_niche,
            "tests/test_udecomp_recess.py", 8),
 }
 

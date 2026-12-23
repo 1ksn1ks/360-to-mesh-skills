@@ -24,7 +24,7 @@ added only if MDL and the free-space check accept them. numpy + scipy only.
 import numpy as np
 
 from . import card as CD
-from . import coplanar, fit, group, kinematic, mdl, noise, repair as RP, segment as SG
+from . import coplanar, fit, group, kinematic, mdl, noise, repair as RP, segment as SG, views as VW
 from .models import Difference, has_oriented_surface, signed_distance
 
 
@@ -61,6 +61,23 @@ def _free_space_only(evidence):
 
 def is_image_evidence(evidence):
     return bool(evidence) and all(e.get("source") == "images" for e in evidence)
+
+
+MDL_VIEWS, MDL_SEP_DEG = 24, 15.0      # section 6 subsample V' for the MDL view terms
+
+
+def mdl_views(evidence, center):
+    """Section 6 / 18.3: the MDL view terms use at most 24 views pairwise >= 15 deg apart (views.select_views, in the
+    given order). Neighbouring views see the same pixels of the same misfit, so counting all of them as independent
+    evidence lets the view terms grow with the number of views (section 18.1 item 8). Returns the subset (the list
+    itself when every view is kept)."""
+    if not evidence:
+        return evidence
+    keep = VW.select_views([e["cam"] for e in evidence], np.asarray(center, float), MDL_VIEWS, MDL_SEP_DEG)
+    if len(keep) == len(evidence):
+        return evidence
+    ids = {id(c) for c in keep}
+    return [e for e in evidence if id(e["cam"]) in ids]
 
 
 def _expand(pid, model):
@@ -125,7 +142,14 @@ def _absorb_recesses(singles, P, sig, prep, ev, sb):
             old = sum(mdl.score(g["model"], prep(g["points"]), mdl.free_space_only(g.get("ev", ev)))["total"]
                       for g in grp) + RP.JOIN_BITS * len(cand) + RP.assign_bits([len(g["points"]["points"])
                                                                                   for g in grp])
-            need = max(RP.GAIN_BITS, RP.GAIN_REL * old)
+            # rule 3 on the recoded data (section 18.3): the absorbed parts and the base's points in the cutter's
+            # band; the base's other points keep their code
+            Xb, sb_b = s["points"]["points"], s["points"]["sigma"]
+            out_b = ~RP.cutter_band([ct], Xb, sb_b)
+            kept_dl = 0.0
+            if out_b.sum() >= 3:
+                kept_dl = mdl.score(s["model"], prep({"points": Xb[out_b], "sigma": sb_b[out_b]}), None)["total"]
+            need = RP.need_bits(old - kept_dl)
             ok = old - new >= need
             log.append({"part": s["part"], "kind": r["kind"], "absorbed": [g["part"] for g in cand], "kept": ok,
                         "saved_bits": float(old - new), "need_bits": float(need)})
@@ -151,6 +175,8 @@ def run(cloud, lines=None, chroma=None, evidence=None, do_repair=True, do_lock=T
     seg = SG.segment(P, cl["normals"], sig, sgn, lines=lines, chroma=chroma)
     parts, labels = group.assemble(cl, seg, tau)
     sb, R, L_out = _scene_units(P[labels >= 0] if (labels >= 0).sum() >= SG.MIN_POINTS else P, sig)
+    evidence_all = evidence
+    evidence = mdl_views(evidence, VW.scene_sphere(P)[0]) if evidence else evidence
     ev = _free_space_only(evidence)
 
     arrays = group.find_arrays(parts, sb, tau, R=R, L_out=L_out)
@@ -229,7 +255,8 @@ def run(cloud, lines=None, chroma=None, evidence=None, do_repair=True, do_lock=T
             best = _select(pool, data, per[k])
             if best is not None and best["model"] is not None:
                 s["model"], s["score"] = best["model"], best
-        views_info = {"n_views": len(evidence), "unexplained_contour": int(sum(len(u["bnd_pix"][0]) for u in unexpl)),
+        views_info = {"n_views": len(evidence_all), "mdl_views": len(evidence),
+                      "unexplained_contour": int(sum(len(u["bnd_pix"][0]) for u in unexpl)),
                       "unexplained_edges": int(sum(len(u["edge_sparse"]) for u in unexpl)),
                       "with_sky": int(sum(bool(e.get("sky")) for e in evidence))}
 
@@ -284,8 +311,8 @@ def run(cloud, lines=None, chroma=None, evidence=None, do_repair=True, do_lock=T
     volumes = None
     if images and do_volumes:
         from . import volumes as VL
-        volumes = VL.propose([p["model"] for p in out_parts if p["kind"] != "cutter"], evidence, P, sig, sb, R, L_out,
-                             h_scene)
+        volumes = VL.propose([p["model"] for p in out_parts if p["kind"] != "cutter"], evidence_all, P, sig, sb, R,
+                             L_out, h_scene)
         for k, v in enumerate(volumes["accepted"]):
             out_parts.append({"id": f"v{k}", "model": v["model"], "score": v["score"], "index": np.zeros(0, int),
                               "kind": "volume", "locked": None, "views": v["views"],

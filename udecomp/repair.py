@@ -20,7 +20,9 @@ Actions, each refitted and priced in the scene's units (all subsets of one thinn
   extrusions of the component outline, depth median(-s) (or through the part for an opening). Cutters are added
   greedily, each kept only if it saves >= 30 bits; the node model becomes models.Difference;
 - mesh: the octree proxy.
-Stop rules (section 8): accept only if -dDL >= max(30 bits, 0.02 DL_node); total DL strictly decreasing; depth
+Stop rules (section 8): accept only if -dDL >= max(30 bits, 0.02 DL_R), where R is the data the action recodes
+(section 18.3: the cutters' inlier band for a recess, the protrusion for a child, the whole node otherwise); total
+DL strictly decreasing; depth
 <= 3; <= 3 accepted actions per leaf; tabu on (lineage, action); a repeated cycle hash (every node's residual
 on the root points quantised to sigma_bar) stops the loop. Ties within 30 bits break child, recess, split, family,
 mesh (section 8: child, inset, split, family switch).
@@ -52,6 +54,8 @@ RECESS_K = 3.0             # section 8: no data within 3 sigma, data behind at s
 RECESS_AREA_H = 10.0       # component area > (10 h)^2
 CUT_MARGIN = 3.0           # a cutter starts 3 sigma_bar outside the surface (the TOUCH_K contact rule)
 BEHIND_LATERAL = 1.0       # a point behind flags every sample above it within 1 h laterally
+SURF_R, SURF_MIN = 2.0, 3  # data behind must be a surface: >= 3 neighbours within 2 h (render.surface_points);
+                           # scattered floaters behind a data hole are no floor (section 18.3)
 OUTLINE_TOLS = (1.0, 2.0, 4.0)   # outline simplification tolerances (x h) offered to MDL
 
 
@@ -61,6 +65,20 @@ def assign_bits(counts):
     c = np.asarray([x for x in counts if x > 0], float)
     n = c.sum()
     return float(np.sum(c * np.log2(n / c))) if n > 0 else 0.0
+
+
+def need_bits(dl_recoded):
+    """Section 8 rule 3 on the recoded data (section 18.3): -dDL >= max(30 bits, 0.02 DL_R)."""
+    return max(GAIN_BITS, GAIN_REL * max(float(dl_recoded), 0.0))
+
+
+def cutter_band(cutters, X, sigma):
+    """Points whose residual a cut can change: within 3 sigma of a cutter or inside it (a difference model equals
+    its base outside its cutters)."""
+    if not cutters or len(X) == 0:
+        return np.zeros(len(X), bool)
+    sd = np.min([c.sdf(X) for c in cutters], axis=0)
+    return sd <= RECESS_K * np.broadcast_to(np.asarray(sigma, float), (len(X),))
 
 
 def _subset_data(data, idx, sigma_bar, R, L_out):
@@ -194,6 +212,9 @@ def recess_proposals(model, h, sigma_bar, ctx_P, ctx_sigma, evidence=None, rng=N
         return []
     sd = signed_distance(model, ctx_P)
     beh = np.flatnonzero(sd < -RECESS_K * ctx_s)
+    if len(beh):
+        nb = tree.query_ball_point(ctx_P[beh], SURF_R * h, return_length=True) - 1
+        beh = beh[nb >= SURF_MIN]
     depth_of = [[] for _ in range(len(S))]
     by_data = np.zeros(len(S), bool)
     if len(beh):
@@ -210,7 +231,7 @@ def recess_proposals(model, h, sigma_bar, ctx_P, ctx_sigma, evidence=None, rng=N
             ok = (along < 0) & (lat <= BEHIND_LATERAL * h)
             for j in js[ok]:
                 by_data[j] = True
-                depth_of[j].append(-sd[q])
+                depth_of[j].append(q)
     by_free = _free_behind(S, Nm, S, evidence, sigma_bar) if evidence else np.zeros(len(S), bool)
     # connected empty areas; one is a recess or opening when most of its samples have data or free space behind
     # them. Seen at a slant, part of a mouth shows the recess's own side faces instead (neither behind along the
@@ -238,25 +259,29 @@ def recess_proposals(model, h, sigma_bar, ctx_P, ctx_sigma, evidence=None, rng=N
         raw = OL.component_outline(Q, h)
         if raw is None or len(raw) < 3:
             continue
-        depths = [d for j in idx for d in depth_of[j]]
+        qs = np.asarray([q for j in idx for q in depth_of[j]], int)
         margin = CUT_MARGIN * sigma_bar
+        # section 18.3 item 7: the cutter starts 3 sigma_bar outside the outermost mouth sample (on a curved face the
+        # mean of the samples lies inside the surface) and ends at the floor measured along its own axis
+        t_out = float(((S[idx] - c0) @ n).max())
         # a floor and a see-through are exclusive: samples with data behind vote for a floor, samples that see free
         # space through the surface vote against it. Rim samples also catch the opening's own side walls, so a
         # few depths alone do not make a recess; the majority decides.
-        if depths and int(by_data[idx].sum()) >= int(by_free[idx].sum()):
-            depth, kind = float(np.median(depths)), "recess"
+        if len(qs) and int(by_data[idx].sum()) >= int(by_free[idx].sum()):
+            t_floor = float(np.median((ctx_P[qs] - c0) @ n))
+            depth, kind = t_out - t_floor, "recess"
         else:
             th = _thickness(base, c0, n, h, ext)
             if th is None:
                 continue
-            depth, kind = th + margin, "opening"
+            depth, kind = t_out + th + margin, "opening"
         # raster stairs stray up to 0.71 h from a straight edge, so the outline is simplified at >= h; MDL picks
         # the tolerance among OUTLINE_TOLS (in repair); step 4 drops samples within 3 sigma_bar of the rim
         cutters = []
         for tol in OUTLINE_TOLS:
             poly = OL.offset(OL.simplify(raw, tol * h), RECESS_K * sigma_bar)
             if len(poly) >= 3 and OL.polygon_area(poly) > 0:
-                cutters.append(Extrusion(c0 + margin * n, -n, a1, depth + margin, "polygon", poly))
+                cutters.append(Extrusion(c0 + (t_out + margin) * n, -n, a1, depth + margin, "polygon", poly))
         if not cutters:
             continue
         out.append({"cutter": cutters[0], "cutters": cutters, "area": area, "depth": depth, "kind": kind,
@@ -296,6 +321,16 @@ def repair(model, part, sigma_bar, R, L_out, sigma_fit=None, evidence=None, max_
     def score(m, idx):
         return mdl.score(m, _subset_data(root, idx, sigma_bar, R, L_out), ev_score)["total"]
 
+    def recoded_dl(nd, sub):
+        """DL_R of section 18.3: the node's current code of the points it recodes (3D terms on the subset) plus the
+        node's view bits (they come from the same surface)."""
+        if len(sub) == 0:
+            return 0.0
+        idx = nd["tidx"]
+        view = nd["dl"] - mdl.score(nd["model"], _subset_data(root, idx, sigma_bar, R, L_out), None)["total"] \
+            if ev_score else 0.0
+        return mdl.score(nd["model"], _subset_data(root, sub, sigma_bar, R, L_out), None)["total"] + max(view, 0.0)
+
     nodes = [{"id": "0", "model": model, "tidx": allk, "dl": score(model, allk), "depth": 0, "retries": 0,
               "lineage": "0", "actions": [], "done": False}]
     joins, log, tabu = [], [], set()
@@ -324,6 +359,7 @@ def repair(model, part, sigma_bar, R, L_out, sigma_fit=None, evidence=None, max_
                 nd["done"] = True
                 continue
             props = []
+            need_of = {}                         # rule 3 on the recoded data, per action (section 18.3)
             if not only_recess and (nd["lineage"], "child") not in tabu and nd["depth"] < max_depth and dg["protrusion"] is not None \
                     and len(idx) - len(dg["protrusion"]) >= MIN_POINTS:
                 c = idx[dg["protrusion"]]
@@ -333,6 +369,7 @@ def repair(model, part, sigma_bar, R, L_out, sigma_fit=None, evidence=None, max_
                 if cm is not None:
                     props.append(("child", cdl + score(nd["model"], rest) + JOIN_BITS + assign_bits([len(c), len(rest)]),
                                   [(nd["model"], rest, False), (cm, c, True)]))
+                    need_of["child"] = need_bits(recoded_dl(nd, c))
             if recess and (nd["lineage"], "recess") not in tabu and has_oriented_surface(nd["model"]):
                 rp = recess_proposals(nd["model"], data["h"], sigma_bar, ctx["points"], ctx["sigma"], evidence)
                 base = nd["model"].base if isinstance(nd["model"], Difference) else nd["model"]
@@ -356,6 +393,8 @@ def repair(model, part, sigma_bar, R, L_out, sigma_fit=None, evidence=None, max_
                                            "dl_change": float(dl - cur_dl)})
                 if kept:
                     props.append(("recess", cur_dl, [(cur, idx, False)]))
+                    band = idx[cutter_band([r["cutter"] for r in kept], Pk[idx], Sk[idx])]
+                    need_of["recess"] = need_bits(recoded_dl(nd, band))
                     for r in kept:
                         recess_log.append({"node": nd["id"], "kind": r["kind"], "area": r["area"],
                                            "depth": r["depth"], "kept": True, "n_samples": r["n_samples"]})
@@ -380,12 +419,13 @@ def repair(model, part, sigma_bar, R, L_out, sigma_fit=None, evidence=None, max_
                 proxy = Mesh.proxy(data["points"], sigma_bar, data["h"])
                 if proxy.V > 0:
                     props.append(("mesh", mdl.score(proxy, data, ev_score)["total"], [(proxy, idx, False)]))
-            need = max(GAIN_BITS, GAIN_REL * nd["dl"])
-            ok = [p for p in props if nd["dl"] - p[1] >= need]
+            need_node = need_bits(nd["dl"])
+            ok = [p for p in props if nd["dl"] - p[1] >= need_of.get(p[0], need_node)]
             for p_ in props:
-                if p_[0] == "recess" and p_ not in ok:
-                    recess_log.append({"node": nd["id"], "refused": "rule 3 (relative gain)",
-                                       "saved_bits": float(nd["dl"] - p_[1]), "need_bits": float(need)})
+                if p_[0] == "recess":
+                    rec = {"node": nd["id"], "saved_bits": float(nd["dl"] - p_[1]),
+                           "need_bits": float(need_of["recess"]), "need_node_bits": float(need_node)}
+                    recess_log.append(rec if p_ in ok else dict(rec, refused="rule 3 (relative gain)"))
             if not ok:
                 nd["done"] = True
                 continue

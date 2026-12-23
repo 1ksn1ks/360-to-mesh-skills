@@ -100,8 +100,15 @@ def simplify(V, tol):
     return out if len(out) >= 3 else V
 
 
+MITER_COS = 2.0 ** -0.5          # miter up to a 90 deg turn (sqrt(2) d at a square corner), bevel beyond
+
+
 def offset(V, d):
-    """Miter offset of a counter-clockwise polygon by d (outward for d > 0); miters capped at 4 d."""
+    """Offset of a counter-clockwise polygon by d (outward for d > 0). Section 18.5: a miter at a turn sharper than
+    90 deg reaches d / cos(half turn) from the outline (up to the old cap of 4 d), so a staircase vertex threw the
+    cutter 2.8 x 3 sigma_bar beyond the data. Turns up to 90 deg keep their miter (a rectangle stays square, every
+    point within sqrt(2) d); sharper turns away from the polygon get a bevel (two points, each at d along its edge's
+    normal), as the Minkowski sum with a disc would. Turns into the polygon keep the capped miter."""
     V = np.asarray(V, float)
     E = np.roll(V, -1, axis=0) - V
     n = np.column_stack([E[:, 1], -E[:, 0]]) / np.maximum(np.hypot(*E.T), 1e-12)[:, None]
@@ -110,4 +117,14 @@ def offset(V, d):
     L = np.maximum(np.hypot(*bis.T), 1e-12)
     bis = bis / L[:, None]
     cos_half = np.clip((bis * n).sum(1), 0.25, 1.0)
-    return V + bis * (d / cos_half)[:, None]
+    E_prev = np.roll(E, 1, axis=0)
+    turn = E_prev[:, 0] * E[:, 1] - E_prev[:, 1] * E[:, 0]          # > 0: convex vertex of a CCW polygon
+    away = (turn > 0) if d > 0 else (turn < 0)
+    out = []
+    for i in range(len(V)):
+        if away[i] and cos_half[i] < MITER_COS - 1e-9:
+            out.append(V[i] + n_prev[i] * d)
+            out.append(V[i] + n[i] * d)
+        else:
+            out.append(V[i] + bis[i] * (d / cos_half[i]))
+    return np.asarray(out)
