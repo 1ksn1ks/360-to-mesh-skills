@@ -3,7 +3,8 @@
 
 pf_fit stores per frame `edge_med`, `iou`, `parts`, and (from this module) `sil`, `limits` and `why`. The stage
 failure line and the end of fit.log come from `summary`, so a repair session knows which limit failed, by how much,
-which way the model is off, and whether the photo-side silhouette (cloud splat or --sil-dir mask) is the suspect.
+which way the model is off, and whether the mask (--sil-dir) is the suspect. Without masks a record has no IoU and no
+side offsets: then the edges decide, and the 3D lines say what is missing or too short.
 
     sil_diag(model_mask, ref_mask)  -> {"model_px", "ref_px", "ref_empty", "area_ratio", "top", "bottom", "left",
                                         "right", "dx", "dy"}   (numpy; image rows grow downwards)
@@ -11,13 +12,12 @@ which way the model is off, and whether the photo-side silhouette (cloud splat o
     frame_cause(rec) -> "mask" | "mask?" | "edge" | "both" | "pass"
     summary(frames)  -> lines (empty when every frame passes)
 
-Side offsets are in pixels and positive when the MODEL reaches past the photo-side silhouette on that side (top:
-higher, bottom: lower, left / right: further out). A side is systematic when its offset is beyond the edge limit with
+Side offsets are in pixels and positive when the MODEL reaches past the mask on that side (top: higher, bottom: lower,
+left / right: further out). A side is systematic when its offset is beyond the edge limit with
 the same sign in more than half of the failing frames. The limit is the outline-fit edge limit (4 px, AGENTS.md);
-nothing here is a new threshold. Research: docs/research/shell-fit-and-infill-support.md
-`cloud_lines` turns pf_fit's per-record `cloud` (what the photos show of the object that the model does not cover, the
-cut-off kind and the ground rise) into a ground line and a 3D line, printed ahead of the pixel directions; `sil.grow_px`
-(photo silhouette growth) is shown with each worst frame (docs/research/shell-fit-rootcause.md).
+nothing here is a new threshold. Research: docs/research/023-universal-sil-coverage.md, section 3 D.
+`cloud_lines` prints pf_fit's `cloud` lines (size and coverage by region.json) ahead of the pixel directions, which are
+projections of the same error and change sign between views.
 summary() uses the standard library only.
 """
 import statistics
@@ -30,7 +30,7 @@ FIT_SCOPE_NOTE = ("fit scores the outline model (model.py + params.json) in pf_f
 
 
 def sil_diag(model, ref):
-    """Model silhouette vs the photo-side silhouette (cloud splat or mask). Both are boolean images of one size."""
+    """Model outline against the object's mask. Both are boolean images of one size."""
     import numpy as np
     m = np.asarray(model, bool)
     r = np.asarray(ref, bool)
@@ -87,7 +87,7 @@ def frame_why(rec):
 
 
 def frame_cause(rec):
-    """mask: the photo-side silhouette is empty. mask?: edges pass, IoU fails. edge / both / pass."""
+    """mask: the object's mask is empty. mask?: edges pass, IoU fails. edge / both / pass."""
     if (rec.get("sil") or {}).get("ref_empty"):
         return "mask"
     edge_bad, iou_bad = _flags(rec)
@@ -122,28 +122,13 @@ def _badness(rec):
 def _sides_text(sil):
     if "top" not in sil:
         return ""
-    grow = ", photo silhouette grown {} px, scored outside a +-{} px band (plain IoU {})".format(
-        sil["grow_px"], sil.get("band_px", 0), sil.get("iou_plain")) if _num(sil.get("grow_px")) is not None else ""
-    return " | model vs photo silhouette: top {:+d}, bottom {:+d}, left {:+d}, right {:+d} px, area x{}{}".format(
-        sil["top"], sil["bottom"], sil["left"], sil["right"], sil.get("area_ratio"), grow)
+    return " | model against mask: top {:+d}, bottom {:+d}, left {:+d}, right {:+d} px, area x{}".format(
+        sil["top"], sil["bottom"], sil["left"], sil["right"], sil.get("area_ratio"))
 
 
 def cloud_lines(cloud):
-    """The ground and 3D lines from pf_fit's `cloud` record. 3D comes first because the pixel directions below are
-    projections of it and change sign between views."""
-    if not isinstance(cloud, dict):
-        return []
-    out = []
-    if cloud.get("ground_warn"):
-        out.append("ground: the silhouette cut-off is a flat z (SIL_Z0 / --sil-z0) but the local ground rises "
-                   "{} m across the footprint (more than the 0.3 m cut height): uphill ground joins the photo-side "
-                   "silhouette; drop SIL_Z0 so the cut follows ground.json".format(cloud.get("rise_m")))
-    if cloud.get("coverage"):
-        out.append("3D: " + cloud["coverage"])
-    elif cloud.get("no_coverage"):
-        out.append("3D: no coverage ({}): the photo-side silhouette is cut to the model's own hull + 0.3 m, so it cannot show a "
-                   "model too small by more than that".format(cloud["no_coverage"]))
-    return out
+    """pf_fit's size and coverage lines (a list; records of an older run hold something else)."""
+    return ["3D: " + line for line in cloud] if isinstance(cloud, list) else []
 
 
 def summary(frames, worst=5):
@@ -152,28 +137,28 @@ def summary(frames, worst=5):
     bad = {k: v for k, v in recs.items() if not v.get("pass")}
     if not bad:
         return []
-    n = len(bad)
-    eo, io = limits_of(next(iter(bad.values())))
+    n, first = len(bad), next(iter(bad.values()))
+    eo, io = limits_of(first)
+    masks = _num(first.get("iou")) is not None
     flags = [_flags(r) for r in bad.values()]
-    lines = ["limits: edge > {:g} px in {}, IoU < {:g} in {} of {} failing frame(s)".format(
-        eo, sum(f[0] for f in flags), io, sum(f[1] for f in flags), n)]
+    lines = ["limits: edge > {:g} px in {}{} of {} failing frame(s)".format(
+        eo, sum(f[0] for f in flags), ", IoU < {:g} in {}".format(io, sum(f[1] for f in flags)) if masks else "", n)]
 
     causes = {}
     for r in bad.values():
         c = frame_cause(r)
         causes[c] = causes.get(c, 0) + 1
     if causes.get("mask"):
-        lines.append("mask: the photo-side silhouette is EMPTY in {}/{}: no cloud point inside the model footprint, "
-                     "so the model is not over the cloud (another coordinate frame or box) or --sil-z0 is above it; "
-                     "fix that before editing model.py".format(causes["mask"], n))
+        lines.append("mask: the object's mask (--sil-dir) is EMPTY in {}/{}: fix the masks before editing model.py".format(
+            causes["mask"], n))
     if 2 * causes.get("mask?", 0) > n:
         lines.append("silhouette suspect: edges pass but IoU fails in {}/{}: the model lines sit on photo lines, so "
-                     "check the magenta (cloud) contour in the overlays first (trees, a neighbour, sparse cloud); "
-                     "give --sil-dir masks or exclude_points before moving the model".format(causes["mask?"], n))
-    if 2 * causes.get("edge", 0) > n:
+                     "check the magenta (mask) contour in the overlays first: a tree or a neighbour in the mask; correct "
+                     "the mask before moving the model".format(causes["mask?"], n))
+    if masks and 2 * causes.get("edge", 0) > n:
         lines.append("edges only: IoU passes but edges fail in {}/{}: the area is right and the outline lines are "
                      "off: check yaw, footprint offset and the parts below".format(causes["edge"], n))
-    lines += cloud_lines(next((r.get("cloud") for r in bad.values() if isinstance(r.get("cloud"), dict)), None))
+    lines += cloud_lines(first.get("cloud"))
 
     sils = [r.get("sil") or {} for r in bad.values()]
     sils = [s for s in sils if "top" in s]
@@ -189,11 +174,11 @@ def summary(frames, worst=5):
                 word, min(top[1], bot[1]), k, top[2], bot[2]))
         else:
             if top:
-                word = "TOO TALL (top above the photo silhouette)" if top[0] > 0 else \
-                    "TOO SHORT (top below the photo silhouette)"
+                word = "TOO TALL (top above the mask)" if top[0] > 0 else \
+                    "TOO SHORT (top below the mask)"
                 lines.append("direction: {} in {}/{}, median {:+.0f} px".format(word, top[1], k, top[2]))
             if bot:
-                word = "base BELOW the photo silhouette" if bot[0] > 0 else "base ABOVE the photo silhouette"
+                word = "base BELOW the mask" if bot[0] > 0 else "base ABOVE the mask"
                 lines.append("direction: {} in {}/{}, median {:+.0f} px".format(word, bot[1], k, bot[2]))
         if wid:
             word = "TOO WIDE" if wid[0] > 0 else "TOO NARROW"

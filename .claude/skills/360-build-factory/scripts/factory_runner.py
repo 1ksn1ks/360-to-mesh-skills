@@ -415,7 +415,7 @@ DEFAULTS = {
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
-             "colour_check", "colour_max_de", "require_fit_pass", "support_evidence", "parts_check", "review_audit")
+             "colour_check", "colour_max_de", "require_fit_pass", "parts_check", "review_audit")
 
 
 def resolve_toolkit(td, root, base):
@@ -485,8 +485,6 @@ def gate_cmd(cfg, rel_dir):
         if g.get("outlier_m") is not None:
             flags.append(f"--outlier-m {g['outlier_m']}")
         flags.append(f'--queue "{cfg["_queue"]}"')
-        if g.get("support_evidence", True) is not False:
-            flags.append("--evidence")
     if g.get("require_fit_pass"):
         flags.append("--require-fit-pass")
     flags.append(f"--parts-check {g.get('parts_check') or 'off'}")     # the same mode the factory's own check uses
@@ -552,7 +550,6 @@ def with_visual_judge(check):
 @with_visual_judge
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
-    opts.setdefault("support_evidence", True)
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
 
 
@@ -1045,7 +1042,7 @@ def build_prompt(cfg, worker, row, pass2):
         light_extra = " Interior light is practicals and light through openings, not a flat studio and not an outdoor sun rig."
     elif st == "mixed":
         scale_steps = (
-            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px AND silhouette IoU >= 0.9. Interior frames: scale_ref.py from recorded references, not GPS; measured in the GPS-scaled cloud it must give --expect-factor 1. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
+            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px (with masks also IoU >= 0.9). Interior frames: scale_ref.py from recorded references, not GPS; measured in the GPS-scaled cloud it must give --expect-factor 1. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
             "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways. Shell-wall thickness must agree with the exterior shell.\n")
         walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room --planes <planes.json> for each room. Check door swing, ceiling height, room connection and shell thickness, and record them in HANDOFF.md."
         light_extra = " Exterior parts under sun + sky; interior parts under practicals and light through openings."
@@ -1053,7 +1050,7 @@ def build_prompt(cfg, worker, row, pass2):
         scale_steps = (
             "1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.\n"
             "   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).\n"
-            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong.\n")
+            "2. Parametric outline fit: pass only at edge error <= 4 px per frame (with masks also IoU >= 0.9). Read the 3D lines at the end of fit.log: they say where the model ends too early or lacks a part. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong.\n")
         walk_extra = ""
         light_extra = ""
     text = f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.

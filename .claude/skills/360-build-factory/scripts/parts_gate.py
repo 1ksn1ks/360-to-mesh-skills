@@ -615,9 +615,9 @@ def region_lines(bdir, frames, points, ground=None):
     import pflib
     import sil_ref
     pts = pflib.load_points(str(points))
-    low = pflib.Terrain(str(ground))(pts[:, 0], pts[:, 1]) if ground else float("nan")
+    ok = sil_ref.above_ground(pts, pflib.Terrain(str(ground)) if ground else None, float("-inf"))
     try:
-        n = len(sil_ref.Region(str(path), pflib.load_frames(str(frames))).points(pts, ~(pts[:, 2] <= low + sil_ref.CUT_H))[0])
+        n = len(sil_ref.Region(str(path), pflib.load_frames(str(frames))).points(pts, ok)[0])
     except sil_ref.RegionError as exc:
         return [str(exc)], []
     few = " (too few: the coverage check will not run)" if n < sil_ref.MIN_POINTS else ""

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: In work
+**Status**: Implemented; the full suite on Ubuntu is open
 
 **Input**: Close the gaps that spec 022 left, for any object: a model of the wrong size, evidence that is looked up by part name, a `not`
 box that excuses a missing part. One place for it, `sil_ref.py`. Shrink first: no new script file, and scripts, tests and

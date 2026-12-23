@@ -36,8 +36,6 @@
     "strict": false,
     "fresh_slack": 5,
     "mesh_check": true,
-    "_support_evidence": "With mesh_check, fail a detail (window, door, opening) that fewer than two photos support, and an open front the model fills. Photo structure that the silhouette misses is checked with mesh_check whether or not this is on. A door is modelled closed, so a door detection is evidence, not a filled opening.",
-    "support_evidence": true,
     "blender": null,
     "outlier_m": 15,
     "max_tris": 15000,

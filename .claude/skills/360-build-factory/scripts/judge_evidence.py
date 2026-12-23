@@ -7,7 +7,7 @@ pass on one tight crop of a flat roof colour, or on a camera sitting inside the 
 
 This module:
   * ranks frames with the badness score pf_critic.py already uses on pf_fit's metrics.json
-    (edge_med/4 + (1-iou)*10; lower is a closer outline). frames_used.json is the fallback;
+    (edge_med/4, plus (1-iou)*10 when the fit had masks; lower is a closer outline). frames_used.json is the fallback;
   * drops a frame only from judge_exclude.json, and only with a reason on the list plus a
     sentence, and never so few that fewer than min_frames remain;
   * renders those frames itself (render_cams.py) and composes the sheet with sbs.compose_sheet;
@@ -77,8 +77,7 @@ def alignment_badness(rec):
         edge = rec.get("edge_med")
         iou = rec.get("iou")
         edge = 99.0 if edge is None else float(edge)
-        iou = 0.0 if iou is None else float(iou)
-        return edge / 4.0 + (1.0 - iou) * 10.0
+        return edge / 4.0 + (0.0 if iou is None else (1.0 - float(iou)) * 10.0)          # no masks: the edges rank alone
     sharp = float(rec.get("sharp") or 0)
     vis = float(rec.get("vis") or 0)
     size = float(rec.get("size") or 0)

@@ -54,7 +54,7 @@ def scene(rows=None, fits=None, handoff="body: PASS, no gap in f01\npost: nothin
     for part, frames in (FITS if fits is None else fits).items():
         d = root / "work" / "planefit" / "x01" / part
         d.mkdir(parents=True)
-        doc = {f: {"pass": False, "parts": {part: v}} for f, v in frames.items()}   # a part's own model: IoU fails
+        doc = {f: {"pass": False, "parts": {part: v}} for f, v in frames.items()}   # a part alone: no verdict on the object
         metrics_file.write_metrics(d / "metrics.json", doc, {part: TESTED})
         held = HELD.get(part, {})
         split = {"schema": "frame-split/1", "part": part, "proof": sorted(frames), "held_out": sorted(held),

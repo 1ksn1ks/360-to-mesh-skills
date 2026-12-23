@@ -109,7 +109,8 @@ def row_for(M, P, f, title, width):
 def pick(metrics_path, n_worst, n_random, seed, names):
     with open(metrics_path, "r", encoding="utf-8") as fh:
         res = frames_of(json.load(fh))
-    score = lambda r: (r["edge_med"] if r["edge_med"] is not None else 99) / 4.0 + (1 - r["iou"]) * 10
+    def score(r):                                            # no masks (pf_fit --sil-dir): no IoU, the edges rank alone
+        return (99 if r["edge_med"] is None else r["edge_med"]) / 4.0 + (0 if r["iou"] is None else (1 - r["iou"]) * 10)
     ranked = sorted(res, key=lambda k: -score(res[k]))
     worst = ranked[:n_worst]
     rest = [k for k in ranked if k not in worst and k in names]

@@ -13,7 +13,7 @@ Steps (each prints one line; any failure exits 1):
   1  [Blender] make_scene.py: 3 staged .blend versions, 3 photos, frames.json, point cloud, truth.json
   2  ground.py (densest height per cell -> local ground plane) + bld_sections.py (top / across / along sections)
   3  pick_sides.py ranks cameras per wall; grid.py draws the numbered 1 m grid on the best photo of each wall
-  4  pf_fit.py from a deliberately wrong start (must reach the truth, every frame edge <= 4 px and IoU >= 0.9),
+  4  pf_fit.py from a deliberately wrong start (must reach the truth, every frame edge <= 4 px),
      pf_critic.py sheet of the worst + a random frame, photo_index.py -> raw/photo_index.json
   5  [Blender] render_cams.py from the EXACT photo cameras (B01 only, transparent) -> sbs.py photo|model|blend
   6  [Blender] render accuracy: alpha box of each render vs frame.py projection of the true vertices (<= --tol px)
@@ -93,9 +93,8 @@ def ground_and_sections(scene, b, qa, truth):
 
 
 def eval_only_checks(common, wd):
-    """--eval-only (no --tag) writes this attempt's metrics.json with diagnostics; a known-bad empty silhouette
-    (--sil-z0 above the building, tagged) names the mask and leaves metrics.json alone
-    (docs/research/shell-fit-and-infill-support.md, A3/A4)."""
+    """--eval-only (no --tag) writes this attempt's metrics.json with diagnostics; known-bad: masks that
+    are all black (--sil-dir, tagged) are named as the fault and leave metrics.json alone."""
     mj = wd / "metrics.json"
     before = json.loads(mj.read_text(encoding="utf-8"))[STAMP]
     r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--eval-only"], capture_output=True, text=True)
@@ -106,15 +105,18 @@ def eval_only_checks(common, wd):
     if not all({"sil", "limits", "why"} <= set(v) for v in fr.values()) or fit_diag.summary(fr):
         raise SystemExit("[4] FAILED: passing frames lack sil/limits/why or have a failure summary")
     stamp = doc[STAMP]
-    r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--eval-only", "--tag", "badsil",
-                        "--sil-z0", "100"], capture_output=True, text=True)
-    bad = frames_of(json.loads((wd / "metrics_badsil.json").read_text(encoding="utf-8")))
-    lines = fit_diag.summary(bad)
-    if r.returncode != 1 or not any("EMPTY" in ln for ln in lines) or "WARNING: 0 silhouette points" not in r.stdout:
-        raise SystemExit(f"[4] FAILED: an empty photo-side silhouette is not named as the mask: {lines[:3]}")
+    masks = wd / "black_masks"
+    masks.mkdir()
+    for name, f in load_frames(common[common.index("--frames") + 1]).items():
+        Image.new("L", (f["width"], f["height"])).save(masks / f"{name}.png")
+    r = subprocess.run([sys.executable, OF / "pf_fit.py", *map(str, common), "--eval-only", "--tag", "badmask",
+                        "--sil-dir", str(masks)], capture_output=True, text=True)
+    lines = fit_diag.summary(frames_of(json.loads((wd / "metrics_badmask.json").read_text(encoding="utf-8"))))
+    if r.returncode != 1 or not any("EMPTY" in ln for ln in lines):
+        raise SystemExit(f"[4] FAILED: an empty mask is not named: {lines[:3]}")
     if json.loads(mj.read_text(encoding="utf-8"))[STAMP] != stamp:
         raise SystemExit("[4] FAILED: a tagged --eval-only overwrote metrics.json")
-    say(4, f"--eval-only writes metrics.json; empty silhouette named: {lines[1][:70]}")
+    say(4, f"--eval-only writes metrics.json; empty mask named: {lines[1][:70]}")
 
 
 def outline_fit(scene, b, qa, work):
@@ -186,7 +188,6 @@ def write_wiki(scene, G, P, metrics, photos, worst):
         encoding="utf-8")
     qa = sorted(p.relative_to(b).as_posix() for p in (b / "qa").glob("*") if p.is_file())
     worst_edge = max(r["edge_med"] for r in metrics.values())
-    min_iou = min(r["iou"] for r in metrics.values())
     acc = f"{worst:.2f} px (max box error over 3 photos)" if worst is not None else "not run (no Blender)"
     old = (b / "HANDOFF.md").read_text(encoding="utf-8") if (b / "HANDOFF.md").exists() else ""
     if worst is None and "render accuracy: " in old:            # keep the last Blender run's figure
@@ -197,7 +198,7 @@ def write_wiki(scene, G, P, metrics, photos, worst):
         "## 2. Script rebuild order\n\nexamples/synthetic_scene/make_scene.py builds v1 -> v2 -> v3 and the photos; "
         "run_example.py renders the QA set.\n\n"
         "## 3. Locked parameters\n\n"
-        f"- outline (pf_fit.py, all {len(metrics)} frames PASS, worst edge {worst_edge:.2f} px, min IoU {min_iou:.3f}): "
+        f"- outline (pf_fit.py, all {len(metrics)} frames PASS, worst edge {worst_edge:.2f} px): "
         + ", ".join(f"{k} {v:.3f}" for k, v in P.items()) + "\n"
         "- ov (eave overhang) pinned 0.30 m and rt (roof slab) pinned 0.15 m: measured in qa/section_b01.jpg; the photos "
         "barely show the eave line, and the free fit drifted ov to 0.45 m (fit log)\n"

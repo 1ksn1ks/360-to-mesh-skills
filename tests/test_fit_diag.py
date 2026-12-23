@@ -4,8 +4,8 @@ be fitted is refused with a message.
 
     python tests/test_fit_diag.py
 
-No Blender, no images: synthetic silhouette masks and metrics records.
-Research notes: docs/research/shell-fit-and-infill-support.md (class A), docs/research/detail-levels-systemexit.md
+No Blender, no images: synthetic masks and metrics records.
+Research notes: docs/research/023-universal-sil-coverage.md (section 3 D), docs/research/detail-levels-systemexit.md
 Known-bad index: tests/known_bad/README.md
 """
 import subprocess
@@ -49,8 +49,8 @@ def iou(a, b):
 def record(model, ref, edge, parts=None):
     r = {"edge_med": edge, "iou": iou(model, ref), "sil": fit_diag.sil_diag(model, ref),
          "limits": [4.0, 0.9], "parts": parts or {}}
-    r["pass"] = bool(edge is not None and edge <= 4.0 and r["iou"] >= 0.9)
     r["why"] = fit_diag.frame_why(r)
+    r["pass"] = not r["why"]
     return r
 
 
@@ -66,7 +66,7 @@ def test_sil_diag_signs():
     d = fit_diag.sil_diag(rect(50, 100, 30, 90), ref)
     check(d["left"] == 10 and d["right"] == 10 and d["area_ratio"] == 1.5, "a wider model: left/right +10 ({})".format(d))
     d = fit_diag.sil_diag(rect(50, 100, 40, 80), np.zeros((H, W), bool))
-    check(d["ref_empty"] and "top" not in d, "an empty photo-side silhouette is flagged ({})".format(d))
+    check(d["ref_empty"] and "top" not in d, "an empty mask is flagged ({})".format(d))
 
 
 def test_known_bad_too_tall():
@@ -80,21 +80,32 @@ def test_known_bad_too_tall():
 
 
 def test_known_bad_empty_mask():
-    """Known-bad: an empty photo-side silhouette in every frame is named as the mask, not the model."""
+    """Known-bad: an empty mask in every frame is named, and not the model."""
     frames = {"f%d" % i: record(rect(50, 100, 40, 80), np.zeros((H, W), bool), 2.0) for i in range(5)}
     lines = fit_diag.summary(frames)
-    check(has(lines, "EMPTY", "5/5", "not over the cloud"), "empty mask named ({})".format(lines))
+    check(has(lines, "EMPTY", "5/5", "fix the masks"), "empty mask named ({})".format(lines))
     check(not has(lines, "TOO TALL") and not has(lines, "TOO WIDE"), "no model direction from an empty mask")
     check(all(fit_diag.frame_cause(r) == "mask" for r in frames.values()), "cause class mask")
 
 
 def test_known_bad_edges_pass_iou_fails():
-    """Known-bad: edges on the photo lines, IoU low in most frames: check the silhouette first."""
+    """Known-bad: edges on the photo lines, IoU low in most frames: check the mask first."""
     frames = {"f%d" % i: record(rect(50, 100, 40, 80), rect(40, 120, 20, 120), 2.1) for i in range(4)}
     frames["ok"] = record(rect(50, 100, 40, 80), rect(50, 100, 40, 80), 1.0)
     lines = fit_diag.summary(frames)
     check(has(lines, "silhouette suspect", "4/4", "magenta"), "mask suspect named ({})".format(lines))
     check(not has(lines, "ok:"), "a passing frame is not listed")
+
+
+def test_without_masks_the_edges_decide():
+    """No mask, no IoU: nothing is said about one, and what the photos show in 3D comes before the pixel numbers."""
+    bare = {"edge_med": 2.0, "iou": None, "sil": {}, "limits": [4.0, 0.9], "parts": {}, "pass": False,
+            "cloud": ["size: the model is 0.51 m too short at its end at 2.9, 0.8", "coverage: 18% of the points"]}
+    check(fit_diag.frame_why(bare) == [], "edges within 4 px are enough")
+    lines = fit_diag.summary({"f%d" % i: dict(bare, edge_med=7.0) for i in range(3)})
+    check(lines[0] == "limits: edge > 4 px in 3 of 3 failing frame(s)" and not has(lines, "IoU") and not has(lines, "mask"),
+          "only the edges are named ({})".format(lines))
+    check([ln[:8] for ln in lines[1:4]] == ["3D: size", "3D: cove", "f0: edge"], "3D lines, then the frames ({})".format(lines))
 
 
 def test_shift_width_and_parts():

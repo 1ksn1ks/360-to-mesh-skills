@@ -207,7 +207,7 @@ def _hygiene_part(line):
 _EXPECTED = {
     "section": "point-cloud cross-sections on the original reconstruction",
     "grid": "numbered 1 m wall grid on the original photos before any opening",
-    "critic": "outline-fit critic or fit montage at edge error <= 4 px and silhouette IoU >= 0.9",
+    "critic": "outline-fit critic or fit montage at edge error <= 4 px (with masks also IoU >= 0.9)",
     "sbs": "tight photo | model | blend overlay rendered after the newest version",
     "walk": "walk-around sheet rendered after the newest version",
     "closeup": "straight-on eye-level close-up of every part",

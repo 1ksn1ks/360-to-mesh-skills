@@ -17,7 +17,7 @@ After each stage session the FACTORY (not the agent) runs that stage's checks:
               A pre-existing failing file is not this attempt's verdict. With a PARTS.md, every PASS `fit` row also
               needs its per-part fit (parts_gate.part_fit, work/planefit/<id>/<part>/ included); with PARTS.md and no
               whole-model metrics.json, the per-part fits are the verdict.
-  mesh        mesh_check.py on the newest .blend (hygiene, what holds every part, photo coverage and evidence)
+  mesh        mesh_check.py on the newest .blend (hygiene, what holds every part, size and coverage in the photos)
   gate        the full artifact gate
 and refuses to start the next stage until they pass. A failed stage gets a fresh repair session with the
 failures; max_attempts counts per stage. The results are written by the factory to stage_state.json in the
@@ -218,7 +218,7 @@ def fit_metrics_files(bdir):
 
 def part_metrics_files(bdir):
     """fit_metrics_files plus the per-part fits of 360-outline-fit section 4b: work/planefit/<id>/<part>/metrics.json.
-    Only parts_gate reads these: a part's own model scores a partial silhouette, so its frame verdict is never the
+    Only parts_gate reads these: a part's own model scores that part alone, so its frame verdict is never the
     whole model's (docs/research/gate-checks-universal-method.md)."""
     found = fit_metrics_files(bdir)
     for d in _work_dirs(bdir):
@@ -484,7 +484,7 @@ CHECK_HINTS = {
            "Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files "
            "are unchanged. A metrics.json from another attempt is not this attempt's result.",
     "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --building-id {id} "
-            "--parts {rel}/PARTS.md --ground terrain/dem.npz --support --frames raw/frames.json --points "
+            "--parts {rel}/PARTS.md --ground terrain/dem.npz --frames raw/frames.json --points "
             "raw/reconstruction/points.ply --region {rel}/region.json (and --early while a later stage still adds parts)",
 }
 
@@ -563,14 +563,14 @@ def check_inventory(bdir, gate):
     rows, fails = parts_gate.load(bdir)
     if rows:
         fails = fails + [x for x in parts_gate.registry(rows, None, Path(bdir).name) if "no object list" not in x]
-    found = gate.support_paths(bdir)
+    found = gate.mesh_check_files(bdir)
     off, notes = parts_gate.region_lines(bdir, found["frames"], found["points"], found["ground"])
     return not fails + off, " | ".join(fails + off or [f"inventory: {len(rows)} part(s)", *notes])
 
 
 def later_mesh(stage, stages):
-    """True when a later stage still adds geometry and has its own mesh check. Until the last one, photo coverage and the
-    distance to the fit are notes: an unfinished model cannot cover the photos (docs/research/honest-checks.md B1)."""
+    """True when a later stage still adds geometry and has its own mesh check. Until the last one, size, coverage and
+    the distance to the fit are notes: an unfinished model cannot cover the photos (docs/research/honest-checks.md B1)."""
     names = [s.get("name") for s in stages]
     if stage.get("name") not in names:
         return False
@@ -601,9 +601,7 @@ def make_checker(bdir, gate, cfg):
                 return False, "mesh: no valid .blend saved"
             early, no_cloud = later_mesh(stage, stages_of(cfg)), gate.cover_input_problem(bdir)
             ok, line, _p = gate.run_mesh_check(b, blender, g.get("max_tris") or 15000, coll, building_id=Path(bdir).name,
-                                               building_dir=bdir, support=True,
-                                               evidence=bool(g.get("support_evidence", True)), early=early,
-                                               cover=not no_cloud)
+                                               building_dir=bdir, early=early, cover=not no_cloud)
             if ok is None:
                 return None, "infra_error: " + line
             if no_cloud and ok:

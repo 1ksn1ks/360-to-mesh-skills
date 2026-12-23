@@ -2,7 +2,7 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: implemented on branch `022-universal-contact-region`
+Status: merged (`94eb2a3`). Size, `not` boxes and evidence: [spec 023](023-universal-sil-coverage.md)
 Fix attempts: 0 (the older contact rules are a different method: [repo-cleanup.md](repo-cleanup.md), section 5)
 
 Line numbers are at `fa4d876`. Paths are inside `.claude/skills/`. Both checks work for any object. Neither knows what a wall
@@ -155,8 +155,7 @@ behind.
    covered points is refused: it is drawn around the object, not beside it (neighbours held 0.03-0.36 of them, grass drawn as one
    box all round 0.94).
 
-`mesh_check.py` fails on it. `pf_fit.py` prints the line as a hint and keeps its own outline for the IoU: boxes can lose up to a tenth
-of the object's points, which would lower the score of a right model.
+`mesh_check.py` fails on it. `pf_fit.py` prints the line as a hint.
 
 | Number | Value | Where it comes from |
 |---|---|---|
@@ -165,7 +164,7 @@ of the object's points, which would lower the score of a right model.
 | agreement | 1/2 | right boxes with 5 % drawing error 0.74 or more, a box on the next object 0.34 or less |
 | points in a group | 5 | DBSCAN's default (`min_samples`) |
 | two views apart | 30 degrees | the rule for proof frames |
-| ground cut, near distance, share, fewest points | 0.3 m, 0.5 m, 4 %, 30 | unchanged (`sil_ref.CUT_H`, `support.NEAR_M`, `COVER_FRAC`, `MIN_COVER_POINTS`) |
+| ground cut, near distance, share, fewest points | 0.3 m, 0.5 m, 4 %, 30 | unchanged from `fa4d876` |
 
 **Measured** (six finished models as the truth in the second capture, thinned to 220,000 points; 4 photos, boxes with a random error of
 5 % per side, 4 draws each, 1 for the towered building). Share of the largest uncovered group, and how often it fails:
@@ -187,12 +186,10 @@ holds 91-100 % of the object's points (one draw 76 %). Under 1 s per check, 4 s 
 Min-cut and DBSCAN fail on the seed and the radius (section 1). Image segmentation models add weights and a licence to check for
 something that four boxes already give.
 
-### C. Evidence: the rule that stays in `support.py`
+### C. Evidence
 
-A window, a door or an opening needs evidence in two photos: two views are the least that fix a point. COLMAP is stricter and drops
-tracks with two views ([`incremental_triangulator.h`](https://github.com/colmap/colmap/blob/main/src/colmap/sfm/incremental_triangulator.h), `ignore_two_view_tracks`, BSD-3-Clause). A box of type `opening` of
-at least 16 px that the model fills to 85 % in two photos is an open front that the model closes. Not changed here. Moved from
-`contact-by-construction.md`, which is in git at `fa4d876` like every other deleted file (`git show fa4d876:<path>`).
+The rule that looked up evidence by part name went with [spec 023](023-universal-sil-coverage.md). Every deleted file is in git at
+`fa4d876` (`git show fa4d876:<path>`).
 
 ### What nothing looks for any more
 
@@ -206,10 +203,8 @@ For the rest there are the critic sheet and the reviewer.
 - A slight tilt on a narrow support, and a part set in by about the tolerance on one corner (1.5 cm): they count as seated.
 - How deep a part with `in` goes, and a part whose row says `in` although the photos show it standing on top.
 - Without PARTS.md: a part that sinks in, and one that hangs over on one side.
-- 15 % of the length missing, or a quarter of the height, often stays under 4 %. A missing part before or behind a larger one, such as
-  a chimney in front of its roof in every photo, is inside the outline.
+- A missing part before or behind a larger one, such as a chimney in front of its roof in every photo, is inside the outline.
 - An object lower than 0.3 m has no points above the cut: "not run", never a pass.
-- A `not` box can excuse a part that is missing. The line says how many points it left out.
 - A thing that truly hangs free, such as a balloon, has no row that can pass.
 - The contact limits are exact on the mesh. They say nothing about whether the part is in the right place.
 

@@ -33,7 +33,6 @@ HEAD = "import numpy as np\nfrom curves import arch, circle, dome_profile, revol
 SHAFT = HEAD + '''
 PARAMS = {params}
 VIEW_PREFIXES = ("shaft_side", "cap_outline")
-SIL_Z0 = 0.0
 def pose(P):
     return np.eye(3), np.array([P["cx"], P["cy"], 0.0])
 def build(P):
@@ -48,7 +47,6 @@ SHAFT_TRUE = {"r": 2.0, "h": 1.4, "cx": 0.0, "cy": 0.0}
 
 ARCH = HEAD + '''
 PARAMS = {params}
-SIL_Z0 = 0.0
 def pose(P):
     return np.eye(3), np.zeros(3)
 def build(P):
@@ -63,7 +61,6 @@ ARCH_TRUE = {"cu": 0.3, "hw": 1.2, "zs": 1.8, "rise": 1.2}
 
 DISC = HEAD + '''
 PARAMS = {params}
-SIL_Z0 = -9.0
 def pose(P):
     return np.eye(3), np.array([P["cx"], 0.0, P["cz"]])
 def build(P):

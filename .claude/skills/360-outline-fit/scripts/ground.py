@@ -10,7 +10,7 @@ median of the points within one bin of the mode. Then a robust plane z = a + bx 
 cell heights (3 rounds, keep |r| < 3 MAD + 3 cm), so a flat roof or a parked car in one cell does not tilt it.
 --exclude drops a world box (repeatable): pass the building's footprint box so its roof cells never vote.
 Out: {"center":[cx,cy], "a", "bx", "by", "mad", "cells_used", "cells":[[x, y, z, n, used], ...]}. Read it with
-pflib.ground_z(G, x, y); use it for wall bases and for the silhouette height cut-off (pf_fit.py --ground).
+pflib.ground_z(G, x, y); use it for wall bases and for heights above the ground (pf_fit.py --ground).
 Exit 0 ok, 1 too few cells. numpy only.
 """
 import argparse

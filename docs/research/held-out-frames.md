@@ -122,7 +122,7 @@ overfits them. That is the case that review check 2 exists for.
   `metrics.json` alone. No pf_fit change is needed, and section 4b's text is corrected to use `--tag heldout`.
 
 **Gate (`parts_gate.py`).**
-- **Spread:** for every PARTS.md row, when `raw/frames.json` exists (scene roots, as `support_paths`):
+- **Spread:** for every PARTS.md row, when `raw/frames.json` exists (scene roots, as `mesh_check_files`):
   - every proof frame must be in frames.json;
   - the largest pairwise ray angle at the row's centre must be >= 30 deg.
 - **Held-out, for every `fit` row that is PASS or has objects** (it runs inside `part_fit`, so the stage `fit`

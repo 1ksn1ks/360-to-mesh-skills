@@ -59,7 +59,7 @@ This is a numpy RANSAC with the same job as Open3D `PointCloud.segment_plane`. U
 
 A missing floor or ceiling, a polygon that does not close, or a tilted plane is `needs_review` (exit 1). Do not invent the missing plane.
 
-Save a cross-section `qa/section_*.jpg` the same way the exterior branch does. The pass on any photo overlay is still edge error ≤ 4 px and silhouette IoU ≥ 0.9 (`360-outline-fit`), using the interior frames only.
+Save a cross-section `qa/section_*.jpg` the same way the exterior branch does. The pass on any photo overlay is still edge error ≤ 4 px (`360-outline-fit`), using the interior frames only.
 
 ## 3. One building, several rooms
 Doorways (the `mixed` frames, and the opening in the wall plane) connect rooms. One building id, not one file per room.

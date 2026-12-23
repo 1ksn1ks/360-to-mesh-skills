@@ -103,7 +103,7 @@ The factory template uses `require` with `mesh_check` on.
 **3. Per-part fit (section 4b).**
 - Every row with size source `fit` that is PASS or has objects is checked. A new reader,
   `stage_sessions.part_metrics_files`, adds `work/planefit/<id>/*/metrics.json` to the whole-model files.
-  `fit_metrics_files` itself is unchanged: a part's own model scores a partial silhouette, so its frame `pass` (IoU)
+  `fit_metrics_files` itself is unchanged: a part's own model scores a partial outline, so its frame `pass`
   must never become the whole model's verdict.
 - The stage `fit` check (`stage_sessions.fit_check`) with a PARTS.md also needs the per-part fit of every PASS `fit`
   row. With PARTS.md and no whole-model `metrics.json` (an object fitted only part by part), the per-part fits decide,

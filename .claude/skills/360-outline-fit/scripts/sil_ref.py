@@ -1,132 +1,37 @@
 #!/usr/bin/env python3
-"""sil_ref.py - which cloud points are the object, whether the model covers them, and the photo-side silhouette of the fit.
+"""sil_ref.py - which cloud points are the object, is the model as large as its photos show, and is every part in it.
 
-    Region(region.json, frames)            the object's points, from boxes drawn in its photos before any model exists
+    Region(region.json, frames)            the object, from boxes drawn in its photos before any model exists
       .points(pts, ok)                     -> (their indices, the object sets, the `not` sets each is in)
-      .coverage(pts, ok, T)                -> (True when a part of the object is missing in the model, one line)
+      .against(pts, T, ground)             -> [(True = a failure, line)] for the model's triangles T: size, then coverage
+    above_ground(X, ground, base)          -> bool per point: more than CUT_H above the ground
     near(P, T, r)                          -> bool per point: within r of a triangle
-    splat_silhouette(uv, z, W, H, spacing_m, radius_m, fx, legacy=False) -> (mask, bridge_px, grow_px)
-    band_iou(model_mask, ref_mask, u)      -> (IoU outside a +-u px band around the photo-side outline, band px)
-    make_cut(G, explicit_z, base_z)        -> Cut (keep points with X . n + c >= 0)
     clip_plane(poly, n, c)                 -> the part of a planar polygon on the kept side
-    ground_rise(G, xy)                     -> metres the ground plane rises across xy
 
-Region: docs/research/022-universal-contact-region.md. Silhouette and cut: docs/research/shell-fit-rootcause.md (before it
-the outline grew by a full splat radius on every side, and a flat cut let uphill ground join it).
-CUT_H 0.3 m is the silhouette cut height, MARGIN 0.3 m and TOP_MARGIN 0.5 m the hull grow and top margin of the fit's
-reference. numpy; OpenCV and scipy only for the splat, so mesh_check.py can use the rest inside Blender.
+docs/research/023-universal-sil-coverage.md (size, `not` boxes) and 022-universal-contact-region.md (region, coverage) have
+the source of every number. numpy only: mesh_check.py runs it inside Blender.
 """
 import json
 import os
 import sys
-from collections import namedtuple
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import proj  # noqa: E402
 
-CUT_H = 0.3
-MARGIN = 0.3
-TOP_MARGIN = 0.5
-SPLAT_MAX_PX = 40
+CUT_H = 0.3                                                 # m above the ground: what is lower does not count as the object
 PAD, MIN_PHOTOS, AGREE, MIN_APART = 0.05, 4, 0.5, 30.0      # a photo box grows 5 % per side; photos, agreement, degrees
 NEAR_M, COVER_FRAC, MIN_POINTS, SAMPLE = 0.5, 0.04, 30, 4000
-NOT_RUN = "coverage not run"
-
-Cut = namedtuple("Cut", "n c kind z_centre")
-
-
-# ----------------------------------------------------------------------------- splat
-def _disc(k):
-    import cv2
-    k = max(int(k), 0)
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+DRAWN, DRAWN_PHOTO, SIZE_OFF = 0.03, 0.01, 0.10             # a drawn side: share of its box, of the photo; an end: a tenth off
+NO_SIZE = "size not run: it takes two photos that show the whole object large enough, each with a box of every object set"
 
 
-def splat_silhouette(uv, z, W, H, spacing_m, radius_m, fx, legacy=False):
-    """Boolean H x W photo-side silhouette of projected cloud points, and (bridge_px, grow_px).
-
-    r = radius_m in px at the median depth (1..40, as before). legacy: dilate(r) then close(2r), the pre-009 splat;
-    its outline sits r px outside the outermost points. Default: close(3r), the same reach, so the same gaps are
-    bridged, then grow by half the sample spacing in px (a sample covers half the spacing around it; Zwicker et al.
-    2001), never more than r. Holes are filled in both."""
-    import cv2
-    from scipy import ndimage
-    uv = np.asarray(uv, float).reshape(-1, 2)
-    z = np.asarray(z, float).reshape(-1)
-    out = np.zeros((H, W), bool)
-    ok = (z > 0.5) & (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
-    if not ok.any():
-        return out, 0, 0
-    zmed = max(float(np.median(z[ok])), 0.5)
-    r = int(np.clip(round(radius_m * fx / zmed), 1, SPLAT_MAX_PX))
-    if legacy:
-        bridge, grow = 3 * r, r
-    else:
-        bridge = 3 * r
-        grow = int(min(r, max(0, round(0.5 * spacing_m * fx / zmed))))
-    xs, ys = uv[ok, 0].astype(int), uv[ok, 1].astype(int)
-    pad = bridge + grow + 2
-    x0, y0 = max(xs.min() - pad, 0), max(ys.min() - pad, 0)
-    x1, y1 = min(xs.max() + pad + 1, W), min(ys.max() + pad + 1, H)
-    mk = np.zeros((y1 - y0, x1 - x0), np.uint8)
-    mk[ys - y0, xs - x0] = 1
-    if legacy:
-        mk = cv2.morphologyEx(cv2.dilate(mk, _disc(r)), cv2.MORPH_CLOSE, _disc(2 * r))
-    else:
-        mk = cv2.morphologyEx(mk, cv2.MORPH_CLOSE, _disc(bridge))
-        if grow:
-            mk = cv2.dilate(mk, _disc(grow))
-    out[y0:y1, x0:x1] = ndimage.binary_fill_holes(mk > 0)
-    return out, bridge, grow
-
-
-def band_iou(model, ref, u):
-    """(IoU, band px) outside a band of +-u px around the photo-side outline; u = 0 is the plain IoU.
-
-    The photo-side outline is only known to half a sample spacing either way: the true edge lies somewhere between
-    the outermost sample and one spacing beyond it, and the splat puts the outline in the middle. Pixels in that band
-    are scored neither way (the 'void' border of PASCAL VOC segmentation ground truth, Everingham et al. 2010), so a
-    model edge anywhere inside it is not counted wrong, and a model off by more than u still is."""
-    import cv2
-    m = np.asarray(model, bool)
-    r = np.asarray(ref, bool)
-    if u <= 0 or not r.any():
-        return float((m & r).sum() / max((m | r).sum(), 1)), 0
-    ys, xs = np.nonzero(r | m)
-    pad = int(u) + 2
-    y0, y1 = max(ys.min() - pad, 0), min(ys.max() + pad + 1, r.shape[0])
-    x0, x1 = max(xs.min() - pad, 0), min(xs.max() + pad + 1, r.shape[1])
-    rc = r[y0:y1, x0:x1].astype(np.uint8)
-    mc = m[y0:y1, x0:x1]
-    k = _disc(u)
-    band = (cv2.dilate(rc, k) > 0) & ~(cv2.erode(rc, k) > 0)
-    rb = rc > 0
-    inter = int((mc & rb & ~band).sum())
-    union = int(((mc | rb) & ~band).sum())
-    return float(inter / max(union, 1)), int(band.sum())
-
-
-# ----------------------------------------------------------------------------- cut-off
-def make_cut(G, explicit_z=None, base_z=0.0):
-    """The silhouette cut-off. explicit_z (SIL_Z0 / --sil-z0): a flat world z. Else with ground.json: CUT_H above the
-    sloped plane z = a + bx (x - cx) + by (y - cy). Else flat at base_z + CUT_H (the model's lowest point)."""
-    if explicit_z is not None:
-        return Cut(np.array([0.0, 0.0, 1.0]), -float(explicit_z), "flat", float(explicit_z))
-    if G is None:
-        z0 = float(base_z) + CUT_H
-        return Cut(np.array([0.0, 0.0, 1.0]), -z0, "flat", z0)
-    cx, cy = G["center"]
-    a, bx, by = float(G["a"]), float(G.get("bx", 0.0)), float(G.get("by", 0.0))
-    n = np.array([-bx, -by, 1.0])
-    c = -(a - bx * cx - by * cy) - CUT_H
-    return Cut(n, c, "slope", a + CUT_H)
-
-
-def keep(cut, A):
-    A = np.asarray(A, float).reshape(-1, 3)
-    return A @ cut.n + cut.c >= 0
+def above_ground(X, ground, base):
+    """bool per point of X (... x 3): more than CUT_H above the ground. ground: heights at (x, y), NaN where unknown, or None;
+    base: the height that counts where the ground is unknown."""
+    low = np.nan if ground is None else ground(X[..., 0], X[..., 1])
+    return X[..., 2] > np.where(np.isfinite(low), low, base) + CUT_H
 
 
 def clip_plane(v, n, c):
@@ -143,17 +48,6 @@ def clip_plane(v, n, c):
     return np.array(out).reshape(-1, 3)
 
 
-def ground_rise(G, xy):
-    """How many metres the ground plane rises across the points xy (0 without ground.json)."""
-    if G is None or not len(xy):
-        return 0.0
-    xy = np.asarray(xy, float).reshape(-1, 2)
-    cx, cy = G["center"]
-    g = float(G.get("bx", 0.0)) * (xy[:, 0] - cx) + float(G.get("by", 0.0)) * (xy[:, 1] - cy)
-    return float(g.max() - g.min())
-
-
-# ----------------------------------------------------------------------------- which cloud points are the object
 def _pair_distance(p, t):
     """distance of point p[k] to triangle t[k] (N x 3, N x 3 x 3)."""
     def dot(x, y):
@@ -215,12 +109,25 @@ def _largest_group(P, link):
     return np.array(best, int)
 
 
+def _ends(V):
+    """The five ends of a model with the vertices V: +length, +width, top, -length, -width, along the smallest rectangle around
+    its plan. -> (outward directions 5 x 3, how far each vertex moves with each end: 1 at that end and 0 at the other,
+    extent behind each end, middle of each end)"""
+    def axes(a):
+        return np.array([(np.cos(a), np.sin(a), 0), (-np.sin(a), np.cos(a), 0), (0, 0, 1)])
+    E = axes(min(np.radians(np.arange(90)), key=lambda a: np.ptp(V @ axes(a)[:2].T, axis=0).prod()))
+    q = V @ E.T
+    lo, size = q.min(0), np.maximum(np.ptp(q, axis=0), 1e-3)
+    w, out, L = (q - lo) / size, np.concatenate([E, -E[:2]]), size[[0, 1, 2, 0, 1]]
+    return out, np.concatenate([w, 1 - w[:, :2]], 1), L, (lo + size / 2) @ E + out * L[:, None] / 2
+
+
 class RegionError(ValueError):
     """region.json cannot be used. The text says what to change."""
 
 
 class Region:
-    """Which points of the cloud are the object: boxes drawn in its photos before a model exists (wiki/<id>/region.json).
+    """The object in its photos: boxes drawn before a model exists (wiki/<id>/region.json).
 
     {"object": [{"<photo>": [left, top, right, bottom], ... at least 4 photos}, ...], "not": [{...}, ...]}
     Boxes are in % of the photo. One set of boxes is one place; a ring or an L has one set per straight side. `not` holds
@@ -240,6 +147,7 @@ class Region:
 
     @staticmethod
     def _boxes(where, boxes, frames):
+        """[(photo, its frame, left and top, right and bottom, width and height)] of a set, in px; open sides are infinite."""
         if not isinstance(boxes, dict) or len(boxes) < MIN_PHOTOS:
             raise RegionError(f"region: {where} has {len(boxes or ())} photo(s); draw the box in at least {MIN_PHOTOS}")
         out = []
@@ -253,19 +161,19 @@ class Region:
             b = np.array(box, float) if isinstance(box, (list, tuple)) and len(box) == 4 else np.full(4, np.nan)
             if not np.isfinite(b).all() or b[2] <= b[0] or b[3] <= b[1]:
                 raise RegionError(f"region: {where}: the box in '{photo}' is not [left, top, right, bottom] in %")
-            f, grow = frames[hit[0]], PAD * (b[2:] - b[:2])
-            size = f["W"] / 100, f["H"] / 100
-            out.append((hit[0], f, np.where(b[:2] <= 1, -np.inf, b[:2] - grow) * size,
-                        np.where(b[2:] >= 99, np.inf, b[2:] + grow) * size))
+            f = frames[hit[0]]
+            size = np.array([f["W"], f["H"]]) / 100
+            out.append((hit[0], f, np.where(b[:2] <= 1, -np.inf, b[:2]) * size, np.where(b[2:] >= 99, np.inf, b[2:]) * size,
+                        (b[2:] - b[:2]) * size))
         return out
 
     @staticmethod
     def _inside(where, boxes, pts):
-        """bool per point: in every box of one set. Refuses a set whose boxes do not show one place."""
+        """bool per point: in every box of one set, grown by PAD. Refuses a set whose boxes do not show one place."""
         ins = np.zeros((len(boxes), len(pts)), bool)
-        for j, (_photo, f, lo, hi) in enumerate(boxes):
+        for j, (_photo, f, lo, hi, wh) in enumerate(boxes):
             uv, z = proj(f, pts)
-            ins[j] = (z > 0.3) & (uv >= lo).all(1) & (uv <= hi).all(1)
+            ins[j] = (z > 0.3) & (uv >= lo - PAD * wh).all(1) & (uv <= hi + PAD * wh).all(1)
         every, others = ins.all(0), [int(np.delete(ins, j, 0).all(0).sum()) for j in range(len(ins))]
         share = [every.sum() / o if o >= MIN_POINTS else 1.0 for o in others]
         j = int(np.argmin(share))
@@ -273,7 +181,7 @@ class Region:
             raise RegionError(f"region: {where}: the box in '{boxes[j][0]}' holds {share[j]:.0%} of what the other boxes "
                               "agree on; draw it again around the same thing")
         if every.any():
-            d = np.array([f["c2w"][:3, 3] for _photo, f, _lo, _hi in boxes]) - np.median(pts[every], 0)
+            d = np.array([f["c2w"][:3, 3] for _photo, f, *_box in boxes]) - np.median(pts[every], 0)
             d /= np.linalg.norm(d, axis=1)[:, None]
             wide = float(np.degrees(np.arccos(np.clip(d @ d.T, -1, 1))).max())
             if wide < MIN_APART:
@@ -290,21 +198,80 @@ class Region:
         mine = own.any(1)
         return idx[mine], own[mine], other[mine]
 
+    def against(self, pts, T, ground=None):
+        """[(True = a failure, line)] for the model's triangles T: size, then coverage. pts: the cloud. ground: heights at
+        (x, y), or None: then the model's lowest point counts as the ground."""
+        base = T[..., 2].min()
+        tall = T[above_ground(T, ground, base).any(1)]                # a flat step or terrace may be in the boxes or not
+        size = min((self.size(t) for t in (T, tall) if len(t)), key=lambda r: ("not run" in r[1], r[0]))
+        return [size, self.coverage(pts, above_ground(pts, ground, base), T)]
+
+    def size(self, T):
+        """Does the model (triangles T) end where the object's boxes end? -> (True when an end is off, one line).
+
+        Each side of a box must touch the outermost point of the model there, and that point moves with the model's ends: one
+        linear equation per side for how far the five ends are off (Mousavian et al. 2017, with the model in place of a box).
+        Least squares over all photos gives the five shifts and their standard errors. No photo decides alone."""
+        V, shots, rows = T.reshape(-1, 3), {}, []
+        out, w, L, at = _ends(V)
+        for photo, f, *box in (b for boxes in self.sets["object"] for b in boxes):
+            shots.setdefault(photo, (f, []))[1].append(box)
+        for photo, (f, boxes) in shots.items():
+            (uv, z), px = proj(f, V), np.array([f["W"], f["H"]])
+            if len(boxes) < len(self.sets["object"]) or z.min() < 0.3:
+                continue                                              # the whole object is not in the boxes or in the photo
+            lo, hi, wh = (fn([b[i] for b in boxes], axis=0) for i, fn in enumerate((np.min, np.max, np.max)))
+            off = np.maximum(DRAWN * wh, DRAWN_PHOTO * px)
+            for side, axis, i in ((lo, 0, uv[:, 0].argmin()), (hi, 0, uv[:, 0].argmax()), (lo, 1, uv[:, 1].argmin())):
+                if np.isfinite(side[axis]) and 0 <= uv[i, 1 - axis] <= px[1 - axis]:        # else the photo cuts it off
+                    step = proj(f, V[i] + 0.01 * w[i][:, None] * out)[0][:, axis] - uv[i, axis]         # each end by 1 cm
+                    rows.append((photo, 100 * step / off[axis], (side[axis] - uv[i, axis]) / off[axis]))
+        photos = np.array([r[0] for r in rows])
+        if len(set(photos)) < 2:
+            return False, NO_SIZE
+        A, b = np.array([r[1] for r in rows]), np.array([r[2] for r in rows])
+
+        def solve(k):
+            C = np.linalg.inv(A[k].T @ A[k] + np.eye(5) / L.max() ** 2)         # an end that no photo shows stays put
+            return C @ (A[k].T @ b[k]), np.sqrt(np.diag(C))
+
+        d, se = solve(slice(None))
+        without = {n: solve(photos != n)[0] * np.sign(d) for n in sorted(set(photos))}
+        limit = np.maximum(SIZE_OFF * L, 3 * se)
+        over, seen = np.abs(d) > limit, limit <= L / 2
+        bad = over & (np.min(list(without.values()), axis=0) > limit / 2)
+        end = ["its top" if k == 2 else "its end at {:.1f}, {:.1f}".format(*at[k, :2]) for k in range(5)]
+        if bad.any():
+            words = ["{:.2f} m too {} at {} ({:.0%} of {:.1f} m, see photo {})".format(
+                abs(d[k]), ("low" if d[k] > 0 else "high") if k == 2 else ("short" if d[k] > 0 else "long"), end[k],
+                abs(d[k]) / L[k], L[k], photos[np.abs(A[:, k]).argmax()]) for k in np.nonzero(bad)[0]]
+            return True, (f"size: the model is {' and '.join(words)}, by the object's boxes in {len(without)} photos. Fix the "
+                          "model, or draw a wrong box in region.json again")
+        if not seen.any():
+            return False, NO_SIZE
+        more = ["; only photo {} puts {} elsewhere: look at its box".format(min(without, key=lambda n: without[n][k]), end[k])
+                for k in np.nonzero(over)[0]] + [f"; {end[k]} is not measured" for k in np.nonzero(~seen)[0]]
+        return False, ("size: the model ends where its boxes in {} photos show it: largest difference {:.2f} m, limit {:.2f} "
+                       "to {:.2f} m").format(len(without), np.abs(d)[seen].max(), limit[seen].min(),
+                                             limit[seen].max()) + "".join(more)
+
     def coverage(self, pts, ok, T):
         """Does the model (triangles T) cover the object's points? -> (True when a part is missing, one line).
 
         Covered: within NEAR_M of the model, or inside its outline grown by NEAR_M in every photo of the point's sets.
         What stays open counts as a group: points closer than NEAR_M, or than twice the median distance to the 4th neighbour
-        in a thinner cloud. A `not` box leaves out only points that the model does not cover."""
+        in a thinner cloud. A `not` box leaves out only points that the model does not cover, and a group there that is large
+        enough to fail is named: it may be a part of the object."""
+        few = "coverage not run: only {} photo points on the object".format
         idx, own, other = self.points(pts, ok)
         step = max(1, -(-len(idx) // SAMPLE))
         P, own, other = pts[idx[::step]], own[::step], other[::step]
         if len(P) < MIN_POINTS:
-            return False, f"{NOT_RUN}: only {len(P)} photo points on the object"
+            return False, few(len(P))
         away, seen = np.nonzero(~near(P, T, NEAR_M))[0], []           # seen: photo, its frame, the points it shows open
         for k, boxes in enumerate(self.sets["object"]):
             m = away[own[away, k]]
-            for photo, f, _lo, _hi in boxes:
+            for photo, f, *_box in boxes:
                 uv, z = proj(f, P[m])
                 r = NEAR_M * f["fx"] / np.maximum(z, 0.3)
                 seen.append((photo, f, m[~near(np.column_stack([uv, 0 * z]), _in_photo(f, T), r)]))
@@ -315,20 +282,31 @@ class Region:
                 raise RegionError(f"region: not set {i} holds {share:.0%} of the points that the model covers: it is drawn "
                                   "around the object, not beside it; draw one set per side")
         left_out = is_open & other.any(1)
-        bad, n = np.nonzero(is_open & ~left_out)[0], int((~left_out).sum())
-        rest = f"; {int(left_out.sum())} points in `not` boxes left out" if left_out.any() else ""
-        group = bad[:0]
-        if len(bad):
+        n = int((~left_out).sum())
+        if is_open.any():
             d4 = [np.sqrt(np.partition(((p[:, None] - P[None]) ** 2).sum(2), 4, 1)[:, 4])
                   for p in np.array_split(P, len(P) // 500 + 1)]
-            group = bad[_largest_group(P[bad], max(NEAR_M, 2 * float(np.median(np.concatenate(d4)))))]
-        share = len(group) / n if n else 0.0
-        if share < COVER_FRAC or len(group) < 5:
-            return False, f"coverage: the model covers the object's {n} photo points (largest open group {share:.1%}){rest}"
-        photo, f, _m = max(seen, key=lambda s: len(np.intersect1d(s[2], group)))
-        uv = proj(f, P[group])[0] / (f["W"] / 100, f["H"] / 100)
-        return True, ("coverage: {:.0%} of the object's {} photo points are not in the model: a group of {:.1f} x {:.1f} x "
-                      "{:.1f} m at {:.1f}, {:.1f}, {:.1f}, in photo {} at {} %. Model it, or name it under \"not\" in "
-                      "region.json{}").format(
-            share, n, *np.ptp(P[group], axis=0), *np.median(P[group], 0), photo,
-            np.clip(np.r_[uv.min(0), uv.max(0)], 0, 100).round().astype(int).tolist(), rest)
+            link = max(NEAR_M, 2 * float(np.median(np.concatenate(d4))))
+
+        def largest(which):
+            """(points in the largest group, its size, place and photo; "" when it is too small to fail)"""
+            rows = np.nonzero(which)[0]
+            group = rows[_largest_group(P[rows], link)] if len(rows) else rows
+            if len(group) < max(5, COVER_FRAC * n):
+                return len(group), ""
+            photo, f, _m = max(seen, key=lambda s: len(np.intersect1d(s[2], group)))
+            uv = proj(f, P[group])[0] / (f["W"] / 100, f["H"] / 100)
+            return len(group), "a group of {:.1f} x {:.1f} x {:.1f} m at {:.1f}, {:.1f}, {:.1f}, in photo {} at {} %".format(
+                *np.ptp(P[group], axis=0), *np.median(P[group], 0), photo,
+                np.clip(np.r_[uv.min(0), uv.max(0)], 0, 100).round().astype(int).tolist())
+
+        (count, missing), (_n, hidden) = largest(is_open & ~left_out), largest(left_out)
+        rest = f"; `not` boxes leave out {int(left_out.sum())} points" if left_out.any() else ""
+        if hidden:
+            rest += f", with {hidden}: look whether it belongs to the object"
+        if n < MIN_POINTS:
+            return False, few(n) + rest
+        if not missing:
+            return False, f"coverage: the model covers the object's {n} photo points (largest open group {count / n:.1%}){rest}"
+        return True, (f"coverage: {count / n:.0%} of the object's {n} photo points are not in the model: {missing}. Model it; "
+                      f"only what is not the object goes under \"not\" in region.json{rest}")

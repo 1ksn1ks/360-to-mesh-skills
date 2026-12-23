@@ -26,8 +26,8 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
   * outliers: a mesh lying entirely more than --outlier-m (default 15 m; 0 = off) from the median mesh centre;
   * contact: a part that hangs free, touches its holder at one spot, or sinks into its holder or the ground. The holders
     come from PARTS.md, the ground from terrain/dem.npz or the object's ground.json. Also missing (unpacked) textures.
-  * photo coverage: the object's cloud points (region.json) that the model does not cover. --evidence also fails a detail
-    seen in fewer than two photos.
+  * size and coverage in the photos (region.json, sil_ref.py): the model ends where the object's boxes end, and it has every
+    part that the cloud shows.
   * the .blend is not the fitted model: a fitted edge that the photos place is no edge of it (fit_distance.py).
 Solved photos without a readable point cloud are an infra_error: the coverage check did not run, so the gate cannot pass.
 The same for a check script that crashed in Blender: only its own verdict line (mesh_check: PASS) is a pass.
@@ -265,9 +265,8 @@ def _first_file(roots, rels):
     return None
 
 
-def support_paths(building_dir):
-    """Files that mesh_check reads. PARTS.md, region.json, the fitted ground plane and openings come only from the object's
-    own folder."""
+def mesh_check_files(building_dir):
+    """Files that mesh_check reads. PARTS.md, region.json and the fitted ground plane come only from the object's own folder."""
     roots = _scene_roots(building_dir)
     bdir = Path(building_dir)
     return {
@@ -278,8 +277,6 @@ def support_paths(building_dir):
         "frames": _first_file(roots, ("raw/frames.json",)),
         "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz",
                                       "raw/reconstruction/points.ply", "raw/points.ply")),
-        "openings": _first_file([bdir], ("scripts/opening_dets.json", "opening_index.json")),
-        "index": _first_file(roots, ("raw/photo_index.json",)),
         "fit": _fit_folders(bdir),
     }
 
@@ -291,33 +288,22 @@ def _fit_folders(bdir):
     return sorted({p.parent for p in stage_sessions.part_metrics_files(Path(bdir).resolve())})
 
 
-def mesh_check_tail(building_dir=None, support=True, evidence=False, early=False, cover=True):
-    """argv after the hygiene flags. --parts and --ground for the contact check; --support always when support is on;
-    --evidence only when asked. early: the model is not finished, so coverage, the distance to the fit and a holder that is
-    not built yet are notes. cover False: the scene has no usable cloud (cover_input_problem); the caller reports that, not
-    the check of the object (docs/research/honest-checks.md B1)."""
-    found = support_paths(building_dir) if building_dir else {}
+def mesh_check_tail(building_dir=None, early=False, cover=True):
+    """argv after the hygiene flags: the files for the contact check, for size and coverage and for the comparison with the fit.
+    early: the model is not finished, so size, coverage, the distance to the fit and a holder that is not built yet are notes.
+    cover False: the scene has no usable cloud (cover_input_problem); the caller reports that, not the check of the object
+    (docs/research/honest-checks.md B1)."""
+    found = mesh_check_files(building_dir) if building_dir else {}
     if not cover:
         found["points"] = None
     tail = ["--early"] if early else []
-    keys = ("parts", "ground") + (("frames", "points", "region") if support else ())
-    tail += [x for key in keys if found.get(key) for x in ("--" + key, str(found[key]))]
-    if support:
-        tail.append("--support")
-        for folder in found.get("fit") or []:
-            tail += ["--fit", str(folder)]
-    if evidence:
-        tail.append("--evidence")
-        if found.get("openings"):
-            tail += ["--openings", str(found["openings"])]
-        if found.get("index"):
-            tail += ["--index", str(found["index"])]
-    return tail
+    tail += [x for key in ("parts", "ground", "frames", "points", "region") if found.get(key)
+             for x in ("--" + key, str(found[key]))]
+    return tail + [x for folder in found.get("fit") or [] for x in ("--fit", str(folder))]
 
 
 def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, building_id=None, other_ids=(),
-                    outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None,
-                    early=False, cover=True):
+                    outlier_m=15.0, building_dir=None, json_out=None, early=False, cover=True):
     exe = blender or os.environ.get("BLENDER") or "blender"
     cmd = [exe, "-b", str(blend), "--python-exit-code", str(CRASH_EXIT), "--python", str(MESH_CHECK), "--",
            "--max-tris", str(max_tris)]
@@ -329,7 +315,7 @@ def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, buildi
         cmd += ["--other-ids", ",".join(other_ids)]
     if outlier_m:
         cmd += ["--outlier-m", str(outlier_m)]
-    cmd += mesh_check_tail(building_dir, support=support, evidence=evidence, early=early, cover=cover)
+    cmd += mesh_check_tail(building_dir, early=early, cover=cover)
     if json_out:
         cmd += ["--json", str(json_out)]
     return cmd
@@ -351,10 +337,9 @@ def verdict(name, r):
 
 
 def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
-                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None,
-                   early=False, cover=True):
-    cmd = mesh_check_args(blend, blender, max_tris, collection, building_id, other_ids, outlier_m,
-                          building_dir, support, evidence, json_out, early, cover)
+                   other_ids=(), outlier_m=15.0, building_dir=None, json_out=None, early=False, cover=True):
+    cmd = mesh_check_args(blend, blender, max_tris, collection, building_id, other_ids, outlier_m, building_dir, json_out,
+                          early, cover)
     exe = cmd[0]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -388,7 +373,7 @@ def cover_input_problem(building_dir):
     """Why photo coverage cannot run although the scene has solved photos, else None. Every solved scene has a cloud
     (sparse_to_frames.py writes points.ply): without one the scene is broken, not the object, so the caller reports an
     infra_error and no repair session starts (docs/research/honest-checks.md B1)."""
-    found = support_paths(building_dir)
+    found = mesh_check_files(building_dir)
     if not found["frames"]:
         return None
     want = "raw/reconstruction/points.ply or points.npz"
@@ -447,7 +432,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
                    colour_check=False, colour_max_de=None, require_fit_pass=False,
-                   support_evidence=False, parts_check="off", review_audit="off"):
+                   parts_check="off", review_audit="off"):
     bdir = Path(bdir)
     qa = bdir / "qa"
     qa_files = [p for p in qa.rglob("*") if p.is_file()] if qa.is_dir() else []
@@ -566,8 +551,8 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
                 jpath = Path(td) / "mesh_check.json"
                 mesh_ok, mesh_report, passed = run_mesh_check(
                     newest, blender, max_tris, collection, building_id=bdir.name,
-                    other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m, building_dir=bdir, support=True,
-                    evidence=bool(support_evidence), json_out=jpath, cover=not no_cloud)
+                    other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m, building_dir=bdir,
+                    json_out=jpath, cover=not no_cloud)
                 objects = read_objects(jpath)
             for name in passed:
                 passed_objects.setdefault(name, []).append("mesh_check")
@@ -611,7 +596,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             missing.append("fit_pass: no whole-model metrics.json, and the photo lines do not show the position of the "
                            "fitted parts taken together (displaced-copy test: too few parts pass it). Correct the parts "
                            "named in the warnings, or score the whole model with pf_fit.py --eval-only")
-        found = support_paths(bdir)
+        found = mesh_check_files(bdir)
         if parts_check == "require" and found["points"] and not no_cloud and not found["region"]:
             missing += parts_gate.region_lines(bdir, found["frames"], found["points"])[0]
     checks["colour_check"] = None
@@ -663,8 +648,6 @@ def main(argv=None):
     ap.add_argument("--photos", type=int, help="photo count from the queue; 0 fails (nothing to build from)")
     ap.add_argument("--strict", action="store_true", help="also require closeup*/parts* images")
     ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
-    ap.add_argument("--evidence", action="store_true",
-                    help="with --mesh-check, fail a detail that fewer than two photos support")
     ap.add_argument("--colour-check", action="store_true",
                     help="fail materials whose shader colour is more than --colour-max-de (CIEDE2000) from the colour "
                          "sample_materials.py measured (qa/materials_*.json)")
@@ -730,7 +713,7 @@ def main(argv=None):
                                   a.blender, a.vlm_slot_dir, a.fresh_slack)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
-                         a.colour_check, a.colour_max_de, a.require_fit_pass, a.evidence, a.parts_check, a.review_audit)
+                         a.colour_check, a.colour_max_de, a.require_fit_pass, a.parts_check, a.review_audit)
     for msg in review_infra:
         rep["ok"] = False
         rep.setdefault("infra_errors", []).append(msg)

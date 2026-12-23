@@ -2,7 +2,7 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: method chosen, branch `023-universal-sil-coverage`
+Status: implemented on branch `023-universal-sil-coverage`; the tests run on Ubuntu before the merge
 Fix attempts: 0
 
 Line numbers are at `94eb2a3`. Paths are inside `.claude/skills/`. No test and no measurement was run for this note. Measured
@@ -113,9 +113,12 @@ One entry, `Region.against(points, triangles, ground)` in `sil_ref.py`, gives tw
 4. An end fails when it is off by more than the limit, and still by more than half of it after any one photo is taken out. One badly
    drawn box therefore never decides.
 5. Not used: the lower side of a box (grass, kerbs and cars hide it, and the contact check looks at the ground), sides on the photo's
-   edge, and photos without a box of every object set or with a part of the model behind the camera.
-6. Judged with and without what lies lower than 0.3 m, and one of the two must fit: a step or a terrace may be in the boxes or not.
-7. Fewer than two such photos, or no end that is known to half of the object's size: `size not run`, never a pass.
+   edge or where the model runs out of the photo, and photos without a box of every object set or with a part of the model behind
+   the camera.
+6. Judged with and without what lies lower than 0.3 m, and one of the two must fit: the boxes may leave out a step or a terrace that
+   the model has.
+7. An end whose limit is more than half of the object's extent there `is not measured`. Fewer than two usable photos, or no measured
+   end: `size not run`, never a pass. An end that a single photo puts elsewhere passes, and the line names the photo.
 
 | Number | Value | Where it comes from |
 |---|---|---|
@@ -139,8 +142,8 @@ A right model fails in fewer than 1 of 100 cases. If boxes are 5 % off instead o
 The rule of note 022 stays (0.5 m, outline in every photo of the set, 4 %, 5 points). New:
 
 - A `not` box cannot excuse a missing end or top any more: the size check uses no points.
-- The largest group that a `not` box takes out is named like a failure (size, place, photo, box), as a warning in the gate's report: a
-  neighbour or a missing part, somebody has to look.
+- The largest group that a `not` box takes out, when it is large enough to fail, is named like a failure (size, place, photo, box), as
+  a warning in the gate's report: a neighbour or a missing part, somebody has to look.
 
 ### C. Names: `support.py` goes
 
@@ -151,11 +154,12 @@ go; the old key is ignored.
 
 - `pf_fit.py` compares outlines only with true masks (`--sil-dir`), limit 0.9 as before, cut at the ground plane. Without masks a frame
   passes on its edges (4 px), and the whole model must beat its displaced copies as before.
-- `--sil-z0`, `--sil-legacy` and `--point-radius` go with the outline made from points.
+- `--sil-z0`, `--sil-legacy` and `--point-radius` go with the outline made from points, and so do its two known-bad cases (it grew on
+  a thin cloud, and its flat cut kept the uphill ground on a slope): nothing fills an outline from points any more.
 - Kept from the two older notes, which are deleted (in git at `94eb2a3`): `fit_diag.py` calls a direction systematic when more than half
   of the failing frames are off by more than the edge limit with one sign; the 3D lines come before pixel directions;
-  `--eval-only` without `--tag` writes `metrics.json`; the gate's line names failures before notes, because a stage log is cut at 300
-  characters.
+  `--eval-only` without `--tag` writes `metrics.json`; the folder of the fit is found in any letter case, and a missing verdict names
+  the places searched; the gate's line names failures before notes, because a stage log is cut at 300 characters.
 
 **Why not:**
 
@@ -172,6 +176,7 @@ go; the old key is ignored.
   noticed here.
 - An end that something hides in all photos: the side is written as 0 or 100, and the line says that this end is not measured.
 - Sets drawn in different photos, and views from inside a room: `size not run`.
+- A flat slab as large as the boxes hides a body on it that is too short. The coverage check may still find the missing part.
 - A part inside the outline that no `not` box and no end concerns, below 4 % of the points: PARTS.md and the reviewer.
 - An open front that the model closes. No input for it exists.
 
@@ -182,12 +187,12 @@ building.
 
 Known-good (must pass):
 - The right model with boxes up to 3 % off, in four and in eight photos.
-- The right model with one box that is wrong by a third of its size.
-- A flat step or terrace that is in the boxes but not in the model, or the other way round.
+- The right model with one box that is too wide by a third, and by 60 %: the line names the photo.
+- A flat terrace that the model has and the boxes leave out, and one that both have.
 - A right model beside a neighbour under `not`: the line names what was left out.
 
 Known-bad (must fail; rows in `tests/known_bad/README.md`):
-- 15 % of the length missing, 15 % too long, a quarter of the height missing.
+- 15 % of the length missing, 15 % too long, a quarter of the height missing: vehicle, gate and house.
 - A missing side that a `not` box takes out of the points: coverage passes and names it, size fails.
 - A finished .blend without its top part, in Blender.
 

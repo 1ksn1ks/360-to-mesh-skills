@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""mesh_check.py - game-ready geometry, what holds every part, and photo coverage. Run INSIDE Blender:
+"""mesh_check.py - game-ready geometry, what holds every part, and size and coverage in the photos. Run INSIDE Blender:
 
     blender -b FILE.blend --python mesh_check.py -- [--max-tris 15000] [--collection NAME]
                                                      [--open-prefix card_,leaf,decal,plane_] [--json OUT.json]
                                                      [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
                                                      [--helper-pattern '(^|_)qa(_|$)'] [--no-logic]
                                                      [--parts wiki/b04/PARTS.md] [--ground PATH | --ground-z Z]
-                                                     [--support [--frames PATH] [--points PATH] [--region region.json]
-                                                      [--fit work/planefit/b04] [--early]
-                                                      [--evidence [--openings PATH] [--index PATH]]]
+                                                     [--frames PATH --points PATH --region region.json]
+                                                     [--fit work/planefit/b04] [--early]
 
 Which objects count
   * meshes are checked AFTER modifiers (evaluated depsgraph): booleans, arrays, mirrors, bevels count as rendered
@@ -44,12 +43,11 @@ What holds a part, for any object (docs/research/022-universal-contact-region.md
   * --ground (terrain/dem.npz or ground.json) or --ground-z: what the ground holds stands on it to 5 cm, and nothing else
     is more than 1/10 under it. Without them a NOTE says that heights were not checked.
 
-Photos (--support)
-  * coverage (sil_ref.Region): the object's cloud points, chosen by --region, that the model does not cover. A NOTE says
-    when it did not run; the artifact gate reports that.
-  * --evidence (support.py): a detail seen in fewer than two photos.
+Photos (--frames, --points and --region; docs/research/023-universal-sil-coverage.md)
+  * size: the model ends where the object's boxes in its photos end; coverage: it has every part that the cloud shows
+    (sil_ref.Region). A NOTE says what did not run or was not measured.
   * .blend against fit (--fit, fit_distance.py): the fitted edges that the photos place must be edges of the .blend.
-  * --early (a later stage still adds geometry): coverage, the fit and a holder that is not built yet are NOTE lines.
+  * --early (a later stage still adds geometry): size, coverage, the fit and a holder that is not built yet are NOTE lines.
 Missing textures: an image used in the file that is an external file, not packed, and not on disk.
 Exit code 0 = pass, 1 = fail, 2 = usage error (unknown collection). Usable in scripts and CI.
 """
@@ -70,8 +68,7 @@ def parse(argv):
     args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
             "helper_pattern": r"(^|_)qa(_|$)", "parts": None, "ground": None,
-            "support": False, "frames": None, "points": None, "region": None,
-            "openings": None, "index": None, "evidence": False, "fit": [], "early": False}
+            "frames": None, "points": None, "region": None, "fit": [], "early": False}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -102,8 +99,6 @@ def parse(argv):
                 args["helper_pattern"] = val; i += 2
             elif key == "--no-logic":
                 args["logic"] = False; i += 1
-            elif key == "--support":
-                args["support"] = True; i += 1
             elif key == "--frames":
                 args["frames"] = val; i += 2
             elif key == "--points":
@@ -114,12 +109,6 @@ def parse(argv):
                 args["fit"].append(val); i += 2
             elif key == "--early":
                 args["early"] = True; i += 1
-            elif key == "--openings":
-                args["openings"] = val; i += 2
-            elif key == "--index":
-                args["index"] = val; i += 2
-            elif key == "--evidence":
-                args["evidence"] = True; i += 1
             else:
                 i += 1
     return args
@@ -576,27 +565,24 @@ def instance_count(modifiers):
     return n
 
 
-def coverage(args, meshes, ground):
-    """(True = a failure, line): do the photos show a part of the object that the model does not have?"""
+def photos(args, meshes, ground):
+    """[(True = a failure, line)]: is the model as large as its photos show, and does it have every part that they show?"""
     import pflib
     import sil_ref
     missing = [text for key, text in (("frames", "solved photos"), ("points", "point cloud"), ("region", "region.json"))
                if not args[key]]
     if missing:
-        return False, f"{sil_ref.NOT_RUN}: no {' and no '.join(missing)}"
+        return [(False, f"size and coverage not run: no {' and no '.join(missing)}")]
     try:
         pts = pflib.load_points(args["points"])
     except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
-        return True, f"{sil_ref.NOT_RUN}: {args['points']} cannot be read ({exc})"
-    T = np.concatenate(list(meshes.values()))
-    low = T[..., 2].min() if ground is None else ground(pts[:, 0], pts[:, 1])
-    low = np.where(np.isfinite(low), low, T[..., 2].min())           # outside the terrain file: the model's lowest point
+        return [(True, f"size and coverage not run: {args['points']} cannot be read ({exc})")]
     try:
-        bad, line = sil_ref.Region(args["region"], pflib.load_frames(args["frames"])).coverage(
-            pts, pts[:, 2] > low + sil_ref.CUT_H, T)
+        lines = sil_ref.Region(args["region"], pflib.load_frames(args["frames"])).against(
+            pts, np.concatenate(list(meshes.values())), ground)
     except sil_ref.RegionError as exc:
-        return True, str(exc)
-    return bad and not args["early"], line
+        return [(True, str(exc))]
+    return [(bad and not args["early"], line) for bad, line in lines]
 
 
 def passed_objects(names, failures):
@@ -627,7 +613,7 @@ def main():
     else:
         objs = list(bpy.data.objects)
     dg = bpy.context.evaluated_depsgraph_get()
-    total_tris, failures, per, meshes, parts, cards = 0, [], {}, {}, [], set()
+    total_tris, failures, per, meshes, cards = 0, [], {}, {}, set()
     for ob in objs:
         if ob.type != "MESH" or ob.name in helpers:
             continue
@@ -639,12 +625,9 @@ def main():
         mw = ev.matrix_world
         verts = [tuple(mw @ v.co) for v in me.vertices]
         tris = [tuple(t.vertices) for t in me.loop_triangles]
-        polys = [tuple(p.vertices) for p in me.polygons]
         ev.to_mesh_clear()
         if tris:
             meshes[ob.name] = triangles(verts, tris)
-            parts.append({"name": ob.name, "verts": verts, "polys": polys,
-                          "props": {"part_role": ob["part_role"]} if "part_role" in ob.keys() else {}})
         tris_n = sum(len(f.verts) - 2 for f in bm.faces)
         total_tris += tris_n
         is_open = ob.name.lower().startswith(tuple(args["open"])) or bool(ob.get("open_card"))
@@ -718,8 +701,8 @@ def main():
                 failures.append(f"outlier: '{name}' lies {dist:.1f} m from the building's median centre "
                                 f"(> --outlier-m {args['outlier_m']:g}): another building's part, or dropped far away?")
 
-    # ---- what holds a part, photo coverage, detail evidence, the .blend against the fit
-    logic = {"contact": [], "missing_images": []}
+    # ---- what holds a part, size and coverage in the photos, the .blend against the fit
+    logic = {"contact": [], "photos": [], "missing_images": []}
     if args["logic"] and meshes:
         from pflib import Terrain
         held, notes = None, []
@@ -735,17 +718,13 @@ def main():
         logic["contact"], more = contact(meshes, held, cards, ground, args["early"])
         failures.extend(logic["contact"])
         notes += more
-        if args["support"]:
-            import support
-            bad, line = coverage(args, meshes, ground)
+        for bad, line in photos(args, meshes, ground):
             (failures if bad else notes).append(line)
-            if args["evidence"]:
-                failures.extend(support.evidence(parts, args["frames"], args["openings"], args["index"]))
-            import fit_distance
-            off, lines = fit_distance.report(args["fit"], meshes, args["early"])
-            logic["coverage"], logic["fit_distance"] = line, off
-            failures.extend(off)
-            notes += lines
+            logic["photos"].append(line)
+        import fit_distance
+        logic["fit_distance"], lines = fit_distance.report(args["fit"], meshes, args["early"])
+        failures.extend(logic["fit_distance"])
+        notes += lines
         print("\n".join(n if n.startswith("NOTE ") else "NOTE " + n for n in notes))
     for name, raw in missing_images(bpy):
         logic["missing_images"].append({"image": name, "filepath": raw})

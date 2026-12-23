@@ -20,7 +20,7 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 ```
 (Or give `NAMES`, `X0`, `LO`, `HI` arrays and `todict(x)` instead of `PARAMS`.)
 
-- **Faces** are used for self-occlusion (an edge hidden behind the model's own roof is not matched), the model silhouette (IoU), the critic sheet and photo_index. Use closed shells: walls, gables, roof top + underside + fascia + verge ends.
+- **Faces** are used for self-occlusion (an edge hidden behind the model's own roof is not matched), the size and coverage lines, the model's outline against your masks, the critic sheet and photo_index. Use closed shells: walls, gables, roof top + underside + fascia + verge ends.
 - **Edges** are matched to photo gradients and scored. Name them uniquely and give each a **group**: `eave`, `verge`, `ridge`, `hip`, `valley`, `wall_corner`, `roof_wall`, `ground`, `window`, `chimney`, ... Groups weight the fit and summarise the scores. The critic also draws every boundary edge and every crease steeper than about 25° (hidden lines removed), whether or not it is listed here.
 
 ## Optional
@@ -31,10 +31,9 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 | `NO_SCORE_GROUPS` | `{"ground"}` | groups left out of the edge score. Add `roof_wall` (a wall top under a roof): the photos show the roof there, not the wall |
 | `EVIDENCE_ONLY` | `()` | edge-name prefixes scored only where the photo really shows a straight line along them (e.g. gable/roof junctions) |
 | `PRIORS` | `[]` | `[(fn(P) -> value, target, sigma)]` soft constraints, e.g. `(lambda P: P["zr"] - P["ze"], 1.6, 0.1)` |
-| `SIL_Z0` | 0.3 m above the `ground.json` plane (sloped) | a FLAT world z where both silhouettes are cut, so grass and kerbs do not count; leave it out on sloped ground (pf_fit warns when the ground rises more than 0.3 m across the footprint) |
 | `OWN_BOXES` | model box + 0.5 m | `[(u0, u1, v0, v1, z0, z1)]` local boxes of this building's own points: they are removed from the occlusion cloud |
 | `OCCLUDERS` | `[]` | `[(u, v, r, z0, z1)]` thin things the cloud misses (poles, posts): added to the occlusion cloud as cylinders |
-| `exclude_points(local_xyz) -> bool[]` | none | cloud points that are NOT this building (ivy, a tree, the neighbour's lean-to): left out of the silhouette and masked in the photos |
+| `exclude_points(local_xyz) -> bool[]` | none | cloud points that are NOT this building (ivy, a tree, the neighbour's lean-to): left out of the coverage hint and masked in the photos |
 | `pixel_mask(crop_bgr) -> bool[h, w]` | none | photo pixels that are neither matched nor scored |
 | `view_edges(P, C_local, f)` + `VIEW_PREFIXES` | none | camera-dependent edges (silhouettes of round things: towers, pipes, domes, vases), straight or curved; `VIEW_PREFIXES` = the start of their names |
 | `THIN_WIDTHS` | `{}` | `{parameter: ("<part>.thin.json", "radius" or "width")}`: a width measured by [thin_width.py](../scripts/thin_width.py), path relative to model.py. The measurement replaces the initial value; with `pin_width` the bounds close to ±0.5 % |

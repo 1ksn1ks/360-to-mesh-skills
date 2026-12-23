@@ -143,17 +143,14 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   to its holder (5 cm to the ground), contact at one corner only, more than a tenth of its length hidden in a holder it is
   not `in`, nothing of it to be seen, a named holder that it does not touch. Without PARTS.md every piece must be joined to
   one that stands on the ground. For any object ([docs/research/022-universal-contact-region.md](../../../docs/research/022-universal-contact-region.md));
-- **photo coverage** (`--support --frames --points --region`, on in the gate): a group of the object's cloud points
-  (`region.json`, 360-outline-fit section 1b) that the model does not cover. `coverage not run` names the missing input;
-- **evidence** (`--evidence`, factory `gate.support_evidence`, on in the template; [scripts/support.py](scripts/support.py)):
-  a window, door or opening with evidence in fewer than two photos. Evidence is the part's entry
-  for two frames in `raw/photo_index.json`: write it with `360-outline-fit/scripts/photo_index.py --parts parts.json
-  --prefix <id>/ --merge`, from the corners you read off the grid. A door is modelled closed;
+- **size and coverage in the photos** (`--frames --points --region`, on in the gate; `region.json`, 360-outline-fit section 1b): an
+  end or the top of the model is not where the object's boxes end, or a group of the object's cloud points is not covered. For any
+  object ([docs/research/023-universal-sil-coverage.md](../../../docs/research/023-universal-sil-coverage.md));
 - **the .blend is not the fitted model** (`--fit work/planefit/<id>`, on in the gate, [scripts/fit_distance.py](scripts/fit_distance.py)):
   every fitted edge that the photos place must be an edge of the .blend, within 2 % of the longest side (at most 0.20 m). The
   message says what is wrong: `no surface there` or `no face like <face>` (moved, too short or missing), `<face> goes on past
   it` (too long). Build from `params.json`, or fit again after a change. A side that no photo shows is not compared. With
-  `--early` (a later stage still adds geometry) this and the photo cover are `NOTE` lines. A `NOTE ... not run` line names a
+  `--early` (a later stage still adds geometry) this, size and coverage are `NOTE` lines. A `NOTE ... not run` line names a
   check without its input: it is not a pass;
 - **missing textures**: an external image that is neither packed nor on disk;
 - **a second scene with meshes** in the file, or a name like `b04_b02_wall` (another building's part behind this prefix).

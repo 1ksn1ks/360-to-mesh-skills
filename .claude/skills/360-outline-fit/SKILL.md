@@ -1,6 +1,6 @@
 ---
 name: 360-outline-fit
-description: Reconstruct and fit a building's outline from drone data only (GPS-scaled sparse COLMAP/GLOMAP cloud + RANSAC wall planes + LIMAP lines), using point-cloud cross-sections, a per-building local ground plane, a camera-position compass check, a neighbor check, and a parametric outline fit that must reach edge error <= 4 px AND silhouette IoU >= 0.9 per frame. Use before modelling any building or whenever a shell looks misaligned.
+description: Reconstruct and fit a building's outline from drone data only (GPS-scaled sparse COLMAP/GLOMAP cloud + RANSAC wall planes + LIMAP lines), using point-cloud cross-sections, a per-building local ground plane, a camera-position compass check, a neighbor check, and a parametric outline fit that must reach edge error <= 4 px per frame. Use before modelling any building or whenever a shell looks misaligned.
 ---
 
 # 360-outline-fit
@@ -19,11 +19,11 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 |---|---|---|
 | [`ground.py`](scripts/ground.py) | local ground plane from the **densest** height per cell (robust plane) → `ground.json` | numpy |
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
-| [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings | numpy, scipy, opencv |
+| [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px (with masks also IoU), overlays, BOUND warnings | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
 | [`thin_width.py`](scripts/thin_width.py) | metric width of a thin part from photo profiles, with `pin_width` (section 4b) | numpy, scipy, opencv |
 | [`curves.py`](scripts/curves.py) | circles, arches and outlines of turned shapes for a model's curved edges (section 4b) | numpy |
-| [`sil_ref.py`](scripts/sil_ref.py) | which points of the cloud are the object (the boxes in `region.json`, section 1b) and which of them the model lacks; used by pf_fit, mesh_check and the inventory stage | numpy |
+| [`sil_ref.py`](scripts/sil_ref.py) | the object's boxes in its photos (`region.json`, section 1b): is the model as large as they show, and which of the object's points does it lack; used by pf_fit, mesh_check and the inventory stage | numpy |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
@@ -68,17 +68,18 @@ Nothing in the cloud says which points are the object: a search distance that ke
 {"object": [{"<photo>": [left, top, right, bottom], "<photo>": [...], "<photo>": [...], "<photo>": [...]}],
  "not":    [{"<photo>": [...], "...": [...]}]}
 ```
-- Numbers are % of the photo; its top left corner is 0, 0. A box holds the whole object with everything that sticks out. Where the object runs out of the photo, the box ends on the photo's edge.
-- One set of boxes is one place, seen in at least 4 photos, two of them at least 30° apart. An object with wings, or a fence around a corner, gets one set per straight side.
-- `not` holds each other thing that stands inside those boxes (a tree, the next shed), also in at least 4 photos. It never hides points that the model covers.
+- Numbers are % of the photo; its top left corner is 0, 0. Draw tight: each side touches the outermost point of the object there, with everything that sticks out. The size of the model is measured on these sides.
+- A side that you cannot see is 0 or 100, never a guess: something hides it, or the object runs out of the photo.
+- One set of boxes is one place, seen in at least 4 photos, two of them at least 30° apart. An object with wings, or a fence around a corner, gets one set per straight side. Draw all sets in the same photos: a photo counts for the size only with a box of every set.
+- Photos that look straight onto the sides measure best, and 6 to 8 photos find smaller errors than 4.
+- `not` holds each other thing that stands inside those boxes (a tree, the next shed), also in at least 4 photos. It never hides points that the model covers. The gate names the largest group that it leaves out: look whether that is a part of the object.
 - A box that disagrees with the others is refused with the photo's name: draw it again around the same thing.
-- `mesh_check.py` names what the photos show and the finished model lacks (`coverage: 12% of the object's 900 photo points are not in the model: a group of ...`). Model that part, or name it under `not`. `pf_fit.py` prints the same line as a hint.
-- It does not see a missing part in front of or behind a larger one, and seldom a model that is 15 % too short: sizes are judged by the fit and the critic sheet. Method and measurements: [docs/research/022-universal-contact-region.md](../../../docs/research/022-universal-contact-region.md).
+- `mesh_check.py` fails the finished model on two lines, and `pf_fit.py` prints them as a hint: `size: the model is 0.54 m too short at its end at 12.0, 3.1 ...` (an end or the top is more than a tenth off) and `coverage: 12% of the object's 900 photo points are not in the model: a group of ...`. Correct the model. Draw a box again only when it is wrong in the photo, never to make the model fit.
+- `not run` and `is not measured` are no pass: draw a photo where that side is free. A small part in front of or behind a larger one is not seen here: that is for PARTS.md and your eyes. Methods: size in [023-universal-sil-coverage.md](../../../docs/research/023-universal-sil-coverage.md), points in [022-universal-contact-region.md](../../../docs/research/022-universal-contact-region.md).
 
 ## 2. Per-building local ground plane
 - Every building gets its **own** ground plane. Terrain can vary > 1 m across one footprint; raw terrain meshes include buildings and sit ~0.5 m low around footprints.
 - Compute ground per grid cell from the **densest** point-cloud height (histogram mode), **not** the lowest points (stray noise lies below true ground), and not from a terrain mesh.
-- Set height cut-offs for silhouettes relative to this local ground.
 - Tool: `ground.py` (per-cell histogram mode refined by the median, then a robust plane; `--exclude` the footprint box so roof cells never vote).
 
 ## 3. Compass & neighbor check (before building)
@@ -87,24 +88,19 @@ Nothing in the cloud says which points are the object: a search distance that ke
 
 ## 4. Parametric outline fit
 - **Write `model.py` from measured readings** (section 1, the metric grid): one volume per main row of PARTS.md, in the format of [references/model-format.md](references/model-format.md).
-- **Photo-side silhouette.** `pf_fit.py` takes the cloud points inside the model's own outline plus 0.3 m, so IoU cannot show that a part of the object is missing. The `coverage:` line can (section 1b).
-  - The points are cut 0.3 m above the sloped `ground.json` plane. A flat `SIL_Z0` is a flat cut, with a warning on sloped ground.
-  - The splat grows by half a point spacing, not a full splat radius.
-  - The `3D:` line in `why:` says, in world metres, what the photos show that the model lacks. Read it before the pixel directions: those are projections of it and change sign between views.
-  - `--sil-legacy --tag X --eval-only` re-scores with the pre-009 silhouette, for comparison only.
+- **Edges cannot show that a part is missing or that the model ends too early.** The `3D:` lines at the end of `fit.log` can: size and coverage, in world metres (section 1b). Read them before the pixel directions, which are projections of the same error and change sign between views.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
 - **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`view_budget.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
-- **Pass threshold, per frame: edge error ≤ 4 px AND silhouette IoU ≥ 0.9.**
+- **Pass threshold, per frame: edge error ≤ 4 px.** With your own masks (`--sil-dir DIR/<frame>.png`, white = the object) also IoU ≥ 0.9 between the model's outline and the mask. No outline is made from the cloud: on a sparse one it cannot tell a right model from one that lacks a quarter.
 - **Whole model: the photo lines must prefer this position.** On tiles, planks or leaves some photo edge is always within 4 px, so a
   small distance alone proves nothing. `pf_fit.py` also scores copies of the model moved 8–24 px aside along its own edge
   directions (`displaced.py`; table `_displaced` in `metrics.json`). The whole model passes at p ≤ 0.05, else exit 1. A part that
   does not is named in the log: look at it in the overlay. A `metrics.json` without the table is "not run", never PASS: score again
   with `--eval-only` ([docs/research/honest-checks.md](../../../docs/research/honest-checks.md)).
-- Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = model silhouette, magenta = cloud silhouette. Without a usable cloud, give your own masks with `--sil-dir`.
-- **Read the `why:` lines before a refit.** `fit.log` and the stage failure line say which limit failed per frame, the model-vs-photo silhouette offsets (top/bottom/left/right px, + = the model reaches past it) and a direction when it is systematic (too tall, too wide, shifted). An empty photo-side silhouette, or edges that pass while IoU fails, point at the mask, not the model. Fit scores `model.py` + `params.json`, not the Blender shell. After a parameter edit, `--eval-only` (no `--tag`) re-scores into `metrics.json`. Write `--out-dir` to `work/planefit/<id>` or inside the building folder: the factory reads only those ([docs/research/shell-fit-and-infill-support.md](../../../docs/research/shell-fit-and-infill-support.md)).
+- Tool: `pf_fit.py` (format: references/model-format.md). It prints `BOUND` for parameters that end on a bound. Overlays: green ≤ 2 px, yellow ≤ 4, red > 4; yellow outline = the model, magenta = the mask.
+- **Read the `why:` lines before a refit.** `fit.log` and the stage failure line say which limit failed per frame. With masks they add the offset of each side (top/bottom/left/right px, + = the model reaches past the mask) and a direction when it is systematic (too tall, too wide, shifted). An empty mask, or edges that pass while IoU fails, point at the mask, not the model. Fit scores `model.py` + `params.json`, not the Blender shell. After a parameter edit, `--eval-only` (no `--tag`) re-scores into `metrics.json`. Write `--out-dir` to `work/planefit/<id>` or inside the building folder: the factory reads only those.
 - **Bound-hit warning:** if any parameter (overhang, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
-- **Stale cache:** whenever the outline changes or grows, **delete the cached scoring silhouette** and recompute it with the height cut-off relative to the building's local ground. Otherwise scores lie.
 - Ignore shadows, stains and lighting; they never become geometry or asymmetry. Symmetric parameters are always tied; an asymmetry needs a photo reason in `ASYMMETRIC`.
 - Stage 1 builds the shell from `params.json`. Never retype a number.
 
@@ -177,5 +173,4 @@ Update `HANDOFF.md`: locked parameters and why, current outline file, exact next
 ## Pitfalls
 - Walls fitted to eave lines; roof pitch from a single oblique view.
 - Using the lowest cloud points as ground.
-- Reusing a stale silhouette after the footprint changed.
 - Photos tagged to the wrong side because orientation was guessed from shadows.

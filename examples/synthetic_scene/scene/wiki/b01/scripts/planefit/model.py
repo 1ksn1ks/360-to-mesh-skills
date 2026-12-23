@@ -23,7 +23,6 @@ PARAMS = [  # (name, init, lo, hi)
 ]
 GROUP_W = {"ground": 0.0, "roof_wall": 0.6}
 NO_SCORE_GROUPS = {"ground", "roof_wall"}
-SIL_Z0 = ZG + 0.3
 
 
 def part_of(name):

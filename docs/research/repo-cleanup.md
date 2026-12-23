@@ -141,8 +141,8 @@ their known-bad cases back. The last two are still open:
 - a gap under 0.10 m
 - a whole object that stands above the terrain or is buried in it (the fit against the photos can still refuse its height)
 - a step inside the outline, such as one roof half too high. The line check found it with 12 or more cameras (synthetic)
-- an open front that the model closes. The rule stays in `support.py`, but the opening boxes it reads (`scripts/opening_dets.json`)
-  came from `facade_scout`, which was off in the template. The two-photo rule reads `raw/photo_index.json`, as it did then
+- an open front that the model closes. The rule read boxes from `facade_scout`, which was off in the template, and went with
+  [spec 023](023-universal-sil-coverage.md)
 
 ### Tests
 

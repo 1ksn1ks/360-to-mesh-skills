@@ -351,7 +351,7 @@ def test_known_bad_no_cloud_is_not_a_pass():
     with tempfile.TemporaryDirectory() as tmp:
         b = scene_folder(tmp, n=4)
         rec = Path(tmp) / "raw" / "reconstruction"
-        must(ag.support_paths(b)["points"] is None and "no point cloud" in ag.cover_input_problem(b), "no cloud")
+        must(ag.mesh_check_files(b)["points"] is None and "no point cloud" in ag.cover_input_problem(b), "no cloud")
         rep = gate(b)
         must(rep["infra_errors"] and not rep["ok"] and rep["checks"]["mesh_check"] is None, rep["checks"])
         must(any(m.startswith("infra_error: photo coverage not run") for m in rep["missing"]), rep["missing"])
@@ -375,7 +375,7 @@ def test_known_bad_no_cloud_is_not_a_pass():
         write_ply(rec / "points.ply", surface(BLOCK)[:0])
         must("has no points" in ag.cover_input_problem(b), "an empty cloud")
         write_ply(rec / "points.ply", surface(BLOCK))                        # the format the reconstruction step writes
-        must(ag.cover_input_problem(b) is None and ag.support_paths(b)["points"], "a .ply cloud was not found")
+        must(ag.cover_input_problem(b) is None and ag.mesh_check_files(b)["points"], "a .ply cloud was not found")
         rep = gate(b, seen=seen)
         must(not rep["infra_errors"] and rep["checks"]["mesh_check"] is True and seen["cover"] is True, rep["missing"])
         ok, line = check("mesh", {"name": "s1"}, 0)
