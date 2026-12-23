@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""mesh_check.py - game-ready geometry + builder-logic check, run INSIDE Blender:
+"""mesh_check.py - game-ready geometry, what holds every part, and photo coverage. Run INSIDE Blender:
 
     blender -b FILE.blend --python mesh_check.py -- [--max-tris 15000] [--collection NAME]
                                                      [--open-prefix card_,leaf,decal,plane_] [--json OUT.json]
                                                      [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
-                                                     [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
-                                                     [--helper-pattern '(^|_)qa(_|$)']
-                                                     [--support [--bases PATH] [--frames PATH] [--points PATH]
-                                                      [--card structure.json] [--fit work/planefit/b01] [--early]
+                                                     [--helper-pattern '(^|_)qa(_|$)'] [--no-logic]
+                                                     [--parts wiki/b04/PARTS.md] [--ground PATH | --ground-z Z]
+                                                     [--support [--frames PATH] [--points PATH] [--region region.json]
+                                                      [--fit work/planefit/b04] [--early]
                                                       [--evidence [--openings PATH] [--index PATH]]]
-                                                     [--ridge-m 0.02 --pitch-deg 1.5 --level-deg 1.0 --overhang-m 0.05
-                                                      --peak-m 0.05 --gap-m 0.05 --stretch-m 1.5 --overlap-m 0.05
-                                                      --mirror-m 0.05 --pipe-m 0.15]
 
 Which objects count
   * meshes are checked AFTER modifiers (evaluated depsgraph): booleans, arrays, mirrors, bevels count as rendered
@@ -25,6 +22,8 @@ Geometry rules
   * solid meshes: zero non-manifold edges (nm 0) and closed
   * open card/plane meshes (name starts with one of --open-prefix, or custom property "open_card" = 1):
     boundary edges are allowed, but no stray (wire) edges, no edges shared by > 2 faces, no loose verts
+  * inside_out: a closed solid mesh with faces whose normal points inward (compared with Blender's own
+    Recalculate Outside on a copy), with the object's name and the count. save_new.py turns them outward on save.
 
 Scene bleed (one building per file)
   * --other-ids: FAIL if a mesh anywhere in the file is named after ANOTHER building (b02_wall, B02.roof, b02 ... in
@@ -35,46 +34,44 @@ Scene bleed (one building per file)
   * --outlier-m M (0 = off): FAIL if a checked mesh lies entirely more than M metres from the median centre of the
     checked meshes (a part left over from another building or dropped far away); needs >= 3 meshes
 
-Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real modelling error)
-  * floating parts: a mesh whose lowest point is more than --float-m (0.15 m) above the ground (--ground-z, else the
-    lowest checked point) and that is not connected, through meshes within --touch-m (0.10 m) of each other, to
-    anything that reaches the ground
-  * photo checks (--support, support.py): structure in the photos that the silhouette misses; with --evidence, a detail
-    seen in fewer than two photos. Photo cover runs only with --frames and --points (.ply or .npz); when it did not run,
-    a NOTE line says so and the artifact gate reports it.
-    Cover fails only when --card or --bases says which points are the object's; else it is a NOTE.
+What holds a part, for any object (docs/research/022-universal-contact-region.md; skip these and the next with --no-logic)
+  * --parts: every piece of a part sits on a row that its `held by` cell names (parts_gate.py), and every named row is
+    reached. FAIL: a gap over 2 cm, a contact at one spot, a part that sinks more than 1/10 into its holder. A part that is
+    set into its holder (the cell says `in <row>`) may be as deep as it likes, but something of it must show. An organic row
+    counts as one piece.
+  * without --parts any neighbour may hold a piece, set in or not, and every piece must be joined to one that stands on the
+    ground.
+  * --ground (terrain/dem.npz or ground.json) or --ground-z: what the ground holds stands on it to 5 cm, and nothing else
+    is more than 1/10 under it. Without them a NOTE says that heights were not checked.
+
+Photos (--support)
+  * coverage (sil_ref.Region): the object's cloud points, chosen by --region, that the model does not cover. A NOTE says
+    when it did not run; the artifact gate reports that.
+  * --evidence (support.py): a detail seen in fewer than two photos.
   * .blend against fit (--fit, fit_distance.py): the fitted edges that the photos place must be edges of the .blend.
-    --early (a later stage still adds geometry): cover and this rule are NOTE lines.
-  * gutters on the wrong edge: an object named *gutter* must hang at the LOW edge (eave) of the sloped roof face
-    nearest to it (objects named *roof* or using a *roof* material; faces up to 60 deg steep), not at its top edge
-    or ridge. Flat roofs (< 0.3 m rise over the face) are skipped.
-  * missing textures: an image used in the file that is an external file, not packed, and not on disk
-  * roofs, walls and volumes (roof_logic.py, same switch): ridge (both roof planes end on one ridge line), pitch
-    (one pitch per ridge), level (ridges, walls, caps/copings level and plumb), eave (equal overhang beyond the
-    outermost support), gable (apex under the ridge, rakes tight under the roof, nothing through it), stretch (no
-    part dragged far out of the footprint), overlap (annex volumes do not pass into the main volume), mirror (handed
-    _L/_R pairs, mirror_of, and the two gables of a ridge alike), downpipe (reaches the ground and a gutter).
-  * inside_out: a closed solid mesh with faces whose normal points inward (compared with Blender's own
-    Recalculate Outside on a copy), with the object's name and the count. save_new.py turns them outward on save.
-    A deliberate exception is a custom property on the object: logic_exempt = "rule: reason" (printed, never silent).
+  * --early (a later stage still adds geometry): coverage, the fit and a holder that is not built yet are NOTE lines.
+Missing textures: an image used in the file that is an external file, not packed, and not on disk.
 Exit code 0 = pass, 1 = fail, 2 = usage error (unknown collection). Usable in scripts and CI.
 """
 import json
 import os
 import re
-import statistics
 import sys
 
-LOGIC_OPTS = ("ridge_m", "pitch_deg", "level_deg", "overhang_m", "peak_m", "gap_m", "stretch_m", "overlap_m",
-              "mirror_m", "pipe_m")
+import numpy as np
+
+_SKILLS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+for _name in ("360-build-factory", "360-outline-fit", "360-staged-modelling"):
+    if os.path.join(_SKILLS, _name, "scripts") not in sys.path:
+        sys.path.insert(0, os.path.join(_SKILLS, _name, "scripts"))
 
 
 def parse(argv):
     args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
-            "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {},
-            "support": False, "bases": None, "frames": None, "points": None,
-            "openings": None, "index": None, "evidence": False, "card": None, "fit": [], "early": False}
+            "helper_pattern": r"(^|_)qa(_|$)", "parts": None, "ground": None,
+            "support": False, "frames": None, "points": None, "region": None,
+            "openings": None, "index": None, "evidence": False, "fit": [], "early": False}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -97,24 +94,22 @@ def parse(argv):
                 args["outlier_m"] = float(val); i += 2
             elif key == "--ground-z":
                 args["ground_z"] = float(val); i += 2
-            elif key == "--float-m":
-                args["float_m"] = float(val); i += 2
-            elif key == "--touch-m":
-                args["touch_m"] = float(val); i += 2
+            elif key == "--ground":
+                args["ground"] = val; i += 2
+            elif key == "--parts":
+                args["parts"] = val; i += 2
             elif key == "--helper-pattern":
                 args["helper_pattern"] = val; i += 2
             elif key == "--no-logic":
                 args["logic"] = False; i += 1
             elif key == "--support":
                 args["support"] = True; i += 1
-            elif key == "--bases":
-                args["bases"] = val; i += 2
             elif key == "--frames":
                 args["frames"] = val; i += 2
             elif key == "--points":
                 args["points"] = val; i += 2
-            elif key == "--card":
-                args["card"] = val; i += 2
+            elif key == "--region":
+                args["region"] = val; i += 2
             elif key == "--fit":
                 args["fit"].append(val); i += 2
             elif key == "--early":
@@ -125,8 +120,6 @@ def parse(argv):
                 args["index"] = val; i += 2
             elif key == "--evidence":
                 args["evidence"] = True; i += 1
-            elif key.startswith("--") and key[2:].replace("-", "_") in LOGIC_OPTS:
-                args["roof"][key[2:].replace("-", "_")] = float(val); i += 2
             else:
                 i += 1
     return args
@@ -186,124 +179,372 @@ def missing_images(bpy):
     return out
 
 
-class Geo:
-    """world-space triangles of one evaluated mesh object."""
-
-    def __init__(self, name, verts, tris):
-        from mathutils.bvhtree import BVHTree
-        self.name, self.verts, self.tris = name, verts, tris
-        self.lo = [min(v[k] for v in verts) for k in range(3)]
-        self.hi = [max(v[k] for v in verts) for k in range(3)]
-        self.tree = BVHTree.FromPolygons(verts, tris, epsilon=0.0)
-
-    def center(self):
-        return [(a + b) / 2 for a, b in zip(self.lo, self.hi)]
-
-    def gap(self, other):
-        """distance between the two bounding boxes (0 if they overlap)."""
-        d = [max(0.0, other.lo[k] - self.hi[k], self.lo[k] - other.hi[k]) for k in range(3)]
-        return sum(x * x for x in d) ** 0.5
+# ----------------------------------------------------------------------------- contact: what holds a part
+# docs/research/022-universal-contact-region.md has the source of every number. numpy only: this runs in Blender.
+GAP, GROUND = 0.02, 0.05                 # m: two surfaces meet; a part stands on the ground
+SPOT, REST = 1 / 8, 0.10                 # one spot: contact area at a quarter of the distance; share of a resting part inside
+_k = np.arange(32) + 0.5
+_a, _z = np.pi * (1 + 5 ** 0.5) * _k + 0.7, 1 - _k / 16
+RAYS = np.stack([np.cos(_a) * np.sqrt(1 - _z ** 2), np.sin(_a) * np.sqrt(1 - _z ** 2), _z], 1)    # 32, evenly spread
 
 
-def touching(a, b, tol, cap=4000):
-    if a.gap(b) > tol:
-        return False
-    if a.tree.overlap(b.tree):
-        return True
-    for p, q in ((a, b), (b, a)):
-        step = max(1, len(p.verts) // cap)
-        for v in p.verts[::step]:
-            hit = q.tree.find_nearest(v, tol)
-            if hit[0] is not None:
-                return True
-    return False
+def triangles(verts, tris):
+    """world corners (k x 3 x 3) of the triangles that have an area."""
+    T = np.asarray(verts, float)[np.asarray(tris, int).reshape(-1, 3)]
+    return T[np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) > 1e-8]
 
 
-def floating_parts(geos, ground, float_m, touch_m, touch=None):
-    """names of meshes that are neither near the ground nor connected (via touching meshes) to one that is.
-
-    A contact graph rooted at the grounded parts: contact on any side counts (a frame seated sideways into a
-    pocket reveal joins through its wall), a part with no path of contacts to the ground floats. `touch(a, b, tol)`
-    defaults to the BVH test `touching`; tests pass a numpy one (docs/research/shell-fit-and-infill-support.md)."""
-    touching_fn = touch or touching
-    grounded = [g for g in geos if g.lo[2] <= ground + float_m]
-    reached = {g.name for g in grounded}
-    todo = list(grounded)
-    rest = [g for g in geos if g.name not in reached]
-    while todo and rest:
-        cur = todo.pop()
-        nxt = []
-        for g in rest:
-            if touching_fn(cur, g, touch_m):
-                reached.add(g.name)
-                todo.append(g)
-            else:
-                nxt.append(g)
-        rest = nxt
-    return [(g.name, g.lo[2] - ground) for g in rest]
+def cut(X, n, N, d):
+    """Convex polygons X (m x k x 3, of each the first n corners count) cut back to N . x <= d. -> (X, n)"""
+    k = X.shape[1]
+    i = np.arange(k)[None]
+    s = np.einsum("ijk,ik->ij", X, N) - d[:, None]
+    nxt = (i + 1) % n[:, None]
+    Y, t = np.take_along_axis(X, nxt[..., None], 1), np.take_along_axis(s, nxt, 1)
+    ok = i < n[:, None]
+    cross = ok & ((s <= 0) != (t <= 0))
+    r = np.divide(s, s - t, out=np.zeros_like(s), where=cross)
+    P = np.stack([X + r[..., None] * (Y - X), Y], 2).reshape(len(X), 2 * k, 3)      # the crossing, the next corner
+    use = np.stack([cross, ok & (t <= 0)], 2).reshape(len(X), 2 * k)
+    n = use.sum(1)
+    order = np.argsort(~use, axis=1, kind="stable")[:, :max(1, n.max())]
+    return np.take_along_axis(P, order[..., None], 1), n
 
 
-def roof_region(roof, tri_index, max_angle_deg=10.0):
-    """z-range of the planar region (normals within max_angle) around one upward-facing roof triangle."""
-    import math
-    from mathutils import Vector
-    vs, ts = roof.verts, roof.up_tris
-    normals = [(Vector(vs[t[1]]) - Vector(vs[t[0]])).cross(Vector(vs[t[2]]) - Vector(vs[t[0]])).normalized() for t in ts]
-    edge_map = {}
-    for i, t in enumerate(ts):
-        for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            edge_map.setdefault(tuple(sorted(e)), []).append(i)
-    cos_max = math.cos(math.radians(max_angle_deg))
-    seen, stack = {tri_index}, [tri_index]
-    while stack:
-        i = stack.pop()
-        t = ts[i]
-        for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            for j in edge_map.get(tuple(sorted(e)), []):
-                if j not in seen and normals[j].dot(normals[tri_index]) >= cos_max:
-                    seen.add(j)
-                    stack.append(j)
-    zs = [vs[k][2] for i in seen for k in ts[i]]
-    return min(zs), max(zs)
+def patch(A, B, gap):
+    """Corners of the part of surface A (triangles) that lies within gap of surface B. None: they do not meet.
+    Every triangle of A is cut by the planes around each near triangle of B, moved out by gap: exact, no samples."""
+    lo, hi = B.min(1) - gap, B.max(1) + gap
+    A = A[((A.min(1) <= hi.max(0)) & (A.max(1) >= lo.min(0))).all(1)]
+    keep = ((lo <= A.max((0, 1))) & (hi >= A.min((0, 1)))).all(1) if len(A) else np.zeros(len(B), bool)
+    B, lo, hi = B[keep], lo[keep], hi[keep]
+    out, step = [np.zeros((0, 3))], max(1, 400000 // max(1, len(B)))
+    for c in range(0, len(A) if len(B) else 0, step):
+        a = A[c:c + step]
+        i, j = np.nonzero(((a.min(1)[:, None] <= hi) & (a.max(1)[:, None] >= lo)).all(2))
+        X, Q, n = a[i], B[j], np.full(len(i), 3)
+        N = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0])
+        sides = [np.cross(Q[:, (k + 1) % 3] - Q[:, k], N) for k in range(3)]
+        box = [np.tile(u, (len(Q), 1)) for u in np.concatenate([np.eye(3), -np.eye(3)])]    # ends the long mitres
+        live = np.arange(len(X))
+        for u in [N, -N] + sides + box:
+            if not len(live):
+                break
+            u = u[live] / (np.linalg.norm(u[live], axis=1)[:, None] + 1e-15)
+            X, n = cut(X, n, u, np.einsum("ijk,ik->ij", Q[live], u).max(1) + gap)
+            X, n, live = X[n > 0], n[n > 0], live[n > 0]
+        if len(live):
+            out.append(X[np.arange(X.shape[1])[None] < n[:, None]])
+    return np.concatenate(out)
 
 
-def gutter_problems(bpy, geos):
-    """gutters that sit nearer the top edge of their roof face than its low (eave) edge."""
-    from mathutils.bvhtree import BVHTree
-    from mathutils import Vector
-    roofs = []
-    for g in geos:
-        ob = bpy.data.objects[g.name]
-        mats = " ".join(s.material.name for s in ob.material_slots if s.material).lower()
-        if "roof" in g.name.lower() or "roof" in mats:
-            up = []
-            for t in g.tris:
-                n = (Vector(g.verts[t[1]]) - Vector(g.verts[t[0]])).cross(Vector(g.verts[t[2]]) - Vector(g.verts[t[0]]))
-                if n.length > 1e-12 and n.normalized().z > 0.5:       # roof surface (slope <= 60 deg), not the
-                    up.append(t)                                       # near-vertical edge faces of a thick slab
-            if up:
-                g.up_tris = up
-                g.up_tree = BVHTree.FromPolygons(g.verts, up, epsilon=0.0)
-                roofs.append(g)
-    out = []
-    for g in geos:
-        if "gutter" not in g.name.lower() or g in roofs or not roofs:
-            continue
-        c = Vector(g.center())
-        best = None
-        for r in roofs:
-            loc, _n, idx, dist = r.up_tree.find_nearest(c)
-            if loc is not None and (best is None or dist < best[2]):
-                best = (r, idx, dist)
-        if best is None or best[2] > 3.0:
-            continue
-        zlo, zhi = roof_region(best[0], best[1])
-        if zhi - zlo < 0.3:                                   # flat roof: no "low edge" to test
-            continue
-        if abs(c.z - zhi) < abs(c.z - zlo):
-            out.append(f"{g.name}: gutter at z {c.z:.2f} sits at the TOP edge of roof face '{best[0].name}' "
-                       f"(face rises {zlo:.2f} -> {zhi:.2f}); gutters hang at the low eave edge")
+def area(P):
+    """Area (m2) of the outline of a set of points, in the plane in which they spread most."""
+    if not len(P):
+        return 0.0
+    q, a = P - P.mean(0), np.arange(32) * np.pi / 16
+    q = q @ np.linalg.eigh(q.T @ q)[1][:, 1:]
+    h = (q @ np.array([np.cos(a), np.sin(a)])).max(0)                # 32 tangents around it
+    return float(h @ (np.roll(h, 1) + np.roll(h, -1) - 2 * np.cos(a[1]) * h) / (2 * np.sin(a[1])))
+
+
+def way_out(P, T):
+    """For every point the shortest way out of the solid T (m); 0 = in some direction nothing is in the way.
+    A ray that leaves the solid counts +1, one that enters -1: shells that overlap are one solid, a hollow wall with a
+    hole is open, and the air of a room is not inside its walls."""
+    out, e, f = np.zeros(len(P)), T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
+    step = max(1, 60000 // max(1, len(T)))
+    for c in range(0, len(P), step):
+        k = np.arange(c, min(len(P), c + step))
+        best = np.full(len(k), np.inf)
+        s = P[k][:, None] - T[None, :, 0]
+        q = np.cross(s, e[None])
+        far = np.einsum("ijk,jk->ij", q, f)
+        for d in RAYS:                                               # Moeller-Trumbore
+            h = np.cross(d, f)
+            a = np.einsum("jk,jk->j", e, h)
+            a = np.where(np.abs(a) < 1e-12, np.nan, a)
+            with np.errstate(invalid="ignore"):
+                u, v, t = np.einsum("ijk,jk->ij", s, h) / a, q @ d / a, far / a
+                hit = (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9)
+            sign = np.where(hit, -np.sign(np.nan_to_num(a)), 0.0)
+            m = sign.sum(1) > 0
+            k, best, s, q, far, sign, t, hit = (x[m] for x in (k, best, s, q, far, sign, t, hit))
+            if not len(k):
+                break
+            t = np.where(hit, t, np.inf)
+            order = np.argsort(t, 1)[:, :int(hit.sum(1).max())]
+            left = sign.sum(1)[:, None] - np.cumsum(np.take_along_axis(sign, order, 1), 1)
+            best = np.minimum(best, np.take_along_axis(t, order, 1)[np.arange(len(k)), np.argmax(left <= 0, 1)])
+        out[k] = best
     return out
+
+
+class Solid:
+    """one connected piece of a part, or everything a PARTS.md row holds."""
+    tol = GAP
+
+    def __init__(self, T):
+        self.T, self.V = T, np.unique(T.reshape(-1, 3).round(4), axis=0)
+        self.lo, self.hi = self.V.min(0), self.V.max(0)
+        w = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+        C = T.mean(1)
+        mid = (C * w[:, None]).sum(0) / w.sum()
+        X, W = np.concatenate([T.reshape(-1, 3), C]) - mid, np.concatenate([np.repeat(w / 12, 3), w * 0.75])
+        self.axes = np.concatenate([np.linalg.eigh((X * W[:, None]).T @ X)[1].T, [[0, 0, 1.0]]])   # its own axes
+
+    def spots(self, n=500):
+        """points spread evenly over the surface."""
+        k, area = np.arange(n) + 0.5, np.linalg.norm(np.cross(self.T[:, 1] - self.T[:, 0], self.T[:, 2] - self.T[:, 0]), axis=1)
+        t = self.T[np.minimum(np.searchsorted(np.cumsum(area), k / n * area.sum()), len(area) - 1)]
+        u = np.stack([k * 0.7549 % 1, k * 0.5698 % 1], 1)                               # an even sequence in the unit square
+        u = np.where(u.sum(1, keepdims=True) > 1, 1 - u, u)
+        return t[:, 0] + u[:, :1] * (t[:, 1] - t[:, 0]) + u[:, 1:] * (t[:, 2] - t[:, 0])
+
+    def deep(self, P):
+        """points more than tol inside."""
+        out = ((P > self.lo + self.tol) & (P < self.hi - self.tol)).all(1)
+        out[out] = way_out(P[out], self.T) > self.tol
+        return out
+
+
+class Ground:
+    """the terrain under one part, as its holder: a surface, and everything below it."""
+    tol = GROUND
+
+    def __init__(self, z, p):
+        n = [2 if not z.cell else int(np.ceil((p.hi[k] - p.lo[k] + 2) / z.cell)) + 1 for k in (0, 1)]
+        x, y = np.meshgrid(*(np.linspace(p.lo[k] - 1, p.hi[k] + 1, n[k]) for k in (0, 1)), indexing="ij")
+        V = np.stack([x, y, z(x, y)], -1)
+        a, b, c, d = V[:-1, :-1], V[1:, :-1], V[1:, 1:], V[:-1, 1:]
+        T = np.concatenate([np.stack(t, 2).reshape(-1, 3, 3) for t in ((a, b, c), (a, c, d))])
+        self.T, self.z = T[np.isfinite(T).all((1, 2))], z
+
+    def above(self, P):
+        return P[:, 2] - self.z(P[:, 0], P[:, 1])
+
+    def deep(self, P):
+        return self.above(P) < -self.tol
+
+
+def hidden(p, h):
+    """(length of p that no longer shows outside h, whole length), along the axis of p, or the vertical, that loses the
+    largest share."""
+    best, inside = (0.0, 1.0), h.deep(p.V)
+    if not inside.any():
+        return best
+    rim = patch(p.T, h.T, 1e-3)                                      # where p goes in
+    see = np.concatenate([p.V[~inside], rim[~h.deep(rim)]])
+    for u in p.axes:
+        own = float(np.ptp(p.V @ u))
+        lost = own - float(np.ptp(see @ u)) if len(see) else own
+        if own > 1e-6 and lost / own > best[0] / best[1]:
+            best = (lost, own)
+    return best
+
+
+def joint(p, h, set_in=False):
+    """How p sits on its holder h -> ("ok" | "gap" | "spot" | "sunk" | "gone", where or how deep, length of p). Nobody sees the
+    end of a part that is set in, so how deep it goes is free: it is wrong only when it is gone. One spot: at a corner both
+    surfaces run away from the contact, so a quarter of the distance leaves 1/16 of the area. It leaves 1/4 at an edge, under a
+    ball and at the end of a rod, and all of it on a face."""
+    if h.deep(p.V).all() and h.deep(p.spots()).all():
+        return "gone", 0.0, 0.0
+    lost, own = (0.0, 1.0) if set_in else hidden(p, h)
+    if lost > max(h.tol, REST * own):
+        return "sunk", lost, own
+    a, b = patch(p.T, h.T, h.tol), patch(h.T, p.T, h.tol)
+    if not len(a) and not len(b):
+        return "gap", 0.0, 0.0
+    if all(area(x) < SPOT * area(patch(s, t, 4 * h.tol)) for x, s, t in ((a, p.T, h.T), (b, h.T, p.T))):
+        return "spot", np.concatenate([a, b]).mean(0), 0.0
+    return "ok", 0.0, 0.0
+
+
+def apart(p, h):
+    """distance between two parts that do not meet (m, to about 1 cm)."""
+    a, b = 0.0, 2 * h.tol
+    while not len(patch(p.T, h.T, b)) and b < 1000:
+        a, b = b, 2 * b
+    while b - a > 0.01:
+        m = (a + b) / 2
+        a, b = (a, m) if len(patch(p.T, h.T, m)) else (m, b)
+    return b
+
+
+def hang(p, g):
+    """how far the lowest level of p is above the ground at its worst place (m)."""
+    E = np.concatenate([p.T[:, [0, 1]], p.T[:, [1, 2]], p.T[:, [2, 0]]])
+    E = E[(E[:, :, 2] <= p.lo[2] + GAP).all(1)]
+    w = np.linspace(0, 1, 9)[None, :, None]
+    base = (E[:, :1] * (1 - w) + E[:, 1:] * w).reshape(-1, 3) if len(E) else p.V[p.V[:, 2] <= p.lo[2] + GAP]
+    up = g.above(base)
+    return float(np.nanmax(up)) if np.isfinite(up).any() else 0.0
+
+
+def joined(items):
+    """Group number of every triangle set: sets whose surfaces come within GAP of each other are one group."""
+    lo, hi = np.array([t.min((0, 1)) for t in items]), np.array([t.max((0, 1)) for t in items])
+    up = np.arange(len(items))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    for i in range(len(items)):
+        for j in np.nonzero((lo[i + 1:] <= hi[i] + GAP).all(1) & (hi[i + 1:] >= lo[i] - GAP).all(1))[0] + i + 1:
+            if root(i) != root(j) and (len(patch(items[i], items[j], GAP)) or len(patch(items[j], items[i], GAP))):
+                up[root(j)] = root(i)
+    return np.unique([root(i) for i in range(len(items))], return_inverse=True)[1].reshape(-1)
+
+
+def pieces(T):
+    """The separate pieces of one mesh: faces that share a corner (to 1 mm), and shells that touch. A shell that lies inside
+    another one is the inner skin of a hollow part: it belongs to that part, and its faces are turned to the hollow."""
+    V, F = np.unique(T.reshape(-1, 3).round(3), axis=0, return_inverse=True)
+    F = F.reshape(-1, 3)
+    lab = np.arange(len(V))
+    while True:
+        new = lab.copy()
+        np.minimum.at(new, F.ravel(), np.repeat(lab[F].min(1), 3))
+        new = new[new]
+        if (new == lab).all():
+            break
+        lab = new
+    shell = np.unique(lab[F[:, 0]], return_inverse=True)[1].reshape(-1)
+    shells = [T[shell == s] for s in range(shell.max() + 1)]
+    group, X = joined(shells), [t - t.mean((0, 1)) for t in shells]
+    vol = np.array([np.einsum("ij,ij->", x[:, 0], np.cross(x[:, 1], x[:, 2])) for x in X])
+    shells = [t if v >= 0 else t[:, ::-1] for t, v in zip(shells, vol)]                         # faces outward
+    lo, hi, vol, skins = np.array([t.min((0, 1)) for t in shells]), np.array([t.max((0, 1)) for t in shells]), abs(vol), {}
+    for i, t in enumerate(shells):
+        near = np.nonzero((lo <= lo[i] + GAP).all(1) & (hi >= hi[i] - GAP).all(1) & (vol > vol[i] * 1.001))[0]
+        around = [j for j in near if (way_out(t[::len(t) // 50 + 1].mean(1), shells[j]) > 0).mean() > 0.5]
+        if len(around) % 2:
+            skins[i] = min(around, key=vol.__getitem__)
+    for i, j in skins.items():
+        group[group == group[i]] = group[j]
+    return [np.concatenate([t[:, ::-1] if k in skins else t for k, t in enumerate(shells) if group[k] == g])
+            for g in np.unique(group)]
+
+
+def faults(who, seats):
+    """What is wrong with how one piece sits: seats [(holder, joint(...))]. One good seat excuses the others at one spot."""
+    out = [f"contact: nothing of {who} shows: it is inside {holder}" for holder, (what, _a, _b) in seats if what == "gone"]
+    out += [f"contact: {a:.2f} m of the {b:.2f} m of {who} is inside {holder}: move it out, or write `in <row>` under `held by` "
+            "when the photos show it set in" for holder, (what, a, b) in seats if what == "sunk"]
+    if not any(seat[0] == "ok" for _h, seat in seats):
+        out += ["contact: {} touches {} at one spot only: {:.2f}, {:.2f}, {:.2f}".format(who, holder, *at)
+                for holder, (what, at, _b) in seats if what == "spot"]
+    return out
+
+
+def _who(n, p, alone):
+    return f"'{n}'" if alone else "a piece of '{}' ({:.2f} x {:.2f} x {:.2f} m at {:.1f}, {:.1f}, {:.1f})".format(
+        n, *(p.hi - p.lo), *((p.lo + p.hi) / 2))
+
+
+def by_table(parts, held, ground=None, early=False):
+    """(failures, notes) with a PARTS.md: every piece sits on one of its holders, and every holder that a row names holds
+    one of the row's pieces."""
+    fails, notes, solid, table = [], [], {}, {}
+    for n, lumps in parts.items():
+        if n not in held:
+            fails.append(f"contact: '{n}' has no PARTS.md row that says what holds it")
+            continue
+        (row, named), links, sure = held[n], [], True                # sure: every holder can be measured
+        for h, set_in, objs in named:
+            have = [p.T for o in objs if o != n for p in parts.get(o, ())]
+            holder = "the ground" if h == "ground" else f"'{h}'"
+            if have and h not in solid:
+                solid[h] = Solid(np.concatenate(have))
+            if have or (h == "ground" and ground is not None):
+                links.append((holder, solid.get(h), set_in))
+                continue
+            sure = False
+            if h != "ground":
+                (notes if early else fails).append(f"contact: '{n}' is held by {holder}, which has no object in the model")
+        names, asked, met, off = table.setdefault(row, ([], [], set(), []))
+        names.append(n)
+        asked += [holder for holder, _h, _s in links if holder not in asked]
+        away = []
+        for p in lumps:
+            who, land = _who(n, p, len(lumps) == 1), Ground(ground, p) if ground is not None else None
+            seats = [(holder, joint(p, h or land, set_in)) for holder, h, set_in in links]
+            on = {holder for holder, seat in seats if seat[0] != "gap"}
+            fails += faults(who, seats)
+            met |= on
+            if seats and sure and not on:
+                away.append(min((apart(p, h or land), holder, who) for holder, h, _s in links))
+            if land is None:
+                continue
+            if "the ground" in on and hang(p, land) > GROUND:
+                fails.append(f"contact: {who} hangs: its lowest level is up to {hang(p, land):.2f} m above the ground")
+            if all(h for _h, h, _s in links):                        # the ground does not hold it
+                lost, own = hidden(p, land)
+                if lost > max(GROUND, REST * own):
+                    fails += faults(who, [("the ground", ("sunk", lost, own))])
+        if away:
+            off += away
+            fails.append("contact: {2} is {0:.2f} m from {1}, which should hold it".format(*min(away))
+                         + (f" ({len(away)} of its {len(lumps)} pieces are loose)" if len(lumps) > 1 else ""))
+    for names, asked, met, off in table.values():
+        if not off:                                                  # a loose piece explains it already
+            (notes if early else fails).extend(
+                f"contact: {', '.join(map(repr, names))} should also be held by {holder}, but nothing touches it"
+                for holder in asked if holder not in met)
+    return fails, notes
+
+
+def by_neighbour(parts, ground=None):
+    """failures without a PARTS.md. Any neighbour may hold a piece, and nothing says whether it is set into that neighbour or
+    into the ground, so it may be. Every piece is joined, neighbour by neighbour, to one that stands on the ground (without a
+    ground: on the model's lowest level)."""
+    every, fails = [(n, p) for n, lumps in parts.items() for p in lumps], []
+    if not every:
+        return fails
+    low, group = min(p.lo[2] for _n, p in every), joined([p.T for _n, p in every])
+    stands = [p.lo[2] <= low + GROUND if ground is None else
+              bool(np.nanmin(np.append(Ground(ground, p).above(p.V), np.inf)) <= GROUND) for _n, p in every]
+    for i, (n, p) in enumerate(every):
+        if stands[i] and ground is None:
+            continue
+        seats = [("the ground", joint(p, Ground(ground, p), True))] if stands[i] else []
+        for j in np.nonzero(group == group[i])[0]:
+            if seats and seats[-1][1][0] in ("ok", "gone"):
+                break
+            m, q = every[j]
+            if j != i and (q.lo <= p.hi + GAP).all() and (q.hi >= p.lo - GAP).all():
+                seats.append((f"'{m}'", joint(p, q, True)))
+        if seats and seats[-1][1][0] != "ok":
+            fails += faults(_who(n, p, len(parts[n]) == 1), seats)
+    for g in range(group.max() + 1):
+        mine = np.nonzero(group == g)[0]
+        if any(stands[i] for i in mine):
+            continue
+        lo, hi = np.min([every[i][1].lo for i in mine], 0), np.max([every[i][1].hi for i in mine], 0)
+        fails.append("contact: nothing joins {} to the ground: {:.2f} x {:.2f} x {:.2f} m, lowest point {:.1f}, {:.1f}, "
+                     "{:.2f}".format(", ".join(f"'{x}'" for x in sorted({every[i][0] for i in mine})), *(hi - lo),
+                                     *((lo + hi) / 2)[:2], lo[2])
+                     + ("" if ground else " (measured from the model's lowest point: give --ground or a PARTS.md when it "
+                        "stands on higher ground)"))
+    return fails
+
+
+def contact(meshes, held=None, whole=(), ground=None, early=False):
+    """(failures, notes): what holds every part, measured on the finished mesh.
+
+    meshes  {object: world triangles, k x 3 x 3}
+    held    {object: (its row, [(row id or "ground", set in, that row's objects)])} from PARTS.md (parts_gate.joints), or None
+    whole   objects that count as one piece: organic rows and leaf cards, whose cards need not touch each other
+    ground  Terrain, or None: heights above the ground are then not checked, and a note says so
+    early   a later stage still adds parts: a holder that is not built yet is a note"""
+    parts = {n: [Solid(t) for t in ([T] if n in whole else pieces(T))] for n, T in meshes.items() if len(T)}
+    fails, notes = (by_neighbour(parts, ground), []) if held is None else by_table(parts, held, ground, early)
+    if ground is None:
+        notes.append("contact: height above the ground not checked: no terrain/dem.npz, ground.json or --ground-z")
+    return fails, notes
 
 
 def inward_faces(bmesh, bm):
@@ -335,6 +576,29 @@ def instance_count(modifiers):
     return n
 
 
+def coverage(args, meshes, ground):
+    """(True = a failure, line): do the photos show a part of the object that the model does not have?"""
+    import pflib
+    import sil_ref
+    missing = [text for key, text in (("frames", "solved photos"), ("points", "point cloud"), ("region", "region.json"))
+               if not args[key]]
+    if missing:
+        return False, f"{sil_ref.NOT_RUN}: no {' and no '.join(missing)}"
+    try:
+        pts = pflib.load_points(args["points"])
+    except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
+        return True, f"{sil_ref.NOT_RUN}: {args['points']} cannot be read ({exc})"
+    T = np.concatenate(list(meshes.values()))
+    low = T[..., 2].min() if ground is None else ground(pts[:, 0], pts[:, 1])
+    low = np.where(np.isfinite(low), low, T[..., 2].min())           # outside the terrain file: the model's lowest point
+    try:
+        bad, line = sil_ref.Region(args["region"], pflib.load_frames(args["frames"])).coverage(
+            pts, pts[:, 2] > low + sil_ref.CUT_H, T)
+    except sil_ref.RegionError as exc:
+        return True, str(exc)
+    return bad and not args["early"], line
+
+
 def passed_objects(names, failures):
     """objects this check verified and no failure names. A failure that names no checked object (the
     triangle budget, a missing texture) could be any of them, so then nothing is named as passing."""
@@ -363,7 +627,7 @@ def main():
     else:
         objs = list(bpy.data.objects)
     dg = bpy.context.evaluated_depsgraph_get()
-    total_tris, failures, per, geos, parts = 0, [], {}, [], []
+    total_tris, failures, per, meshes, parts, cards = 0, [], {}, {}, [], set()
     for ob in objs:
         if ob.type != "MESH" or ob.name in helpers:
             continue
@@ -377,14 +641,15 @@ def main():
         tris = [tuple(t.vertices) for t in me.loop_triangles]
         polys = [tuple(p.vertices) for p in me.polygons]
         ev.to_mesh_clear()
-        if polys:
-            parts.append((ob.name, verts, polys, [s.material.name for s in ob.material_slots if s.material],
-                          {k: ob[k] for k in ("logic_exempt", "part_role", "mirror_of", "support") if k in ob.keys()}))
         if tris:
-            geos.append(Geo(ob.name, verts, tris))
+            meshes[ob.name] = triangles(verts, tris)
+            parts.append({"name": ob.name, "verts": verts, "polys": polys,
+                          "props": {"part_role": ob["part_role"]} if "part_role" in ob.keys() else {}})
         tris_n = sum(len(f.verts) - 2 for f in bm.faces)
         total_tris += tris_n
         is_open = ob.name.lower().startswith(tuple(args["open"])) or bool(ob.get("open_card"))
+        if is_open:
+            cards.add(ob.name)
         stray = [e for e in bm.edges if len(e.link_faces) == 0]
         over = [e for e in bm.edges if len(e.link_faces) > 2]
         boundary = [e for e in bm.edges if len(e.link_faces) == 1]
@@ -401,10 +666,7 @@ def main():
             elif bm.faces:
                 flipped = inward_faces(bmesh, bm)
                 rec["inward_faces"] = flipped
-                exempt_io = re.search(r"(?:^|;)\s*inside_out\s*:\s*([^;]*)", str(ob.get("logic_exempt", "")))
-                if flipped and exempt_io:
-                    print(f"EXEMPT inside_out {ob.name}: {exempt_io.group(1).strip()} (would fail: {flipped} inward faces)")
-                elif flipped:
+                if flipped:
                     failures.append(f"inside_out: '{ob.name}' has {flipped} of {len(bm.faces)} faces pointing inward "
                                     f"(recalculate normals outward: normals.recalc_outward, or Mesh > Normals > "
                                     f"Recalculate Outside)")
@@ -446,73 +708,45 @@ def main():
                         f"{' ...' if len(objs_) > 4 else ''}); a kept session scene from another building. Delete it "
                         f"before saving (one building, one scene)")
     outliers = []
-    if args["outlier_m"] > 0 and len(geos) >= 3:
-        med = [statistics.median(g.center()[k] for g in geos) for k in range(3)]
-        for g in geos:
-            d = [max(0.0, g.lo[k] - med[k], med[k] - g.hi[k]) for k in range(3)]
-            dist = sum(x * x for x in d) ** 0.5
+    if args["outlier_m"] > 0 and len(meshes) >= 3:
+        box = {n: (T.min((0, 1)), T.max((0, 1))) for n, T in meshes.items() if len(T)}
+        med = np.median([(lo + hi) / 2 for lo, hi in box.values()], axis=0)
+        for name, (lo, hi) in box.items():
+            dist = float(np.linalg.norm(np.maximum(0, np.maximum(lo - med, med - hi))))
             if dist > args["outlier_m"]:
-                outliers.append(g.name)
-                failures.append(f"outlier: '{g.name}' lies {dist:.1f} m from the building's median centre "
+                outliers.append(name)
+                failures.append(f"outlier: '{name}' lies {dist:.1f} m from the building's median centre "
                                 f"(> --outlier-m {args['outlier_m']:g}): another building's part, or dropped far away?")
 
-    # ---- builder logic
-    logic = {"floating": [], "gutters": [], "missing_images": [], "roof_logic": [], "exempted": [], "roof_info": {}}
-    if args["logic"] and geos:
-        ground = args["ground_z"] if args["ground_z"] is not None else min(g.lo[2] for g in geos)
-        for name, h in floating_parts(geos, ground, args["float_m"], args["touch_m"]):
-            logic["floating"].append(name)
-            failures.append(f"floating: '{name}' starts {h:.2f} m above the ground (z {ground:.2f}) and touches nothing "
-                            f"that reaches the ground (within {args['touch_m']:g} m)")
-        for msg in gutter_problems(bpy, geos):
-            logic["gutters"].append(msg.split(":", 1)[0])
-            failures.append("gutter: " + msg)
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import roof_logic
-        in_scope = {g.name for g in geos}
-        rparts = [roof_logic.Part(n, v, p, m, pr) for n, v, p, m, pr in parts if n in in_scope]
-        rfails, rex, rinfo = roof_logic.check(rparts, args["roof"])
-        seen = set()
-        for f in rfails:
-            if f["msg"] in seen:
-                continue
-            seen.add(f["msg"])
-            logic["roof_logic"].append(f)
-            failures.append(f"{f['rule']}: {f['msg']}")
-        logic["exempted"], logic["roof_info"] = rex, rinfo
-        for e in rex:
-            print(f"EXEMPT {e['rule']} {', '.join(e['parts'])}: {e['reason']} (would fail: {e['would_fail']})")
+    # ---- what holds a part, photo coverage, detail evidence, the .blend against the fit
+    logic = {"contact": [], "missing_images": []}
+    if args["logic"] and meshes:
+        from pflib import Terrain
+        held, notes = None, []
+        ground = Terrain(args["ground"] or args["ground_z"]) if args["ground"] or args["ground_z"] is not None else None
+        if args["parts"]:
+            import parts_gate
+            rows, probs = parts_gate.read_parts(args["parts"])
+            failures.extend(probs)
+            if rows:
+                probs, held, organic = parts_gate.joints(rows, meshes, args["building_id"] or "")
+                cards |= organic
+                failures.extend(probs)
+        logic["contact"], more = contact(meshes, held, cards, ground, args["early"])
+        failures.extend(logic["contact"])
+        notes += more
         if args["support"]:
             import support
-            sparts = [{"name": n, "verts": v, "polys": p, "props": pr}
-                      for n, v, p, _m, pr in parts if n in in_scope]
-            frames = support.load_frames(args["frames"]) if args["frames"] else None
-            points = None
-            if args["points"]:
-                try:
-                    points = support.load_points(args["points"])
-                except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
-                    failures.append(f"{support.COVER_NOT_RUN}: {args['points']} cannot be read ({exc})")
-            region = support.card_region(args["card"]) if args["card"] else None
-            footprint = support.footprint_box(support.load_terrain(None, args["bases"]), args["building_id"])
-            openings = support.load_openings(args["openings"]) if args["openings"] else None
-            photo_index = support.load_index(args["index"]) if args["index"] else None
-            fails, notes = support.check_mesh(
-                sparts, frames=frames, points=points, openings=openings, photo_index=photo_index,
-                evidence=bool(args["evidence"]), footprint=footprint, region=region,
-                cover_note=("the model is not finished" if args["early"] else
-                            "not decided: no structure.json or terrain/bases.json says which points are the object's"
-                            if region is None and footprint is None else None))
-            logic["support"] = fails
-            for note in notes:
-                print("NOTE " + note)
-            failures.extend(fails)
+            bad, line = coverage(args, meshes, ground)
+            (failures if bad else notes).append(line)
+            if args["evidence"]:
+                failures.extend(support.evidence(parts, args["frames"], args["openings"], args["index"]))
             import fit_distance
-            meshes = {g.name: support.np.array(g.verts, float)[support.np.array(g.tris, int)] for g in geos}
             off, lines = fit_distance.report(args["fit"], meshes, args["early"])
-            logic["fit_distance"] = off
+            logic["coverage"], logic["fit_distance"] = line, off
             failures.extend(off)
-            print("\n".join(lines))
+            notes += lines
+        print("\n".join(n if n.startswith("NOTE ") else "NOTE " + n for n in notes))
     for name, raw in missing_images(bpy):
         logic["missing_images"].append({"image": name, "filepath": raw})
         failures.append(f"missing texture: image '{name}' is not packed and not on disk ({raw})")

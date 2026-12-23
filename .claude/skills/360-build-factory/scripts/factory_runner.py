@@ -410,16 +410,12 @@ DEFAULTS = {
     "llm_breaker_trips": 2,     # this many infra stops in a row (no build in between) stop the worker
     # repair locks: only objects one of these checks names as passing are frozen (gate passed_objects)
     "repair": {"lock_checks": list(repair_loop.DEFAULT_LOCK_CHECKS)},
-    # structure card (360-outline-fit/scripts/structure_card.py): with review_pause a building whose structure.json
-    # is not approved yet is held (queue status NEEDS_REVIEW card) instead of modelled on an unchecked card
-    "structure": {"review_pause": True},
     # per-stage sessions (stage_sessions.py): a fresh agent call per stage, the factory's checks between stages
     "sessions": {"per_stage": False, "stage_timeout_sec": 0, "stages": []},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
 GATE_KEYS = ("strict", "min_dim", "fresh_slack", "mesh_check", "blender", "max_tris", "collection", "outlier_m",
-             "colour_check", "colour_max_de", "card_check", "card_stage", "require_fit_pass", "support_evidence",
-             "parts_check", "review_audit")
+             "colour_check", "colour_max_de", "require_fit_pass", "support_evidence", "parts_check", "review_audit")
 
 
 def resolve_toolkit(td, root, base):
@@ -495,19 +491,11 @@ def gate_cmd(cfg, rel_dir):
         flags.append("--require-fit-pass")
     flags.append(f"--parts-check {g.get('parts_check') or 'off'}")     # the same mode the factory's own check uses
     flags.append(f"--review-audit {g.get('review_audit') or 'off'}")
-    if g.get("card_check") in ("auto", "require"):
-        flags.append(f"--card-check {g['card_check']}")
-        if g.get("card_stage"):
-            flags.append(f"--card-stage {g['card_stage']}")
-        if g.get("blender") and not g.get("mesh_check"):
-            flags.append(f'--blender "{g["blender"]}"')
-        if g.get("collection") and not g.get("mesh_check"):
-            flags.append(f'--collection "{g["collection"]}"')
     if g.get("colour_check"):
         flags.append("--colour-check")
         if g.get("colour_max_de"):
             flags.append(f"--colour-max-de {g['colour_max_de']}")
-        if g.get("blender") and not g.get("mesh_check") and g.get("card_check") not in ("auto", "require"):
+        if g.get("blender") and not g.get("mesh_check"):
             flags.append(f'--blender "{g["blender"]}"')
     return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
 
@@ -559,26 +547,6 @@ def with_visual_judge(check):
                 collection=g.get("collection"), mode=judge_mode(cfg), **sanity)
         return rep
     return run
-
-
-def card_hold(cfg, bdir):
-    """reason to hold a building before modelling, or None. With structure.review_pause on (default), a
-    structure.json that is not approved holds the building: a person checks the card, then runs
-    structure_card.py --approve. No card at all is not a hold here (card_check require fails it in the gate)."""
-    if not (cfg.get("structure") or {}).get("review_pause", True):
-        return None
-    card = Path(bdir) / "structure.json"
-    if not card.is_file():
-        return None
-    try:
-        data = json.loads(card.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return f"structure.json unreadable ({exc})"
-    status = (data.get("review") or {}).get("status")
-    if status == "approved":
-        return None
-    flags = data.get("needs_review") or []
-    return f"structure card awaiting review ({status or 'no status'}; {len(flags)} flag(s))"
 
 
 @with_visual_judge
@@ -1101,6 +1069,7 @@ ISOLATION (strict):
 STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py). Adapt them; never skip grid.py and never accept whole-scene wide shots instead of tight-framed sbs overlays.
 
 PIPELINE (hard thresholds):
+0. Inventory before any geometry: {wiki}/{low}/PARTS.md (one row per part, with its `held by`) and {wiki}/{low}/region.json (the object's box in >= 4 photos from all sides, and what else stands in those boxes).
 {scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. Read the grid; never eyeball.
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
@@ -1361,15 +1330,6 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         return
     if "CLAIM_OK" in str(cmsg):
         log(f"[W{wid}] Blender :{worker.get('blender_port')} claimed for {bid}")
-    hold = card_hold(cfg, bdir)
-    if hold:
-        log(f"[W{wid}] {bid} held before modelling: {hold}")
-        if not lease.lost:
-            queue.set_status(bid, f"NEEDS_REVIEW card (W{wid})")
-        with STATE_LOCK:
-            RECORDS[bid].update(state="CARD REVIEW", minutes=0.0)
-        write_report(cfg, queue)
-        return
     max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
     if stage_sessions.enabled(cfg):                         # pass 2 rebuilds through the same stages (resumes)
         return build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts)
@@ -1485,7 +1445,7 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         return out
 
     res = stage_sessions.run_building(bdir, stages, start, check, max_attempts,
-                                      log=lambda m: log(f"[W{wid}] {bid} {m}"), hold=lambda: card_hold(cfg, bdir))
+                                      log=lambda m: log(f"[W{wid}] {bid} {m}"))
     if res["status"] == "llm_down":
         return give_back(cfg, queue, worker, row, lease, res["attempts"])
     if res["status"] == "infra_error":
@@ -1497,11 +1457,8 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         outcome = "resume" if status == stage_sessions.RESUME_STATUS else "timeout"
     else:
         outcome = res["status"]
-        state, status = {
-            "done": ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)"),
-            "held": ("CARD REVIEW", f"NEEDS_REVIEW card (W{wid})"),
-        }.get(res["status"], ("NEEDS_HUMAN",
-                              f"NEEDS_REVIEW stage-{res['stage']} x{res['attempts']} (W{wid}, {mins:.0f}m)"))
+        state, status = ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)") if outcome == "done" else (
+            "NEEDS_HUMAN", f"NEEDS_REVIEW stage-{res['stage']} x{res['attempts']} (W{wid}, {mins:.0f}m)")
     if outcome == "resume":
         log(f"[W{wid}] {bid} stage {res['stage']} stopped with the building clock; passed stages stay passed "
             f"({res['attempts']}/{max_attempts})")

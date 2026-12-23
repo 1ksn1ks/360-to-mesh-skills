@@ -43,7 +43,7 @@ tell the two apart, and CI pays for both. Measured on `4649966`:
 
 Not removed here: `structure_card`, `card_model`, `card_outline`, `card_check`, `kit_checkers`, `roof_kit`, the old
 loop, `repair_loop` and `reaudit`. Each has users today and leaves in the same change as its replacement.
-(`reaudit` left in the second cut, section 5.)
+(`reaudit` left in the second cut, section 5; the card, the kits and their checks in [spec 022](022-universal-contact-region.md).)
 
 ## 4. Tests
 
@@ -134,8 +134,8 @@ The three sources of section 2, and:
 
 ### Limits until spec 022
 
-Spec 022 brings one contact check for any object: each row of PARTS.md touches the part that holds it, or the ground. Until then
-no check looks for:
+[Spec 022](022-universal-contact-region.md) closed the first three points with one contact check for any object, and brought
+their known-bad cases back. The last two are still open:
 
 - a part that touches its support at one place only, or sinks into it
 - a gap under 0.10 m
@@ -143,11 +143,6 @@ no check looks for:
 - a step inside the outline, such as one roof half too high. The line check found it with 12 or more cameras (synthetic)
 - an open front that the model closes. The rule stays in `support.py`, but the opening boxes it reads (`scripts/opening_dets.json`)
   came from `facade_scout`, which was off in the template. The two-photo rule reads `raw/photo_index.json`, as it did then
-
-The known-bad cases of the contact rule leave `tests/known_bad/README.md` because the rule was wrong. The first three points are
-the cases that spec 022 has to bring back.
-
-`roof_logic.py` still has rules for ridges, eaves and gables. It leaves in spec 022.
 
 ### Tests
 

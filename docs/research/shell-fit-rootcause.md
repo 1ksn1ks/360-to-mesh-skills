@@ -2,7 +2,8 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: implemented in ab12a07 (CI green on all 6 jobs, run 50686988174)
+Status: implemented in ab12a07 (CI green on all 6 jobs, run 50686988174). The splat, the band and the slope cut stand. The card
+parts (R3, R4, `card_model.py`, the 3D audit) left with [spec 022](022-universal-contact-region.md): `region.json` names what is missing.
 Fix attempts: 0 (spec 008 added diagnostics only; this note is the first fix of the fit itself)
 
 ## 1. Root cause

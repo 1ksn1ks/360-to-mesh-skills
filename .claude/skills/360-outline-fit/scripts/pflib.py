@@ -110,6 +110,32 @@ def ground_z(G, x, y):
     return G["a"] + G["bx"] * (np.asarray(x) - cx) + G["by"] * (np.asarray(y) - cy)
 
 
+class Terrain:
+    """Height of the ground at x, y (arrays) from terrain/dem.npz (terrain_dtm.py; NaN outside its data), a ground.json
+    plane (ground.py), or one height."""
+
+    def __init__(self, source):
+        self.cell = self.dem = None
+        if isinstance(source, (int, float)):
+            self.plane = {"center": (0.0, 0.0), "a": float(source), "bx": 0.0, "by": 0.0}
+        elif str(source).lower().endswith(".json"):
+            self.plane = load_ground(source)
+        else:
+            with np.load(source) as z:
+                self.dem = np.asarray(z["dem"], float)
+                self.cell, self.x0, self.y0 = (float(z[k]) for k in ("G", "x0", "y0"))
+
+    def __call__(self, x, y):
+        if self.dem is None:
+            return ground_z(self.plane, x, y)
+        u, v = (x - self.x0) / self.cell - 0.5, (y - self.y0) / self.cell - 0.5          # cell centres
+        ny, nx = self.dem.shape
+        i, j = np.clip(np.floor(u), 0, nx - 2).astype(int), np.clip(np.floor(v), 0, ny - 2).astype(int)
+        r, s, d = u - i, v - j, self.dem
+        z = (1 - s) * ((1 - r) * d[j, i] + r * d[j, i + 1]) + s * ((1 - r) * d[j + 1, i] + r * d[j + 1, i + 1])
+        return np.where((u >= 0) & (v >= 0) & (u <= nx - 1) & (v <= ny - 1), z, np.nan)
+
+
 # ----------------------------------------------------------------------------- parametric models
 class ModelError(ValueError):
     """A parametric model file that does not follow model-format.md. A normal exception, so a caller's

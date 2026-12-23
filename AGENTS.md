@@ -34,7 +34,7 @@ Rules:
 - Numbered 1 m wall grid on the original photos **before** any opening is placed.
 - Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame, and only when moved copies of the model fit worse. Every critic view draws the model's edges in red: a long photo edge without a red line is a missing part. Several volumes are several volumes.
 - A check that had no input or nothing to look at says `not run` or `not tested`. Never read or report that as a pass ([docs/research/honest-checks.md](docs/research/honest-checks.md)).
-- Structure card first: `structure.json` from `360-outline-fit/scripts/structure_card.py`, reviewed and approved, before any `model.py`. Shell and roof come from it (`roof_kit.from_card`); `card_check.py` fails a model that disagrees. A wrong card goes back to review, never gets edited to fit the model.
+- Inventory first: `wiki/<id>/PARTS.md` (one row per part, with what holds it) and `region.json` (where the object is in its photos) before any `model.py`. The gate measures both on the finished mesh, for any object: every part touches what holds it, and every group of the object's photo points is covered. No check knows how a roof must look: that is for the photos and your eyes.
 - 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
 - Triangle budget ≤ 15k per building (`gate.max_tris`); a close-up building gets its own config with a higher one. Solid meshes `nm 0` and closed (open cards/planes excepted).
 - Every building starts from an empty Blender scene (`blender_client.py --reset`); never append another building's objects; name objects `<id>_<part>`.

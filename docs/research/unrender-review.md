@@ -90,7 +90,7 @@ Each item names where it would go. "From unrender" means the idea, not code. Ite
 5. **Contact measured across the whole width, and every pair tested.** (From unrender `realism.md` and `contacts.py`: signed gaps at sampled XY under the subject; every pair of separate items tested for intersection.)
    - Our floating-part rule uses the lowest point (`360-staged-modelling/SKILL.md`, "floating parts").
    - A sampled gap map under each attachment (sill, step, porch slab) would catch a slab that touches at one corner and floats elsewhere.
-   - Where: the support-contact work in progress (`kit_checkers.py`, `mesh_check.py`, `roof_logic.py`). Hand this to that agent as input. Do not edit those files from here.
+   - Done for every part of any object in [spec 022](022-universal-contact-region.md).
 6. **Normal and wireframe passes in the walk-around, and topology numbers per part.** (From unrender `topology.md` and `mesh_audit.py`: faces, quad share, components, open and non-manifold edges, zero-area faces, signed volume.)
    - Our walk-around renders RGB. A wire pass shows fans, n-gon caps and over-dense parts. A normal pass shows pinches and faceting.
    - Where: `360-metric-grid/scripts/views.py` (add `--passes rgb,normal,wire`) and `360-visual-qa/scripts/contact_sheet.py`.

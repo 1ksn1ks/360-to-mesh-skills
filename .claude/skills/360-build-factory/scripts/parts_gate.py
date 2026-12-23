@@ -10,6 +10,10 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
              objects = {name: mesh_check record}; a record's "instances" (mesh_check.instance_count) counts the copies
              one object renders (fixed-count arrays, mirrors). None = no object list: with need_objects the registry
              fails and says so, without it (the gate's auto mode) that part is a warning in info["warnings"].
+  held by    every row names the rows that hold it, or `ground`, and every chain of holders ends in the ground. joints()
+             hands the cells to mesh_check.py --parts, which measures them on the model
+             (docs/research/022-universal-contact-region.md).
+  region     region_lines(): region.json, the boxes around the object in its photos, can be used on the cloud.
   negative   (check 5) a HANDOFF.md, JUDGE_NOTE.md or *review*.md|.txt line that names a PASS part and holds a word
              of check 5's list fails, unless a negation earlier in the same clause cancels it ("no gap").
   part fits  (360-outline-fit 4b) a `fit` row that is PASS or has objects passes only with >= 2 frames scoring
@@ -30,7 +34,7 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
              NEEDS_REVIEW (blind_naming.gate_lines); qa/planted_audit.json: the newest reviewer audit PASSED on the
              newest .blend and was run at >= 5 * floor((PASS rows - 1) / 5) PASS rows, else every PASS verdict is void
              (planted_defects.gate_lines). auto = missing records are warnings (docs/research/planted-defects-blind-naming.md).
-Stdlib only. No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames and
+Stdlib only (region_lines: numpy). No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames and
 30 deg are the method's proof-frame rule, 1 mm is view_budget's same-centre test, fresh_slack is the gate's own.
 """
 import json
@@ -45,6 +49,7 @@ import metrics_file  # noqa: E402
 import split_frames  # noqa: E402
 
 PARTS_FILE = "PARTS.md"
+REGION_FILE = "region.json"
 NOT_SHOWN = "NOTE position not shown by the photo lines"       # within 4 px, but its moved copies are too: look at it
 SIZE_SOURCES = ("fit", "cloud", "ratio")
 EDGE_PX = 4.0          # pf_fit --edge-ok default; 360-outline-fit section 4b
@@ -165,6 +170,55 @@ def map_objects(objects, rows, bid=""):
     return by, invented
 
 
+def holders(row, ids, bid=""):
+    """The `held by` cell -> ([(row id or "ground", set in)], [names that are no other row]). Commas or `and` separate the
+    names, text in parentheses is a note, and `in <row>` says that the photos show the part set into that row."""
+    found, unknown = [], []
+    for text in re.split(r"[,;+&]|\sand\s", _no_parens(row.get("held", "")).lower()):
+        how, name = re.fullmatch(r"\s*(?:((?:set\s+)?in(?:to)?|on)\s+)?(?:the\s+)?(.*?)\s*", text).groups()
+        rid = "ground" if name == "ground" else part_of(name, ids, bid)
+        if rid and rid != row["id"]:
+            found.append((rid, bool(how) and how != "on"))
+        elif name:
+            unknown.append(name)
+    return found, unknown
+
+
+def held_by(rows, bid=""):
+    """(failures, {row id: [(row id or "ground", set in)]}): what holds every row, down to the ground."""
+    ids, fails, held, down = [r["id"] for r in rows if r["id"]], [], {}, {"ground"}
+    for r in rows:
+        if not r["id"]:
+            continue
+        held[r["id"]], unknown = holders(r, ids, bid)
+        if unknown or not held[r["id"]]:
+            down.add(r["id"])                                        # reported here, not again for what it holds
+            fails.append(f"parts: row '{r['id']}' " + (f"is held by '{unknown[0]}', which is no other row" if unknown else
+                                                       "has no `held by`") + ": name the rows that hold it, or `ground`")
+    more = down
+    while more:
+        more = {i for i, hs in held.items() if i not in down and any(h in down for h, _in in hs)}
+        down |= more
+    loose = [i for i in held if i not in down]
+    if loose:
+        fails.append("parts: rows " + ", ".join(f"'{i}'" for i in loose) + " hold each other and nothing joins them to the "
+                     "ground: one `held by` must name `ground` or a row that stands on it")
+    return fails, held
+
+
+def joints(rows, names, bid=""):
+    """For mesh_check.py --parts -> (failures of the cells, {object: (its row, [(row id or "ground", set in, [the objects of
+    that row])])}, the objects of organic rows). An object without a row is left out."""
+    fails, held = held_by(rows, bid)
+    ids, objs = list(held), {}
+    of = {n: part_of(n, ids, bid) for n in names}
+    for n, rid in of.items():
+        objs.setdefault(rid, []).append(n)
+    organic = {r["id"] for r in rows if "organic" in r.get("family", "").lower()}
+    return (fails, {n: (rid, [(h, set_in, objs.get(h, [])) for h, set_in in held[rid]]) for n, rid in of.items() if rid},
+            {n for n, rid in of.items() if rid in organic})
+
+
 def registry(rows, objects, bid=""):
     """review check 6 + row rule A. objects None = no object list."""
     fails, seen = [], set()
@@ -184,6 +238,7 @@ def registry(rows, objects, bid=""):
             fails.append(f"parts: row '{rid}' count '{r.get('count', '')}' is not a number (count it and lock it)")
         if row_size(r) not in SIZE_SOURCES:
             fails.append(f"parts: row '{rid}' size source '{r.get('size', '')}' is not one of fit, cloud, ratio")
+    fails += held_by(rows, bid)[0]
     if objects is None:
         fails.append("parts: no object list to check PARTS.md against (run the gate with --mesh-check)")
         return fails
@@ -547,6 +602,26 @@ def load(bdir):
     if rows is not None and not rows:
         return None, [f"parts: {PARTS_FILE} has no rows"]
     return rows, probs
+
+
+def region_lines(bdir, frames, points, ground=None):
+    """(failures, notes) of region.json: which points of the cloud are the object (sil_ref.Region). frames, points and
+    ground are files; without solved photos and a cloud there is nothing to check it on."""
+    path = Path(bdir) / REGION_FILE
+    if not frames or not points:
+        return [], [f"region: {REGION_FILE} not checked: no {'solved photos' if not frames else 'point cloud'}"]
+    if not path.is_file():
+        return [f"region: no {REGION_FILE}: draw the object's box in at least 4 photos (360-outline-fit, section 1b)"], []
+    import pflib
+    import sil_ref
+    pts = pflib.load_points(str(points))
+    low = pflib.Terrain(str(ground))(pts[:, 0], pts[:, 1]) if ground else float("nan")
+    try:
+        n = len(sil_ref.Region(str(path), pflib.load_frames(str(frames))).points(pts, ~(pts[:, 2] <= low + sil_ref.CUT_H))[0])
+    except sil_ref.RegionError as exc:
+        return [str(exc)], []
+    few = " (too few: the coverage check will not run)" if n < sil_ref.MIN_POINTS else ""
+    return [], [f"region: {n} cloud points in the boxes of {REGION_FILE}{few}"]
 
 
 def review_lines(bdir, rows, mode="auto", fresh_slack=5.0):

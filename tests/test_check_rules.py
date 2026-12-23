@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Inside-out faces, unseen walls, exemptions.
+"""Inside-out faces and unseen walls.
 
     python tests/test_check_rules.py [--blender /path/to/blender]
 
 No Blender: splat_check fails a wall whose real cloud lies 2 m in front of it (cloud on its normal line) but lists
 a wall the capture never saw (cloud only on the roof and the ground) as unconfirmed, not failed. With --blender:
 mesh_check names a closed mesh with inward faces (inside_out) and passes it once save_new has saved it (normals turned
-outward); exempt.py writes a logic_exempt property into a new version, mesh_check prints it as EXEMPT and the gate lists
-it as a warning.
+outward).
 """
 import subprocess
 import sys
@@ -75,7 +74,7 @@ print("SAVED", save_new.save(sys.argv[-1], "b01"))
 '''
 
 
-def test_inside_out_normals_and_exemptions():
+def test_inside_out_normals():
     if not BLENDER:
         print("    (skipped: no --blender)")
         return
@@ -101,19 +100,6 @@ def test_inside_out_normals_and_exemptions():
         assert "b01_flip: 3 inward face(s) turned outward" in r.stdout and (b / "b01_v2.blend").is_file(), r.stdout[-800:]
         rc, out = mesh_check(b / "b01_v2.blend")
         assert rc == 0 and "inside_out" not in out, out
-        r = subprocess.run([sys.executable, str(scripts / "exempt.py"), "--building", str(b), "--object", "b01_box",
-                            "--rule", "pitch", "--reason", "photo 12 shows it", "--by", "tester", "--blender", BLENDER],
-                           capture_output=True, text=True)
-        assert r.returncode == 0 and "b01_v3.blend" in r.stdout, r.stdout + r.stderr
-        r = subprocess.run([sys.executable, str(scripts / "exempt.py"), "--building", str(b), "--list", "--blender",
-                            BLENDER], capture_output=True, text=True)
-        assert "b01_box: pitch: photo 12 shows it [by tester" in r.stdout, r.stdout
-        r = subprocess.run([sys.executable, str(scripts / "exempt.py"), "--building", str(b), "--object", "nope",
-                            "--rule", "pitch", "--reason", "x", "--blender", BLENDER], capture_output=True, text=True)
-        assert r.returncode == 1 and "no object(s) named nope" in r.stdout, r.stdout
-        r = subprocess.run([sys.executable, str(scripts / "exempt.py"), "--building", str(b), "--object", "b01_box",
-                            "--rule", "pitch", "--blender", BLENDER], capture_output=True, text=True)
-        assert r.returncode == 2 and "--reason is required" in r.stderr, r.stderr      # a reason is never optional
 
 
 def main():

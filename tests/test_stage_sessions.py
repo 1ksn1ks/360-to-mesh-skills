@@ -4,8 +4,7 @@
     python tests/test_stage_sessions.py
 
 Fake sessions and fake checks: stages run in order; a failed stage gets a repair session with the failures and
-never lets the next stage start; max_attempts counts per stage; the card stage holds until the card is approved;
-a rerun resumes at the first stage without a pass; a timeout or a dead LLM stops at that stage. The prompt holds
+never lets the next stage start; max_attempts counts per stage; a timeout or a dead LLM stops at that stage. The prompt holds
 only the stage's skill sections, the carried-over files, the sbs crop and the critic log. The fit check scores a
 metrics.json stamped during this attempt. An earlier all-PASS still passes when model.py and params.json are not
 newer than that file. A failing file does not pass just because it exists, and a stale FAIL does not name its
@@ -22,8 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
 import stage_sessions as ss  # noqa: E402
 
-STAGES = [{"name": "card", "checks": ["c"]}, {"name": "shell", "checks": ["c"]}, {"name": "roof", "checks": ["c"]},
-          {"name": "final", "checks": ["c"]}]
+STAGES = [{"name": n, "checks": ["c"]} for n in ("inventory", "shell", "roof", "final")]
 
 
 def fake(fail_plan, outcome=None):
@@ -48,7 +46,7 @@ def test_stages_in_order_and_repair_gets_failures():
         calls, start, check = fake({"shell": 1})
         res = ss.run_building(d, STAGES, start, check, 3, log=lambda m: None)
         assert res["status"] == "done", res
-        assert [c[0] for c in calls] == ["card", "shell", "shell", "roof", "final"], calls
+        assert [c[0] for c in calls] == ["inventory", "shell", "shell", "roof", "final"], calls
         assert calls[2][1] == ("shell wrong",), calls                   # the repair session sees the failure
         st = json.loads((Path(d) / ss.STATE_FILE).read_text())["stages"]
         assert st["shell"]["attempts"] == 2 and all(v["passed"] for v in st.values()), st
@@ -59,21 +57,7 @@ def test_failed_stage_blocks_the_next_and_attempts_are_per_stage():
         calls, start, check = fake({"shell": 1, "roof": 5})
         res = ss.run_building(d, STAGES, start, check, 2, log=lambda m: None)
         assert res["status"] == "failed" and res["stage"] == "roof" and res["attempts"] == 2, res
-        assert [c[0] for c in calls] == ["card", "shell", "shell", "roof", "roof"], calls   # final never starts
-
-
-def test_card_hold_and_resume():
-    with tempfile.TemporaryDirectory() as d:
-        calls, start, check = fake({})
-        approved = {"v": False}
-        hold = lambda: None if approved["v"] else "awaiting review"   # noqa: E731
-        res = ss.run_building(d, STAGES, start, check, 2, log=lambda m: None, hold=hold)
-        assert res["status"] == "held" and [c[0] for c in calls] == ["card"], (res, calls)
-        res = ss.run_building(d, STAGES, start, check, 2, log=lambda m: None, hold=hold)
-        assert res["status"] == "held" and [c[0] for c in calls] == ["card"], calls   # passed card not re-run
-        approved["v"] = True
-        res = ss.run_building(d, STAGES, start, check, 2, log=lambda m: None, hold=hold)
-        assert res["status"] == "done" and [c[0] for c in calls] == ["card", "shell", "roof", "final"], calls
+        assert [c[0] for c in calls] == ["inventory", "shell", "shell", "roof", "roof"], calls   # final never starts
 
 
 def test_timeout_and_llm_down_stop_at_the_stage():
@@ -82,7 +66,7 @@ def test_timeout_and_llm_down_stop_at_the_stage():
             calls, start, check = fake({}, {"roof": out})
             res = ss.run_building(d, STAGES, start, check, 3, log=lambda m: None)
             assert res["status"] == out and res["stage"] == "roof", res
-            assert [c[0] for c in calls] == ["card", "shell", "roof"], calls
+            assert [c[0] for c in calls] == ["inventory", "shell", "roof"], calls
 
 
 def test_prompt_holds_only_its_sections_and_the_carry_over():
@@ -90,7 +74,8 @@ def test_prompt_holds_only_its_sections_and_the_carry_over():
         b = Path(d) / "wiki" / "b01"
         (b / "qa").mkdir(parents=True)
         (b / "HANDOFF.md").write_text("x")
-        (b / "structure.json").write_text("{}")
+        for name in ("PARTS.md", "region.json"):
+            (b / name).write_text("x")
         (b / "qa" / "sbs_front.jpg").write_bytes(b"x")
         w = Path(d) / "work" / "planefit" / "b01"
         w.mkdir(parents=True)
@@ -100,7 +85,7 @@ def test_prompt_holds_only_its_sections_and_the_carry_over():
         p = ss.stage_prompt("HEADER", shell, 2, 7, b, ["run X"], failures=["fit: 1/3 frames FAIL"])
         assert "## 4. Parametric outline fit" in p and "## 1. Point-cloud cross-sections FIRST" not in p, p[:400]
         assert "## 0. Inputs" not in p and "## Scripts" not in p
-        for want in ("HANDOFF.md", "structure.json", "sbs_front.jpg", "fit.log", "REPAIR", "fit: 1/3 frames FAIL",
+        for want in ("HANDOFF.md", "PARTS.md", "region.json", "sbs_front.jpg", "fit.log", "REPAIR", "fit: 1/3 frames FAIL",
                      "run X", "STAGE shell (2/7)"):
             assert want in p, want
         for st in ss.DEFAULT_STAGES:                                   # every built-in section exists
@@ -171,7 +156,7 @@ def test_model_load_failure_stops_the_stage_without_repair():
             return True, "ok"
         res = ss.run_building(d, STAGES, start, check, 3, log=lambda m: None)
         assert res["status"] == "infra_error" and res["stage"] == "shell" and res["attempts"] == 0, res
-        assert [c[0] for c in calls] == ["card", "shell"] and calls[1][1] == (), calls      # no repair session
+        assert [c[0] for c in calls] == ["inventory", "shell"] and calls[1][1] == (), calls      # no repair session
         st = json.loads((Path(d) / ss.STATE_FILE).read_text())["stages"]
         assert st["shell"]["result"] == "infra_error" and not st["shell"]["passed"], st
     with tempfile.TemporaryDirectory() as d:                     # the gate kind reads the report's infra_errors
@@ -187,10 +172,12 @@ def test_checker_kinds():
     import artifact_gate as ag
     with tempfile.TemporaryDirectory() as d:
         run = ss.make_checker(d, ag, {"gate": {}})
-        ok, line = run("card", {}, 0)
-        assert not ok and "no structure.json" in line
-        Path(d, "structure.json").write_text(json.dumps({"schema": "structure-card/1", "parts": [{}]}))
-        assert run("card", {}, 0)[0]
+        ok, line = run("inventory", {}, 0)
+        assert ok is False and "no PARTS.md" in line, line
+        Path(d, "PARTS.md").write_text("| id | held by | count | proof frames | size source | status |\n|---|---|---|---|---|---|\n"
+                                       "| post | ground | 1 | f1, f2 | ratio | TODO |\n")
+        ok, line = run("inventory", {}, 0)
+        assert ok and "region.json not checked: no solved photos" in line, line
         assert not run("mesh", {}, 0)[0]                                # no .blend saved
         ok, line = run("nonsense", {}, 0)
         assert not ok and "unknown check kind" in line
@@ -238,7 +225,7 @@ def test_every_stage_prompt_holds_the_sections_its_role_needs():
         assert "no section '" not in p and "no SKILL.md" not in p, st["name"]
         assert ss.stage_role(dict(st, role=None)) == st["role"], st["name"]     # the checks agree with the role
         roles[st["name"]] = st["role"]
-    assert roles == {"card": "inventory", "shell": "build", "infill": "build", "roof": "build", "ends": "build",
+    assert roles == {"inventory": "inventory", "shell": "build", "infill": "build", "roof": "build", "ends": "build",
                      "attachments": "build", "final": "review"}, roles
     assert ss.PER_PART_FIT in ss.REQUIRED_SECTIONS["build"] and set(ss.REVIEW) <= set(ss.REQUIRED_SECTIONS["review"])
     final = next(s for s in ss.DEFAULT_STAGES if s["name"] == "final")
@@ -246,9 +233,9 @@ def test_every_stage_prompt_holds_the_sections_its_role_needs():
 
 
 def test_goals_use_the_general_wording():
-    """Known-good: stage 0 writes PARTS.md, the card only for roofed volumes; each build stage names its kind."""
+    """Known-good: stage 0 writes PARTS.md and region.json; each build stage names its kind."""
     by = {s["name"]: s for s in ss.DEFAULT_STAGES}
-    assert "PARTS.md" in by["card"]["goal"] and "roofed volumes" in by["card"]["goal"]
+    assert "PARTS.md" in by["inventory"]["goal"] and "region.json" in by["inventory"]["goal"]
     for name, kind in BUILD_KINDS.items():
         g = by[name]["goal"]
         assert kind in g and "PARTS.md rows of this kind" in g, (name, g)

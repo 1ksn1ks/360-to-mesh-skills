@@ -134,8 +134,8 @@ Copies: `judge_evidence.py:244`, `review_common.py:197`, `repair_loop.py:533`, `
 - Solved photos without a readable cloud (missing, cut off or empty): `infra_error`. The scene is broken, not the model, so
   the gate cannot pass, the status stays and no repair session starts.
 - An optional input that is missing (terrain, height cloud, object region): a warning `NOTE ... not run` that names the check.
-- Coverage needs to know which points belong to the object. The card volumes or the base footprint say so. With neither,
-  uncovered points are a note, because a neighbour or a tree may own them. Spec 022 brings the region.
+- Coverage needs to know which points belong to the object. The boxes in `region.json` say so
+  ([022-universal-contact-region.md](022-universal-contact-region.md)). Without them coverage is `not run`.
 - An unfinished model has uncovered points by nature, so coverage blocks from the last mesh stage on. Before that it is a
   note.
 - **A crash is "not run" too.** Every Blender call sets `--python-exit-code`, and only the check's own verdict line

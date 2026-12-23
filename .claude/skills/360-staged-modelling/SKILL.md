@@ -30,6 +30,10 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
   sections -> loft; same part at a regular spacing or angle -> array; under ~3 px wide in most frames -> thin;
   none of these -> organic.
 - `count` is counted by eye in the 2 clearest frames and then LOCKED. Write the two frame ids.
+- `held by` names the rows that carry the part, or `ground`: `post`, `hinge, post`, `walls and roof`. Write `in <row>`
+  (`in ground`, `in roof`) when the part is set in: a chimney through a roof, a step in the soil, a pane behind an
+  opening. The gate measures it on the finished model: every separate piece sits on one of its holders, every holder is
+  reached, and following the holders ends at the ground. An `organic` row counts as one piece.
 - `size source` is exactly one of: `fit` (pf_fit), `cloud` (sections, ground only) or `ratio` (share of a measured
   parent face, read from the metric grid in 2-3 frames, median). You NEVER type a size from looking at a photo.
 - Movable parts (doors, gates, lids, shutters) are modelled closed. Shadows, stains and paint are never geometry.
@@ -95,23 +99,13 @@ No MCP in your agent? Start Blender with [scripts/blender_bridge_startup.py](scr
 
 After each stage: render, compare to photos (`sbs.py`), save a new version, update HANDOFF.
 
-**Structure card.** When the building has an approved `structure.json` (`360-outline-fit/scripts/structure_card.py`), the shell and roof come from it: `roof_kit.from_card(card)` builds every kit part with the card's numbers and returns the parts with `kit: null` for you to model after review. After the shell and again after the roof, run `blender -b <newest>.blend --python scripts/card_check.py -- --card structure.json --stage shell` (then `--stage roof`): a wall footprint, wall height, roof type, pitch, ridge direction or ridge height off the card fails. Never edit the card to make the model pass; a wrong card goes back to review. Which checks verify which kit is registered in [`kit_checkers.py`](scripts/kit_checkers.py) (buildings: `card_check` + `roof_logic`).
-
 ## Symmetry and shared parts
 - Repeated parts of one type (downpipes, hoods, roofs, ridge crosses, windows of one kind) come from **one** `parts_lib.py` function; tie symmetric overhangs/ridges in code so siblings cannot drift. One instance differing from its siblings = defect.
-- Simple roofs (gable, hip, lean-to, outshot under an eave, flat with parapet; pyramid, N-gon or round cone, apse
-  as a partial cone, dome or onion cap on a shaft: `pyramid_house`, `cone_house`, `dome_house`) come from ONE call of
-  [scripts/roof_kit.py](scripts/roof_kit.py), which builds the walls and gables from the same numbers (wall plate,
-  one pitch, one overhang), plus `roof_kit.gutters` for eave gutters and downpipes. Hand-model only what it cannot
-  express (L/T plans, valleys, irregular polygons); a deliberate asymmetry the photos show gets `logic_exempt` with the reason.
-  Stage 1 (Shell) of a simple gable or hip volume is `roof_kit.from_planefit(bid, "<work>/params.json", ground_z)`:
-  the locked outline fit's own numbers, never retyped.
-  The free numbers are the footprint (centre, yaw, length, width), the wall height, the pitch and the overhang.
-  [scripts/support.py](scripts/support.py) derives the rest: a wall base is the terrain height under that point
-  (`terrain/dem.npz`, else `terrain/bases.json`), and the roof eave is the wall-plate height at the wall line. When a
-  terrain file is loaded, do not pass an absolute height (`z`, `eave_z`, `ridge_z`, `plate_z`, `ze`, `zr`, `ground_z`).
-  `ground_z` is only the flat-site datum when no terrain file exists.
-- Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?" The gate fails a part that hangs free. It does not see one that sinks into its support or touches it at a single point: look.
+- Volume and cover come from the same numbers in `params.json`: one wall top, one pitch, one overhang for both sides,
+  never retyped. A real asymmetry needs a photo reason in the model's `ASYMMETRIC` (360-outline-fit).
+- What stands on the ground starts on the terrain under it: `pflib.Terrain("terrain/dem.npz")(x, y)`, or the object's
+  `ground.json` instead of the `.npz`. Never type a height.
+- Builder logic: water must run off every part, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?" The gate measures what holds a part, not this: look.
 - Ignore shadows, stains and lighting — they never become geometry or asymmetry.
 - Never paste hard-coded OS paths into scripts; take paths as CLI arguments.
 
@@ -145,12 +139,14 @@ blender -b wiki/b01/b01_v3.blend --python .claude/skills/360-staged-modelling/sc
 It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendered) and, with `--collection`, checks only that building's collection (and its children) in a merged scene. Helpers are skipped: `hide_render` objects, render-hidden or excluded collections and temporary QA meshes (`_qa_ground`, `*_qa_*`). It also fails, loosely enough that a FAIL is a real error:
 - **scene bleed** (`--building-id b04 --other-ids b01,b02,...`): a mesh named after another building;
 - **outliers** (`--outlier-m 15`): a mesh lying entirely that far from the building's median mesh centre;
-- **floating parts**: lowest point > 0.15 m above the ground and not connected, through meshes within 0.10 m of each
-  other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
-- **photo coverage and evidence** (`--support`, on in the gate, [scripts/support.py](scripts/support.py)): structure in the
-  photos that the model silhouette misses fails (needs `--frames` and `--points`, .ply or .npz; it fails only when `--card`
-  or `--bases` says which points are the object's, else it is a `NOTE`). With `--evidence` (factory `gate.support_evidence`,
-  on in the template) a window, door or opening with evidence in fewer than two photos fails. Evidence is the part's entry
+- **what holds each part** (`--parts wiki/<id>/PARTS.md --ground terrain/dem.npz`, both set by the gate): a gap over 2 cm
+  to its holder (5 cm to the ground), contact at one corner only, more than a tenth of its length hidden in a holder it is
+  not `in`, nothing of it to be seen, a named holder that it does not touch. Without PARTS.md every piece must be joined to
+  one that stands on the ground. For any object ([docs/research/022-universal-contact-region.md](../../../docs/research/022-universal-contact-region.md));
+- **photo coverage** (`--support --frames --points --region`, on in the gate): a group of the object's cloud points
+  (`region.json`, 360-outline-fit section 1b) that the model does not cover. `coverage not run` names the missing input;
+- **evidence** (`--evidence`, factory `gate.support_evidence`, on in the template; [scripts/support.py](scripts/support.py)):
+  a window, door or opening with evidence in fewer than two photos. Evidence is the part's entry
   for two frames in `raw/photo_index.json`: write it with `360-outline-fit/scripts/photo_index.py --parts parts.json
   --prefix <id>/ --merge`, from the corners you read off the grid. A door is modelled closed;
 - **the .blend is not the fitted model** (`--fit work/planefit/<id>`, on in the gate, [scripts/fit_distance.py](scripts/fit_distance.py)):
@@ -159,28 +155,12 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   it` (too long). Build from `params.json`, or fit again after a change. A side that no photo shows is not compared. With
   `--early` (a later stage still adds geometry) this and the photo cover are `NOTE` lines. A `NOTE ... not run` line names a
   check without its input: it is not a pass;
-- **gutters on the wrong edge**: a `*gutter*` object nearer the top edge of the sloped roof face next to it than its
-  low eave edge (roof = `*roof*` object or material);
 - **missing textures**: an external image that is neither packed nor on disk;
-- **a second scene with meshes** in the file, or a name like `b04_b02_wall` (another building's part behind this prefix);
-- **roofs and volumes** ([scripts/roof_logic.py](scripts/roof_logic.py), parts found by name: `*roof*`, `*wall*`/`*gable*`/
-  `*post*`, `*annex*`/`*lean*`/`*porch*`...): both planes of a ridge end on ONE ridge line (`--ridge-m` 0.02), one pitch
-  per ridge (`--pitch-deg` 1.5), level ridges, plumb walls and level caps/copings/sills (`--level-deg` 1), equal eave
-  overhang beyond the outermost wall or post on both sides of a ridge and every eave overhanging (`--overhang-m` 0.05),
-  gable apex under the ridge (`--peak-m` 0.05) with its rakes tight under the roof (`--gap-m` 0.05) and not through it,
-  the two gables of a ridge alike and `_L`/`_R` or `mirror_of` pairs alike (`--mirror-m` 0.05), no roof reaching
-  `--stretch-m` 1.5 m past the walls, no annex volume inside the main volume (`--overlap-m` 0.05), downpipes from a gutter
-  to the ground (`--pipe-m` 0.15). Equal eave HEIGHT and flat or mono-pitch falls are not required. A real exception (the
-  photos show it) is a custom property on the object, `logic_exempt = "eave: lower over the open bay, photos 00018 00077"`;
-  every exemption is printed in the report, never silent. Set it with `scripts/exempt.py --building wiki/<id> --object
-  <name> [--object <name2>] --rule <rule> --reason "<what the photos show>"` (saves a new version; `--list`, `--remove`);
-  the gate lists every exemption as a warning. An `EXEMPT` line is a waiver that was **applied**, never the failure:
-  read the `FAIL` lines, which the gate lists first. The two-photo rule cannot be waived: a detail seen in one photo needs a
-  second photo or goes. A `support:` entry from an older version skips nothing; take it out with `--rule support --remove`.
+- **a second scene with meshes** in the file, or a name like `b04_b02_wall` (another building's part behind this prefix).
 - **Inside-out faces**: mesh_check fails a closed mesh with faces pointing inward (`inside_out`, with the object name and
   count, compared with Blender's own Recalculate Outside). `save_new.save` turns every closed mesh outward before it
   saves (`normals.recalc_outward`), so a version saved through it never has them.
-`--no-logic` skips the floating, gutter and roof/volume checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
+`--no-logic` skips the contact and photo checks. `artifact_gate.py --mesh-check` runs all of it for you and fills in
 the other building ids from the queue.
 
 ## Materials: measured sRGB, stored linear

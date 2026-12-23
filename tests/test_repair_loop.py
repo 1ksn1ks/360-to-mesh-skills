@@ -124,13 +124,13 @@ def _locks(rep, **kw):
 
 
 def test_lock_only_what_a_check_names_as_passing():
-    # the roof fails a named check, the card check names both as passing: only the wall locks
+    # the roof fails a named check, the splat check names both as passing: only the wall locks
     rep = judge_fail()
-    rep["passed_objects"] = {"b01_wall": ["card_check"], "b01_roof": ["card_check"]}
+    rep["passed_objects"] = {"b01_wall": ["splat_check"], "b01_roof": ["splat_check"]}
     locked = _locks(dict(rep, visual_judge={"ok": False, "frames": []},
                          missing=["mesh_check failed on b01_v3.blend: FAIL b01_roof: solid mesh nm=4"]))
     assert set(locked) == {"b01_wall"}, locked
-    assert "card_check" in locked["b01_wall"]["why"]
+    assert "splat_check" in locked["b01_wall"]["why"]
     # hygiene-only passes (mesh_check) do not lock by default ...
     rep2 = dict(rep, passed_objects={"b01_wall": ["mesh_check"]}, visual_judge={"ok": True, "frames": []},
                 missing=["metric 1 m wall grids (qa/grid_*.jpg via grid.py)"])
@@ -148,24 +148,24 @@ def test_alignment_or_file_miss_does_not_freeze_unnamed_objects():
                {"frame": "sbs_00.jpg", "ok": True, "reason": ""}]}}
     assert _locks(rep) == {}
     # alignment is about the whole building: even an explicitly passed object stays editable
-    assert _locks(dict(rep, passed_objects={"b01_wall": ["card_check"]})) == {}
+    assert _locks(dict(rep, passed_objects={"b01_wall": ["splat_check"]})) == {}
     # a file-exists miss with nothing named as passing freezes nothing either
     rep3 = {"ok": False, "warnings": [], "checks": dict(CHECKS, mesh_check=True), "visual_judge": {},
             "missing": ["side-by-side renders (qa/sbs_*.jpg)"]}
     assert _locks(rep3) == {}
     # a file-exists miss does not undo an explicit pass of an object
-    assert set(_locks(dict(rep3, passed_objects={"b01_wall": ["card_check"]}))) == {"b01_wall"}
+    assert set(_locks(dict(rep3, passed_objects={"b01_wall": ["splat_check"]}))) == {"b01_wall"}
 
 
 def test_advisory_results_never_touch_locks():
     rep = {"ok": False, "warnings": [], "checks": dict(CHECKS), "visual_judge": {},
            "missing": ["side-by-side renders (qa/sbs_*.jpg)"],
-           "passed_objects": {"b01_wall": ["card_check"]}, "advisory_checks": ["card_check"]}
+           "passed_objects": {"b01_wall": ["splat_check"]}, "advisory_checks": ["splat_check"]}
     assert _locks(rep) == {}
     # an advisory whole-building failure does not block a real explicit pass
     state = {"locked": {}}
     fails = [{"part": "alignment", "source": "visual_judge", "advisory": True}]
-    rl.update_locks(state, dict(SNAP), fails, {"ok": False, "passed_objects": {"b01_wall": ["card_check"]}})
+    rl.update_locks(state, dict(SNAP), fails, {"ok": False, "passed_objects": {"b01_wall": ["splat_check"]}})
     assert set(state["locked"]) == {"b01_wall"}
 
 

@@ -1,39 +1,38 @@
 #!/usr/bin/env python3
-"""sil_ref.py - the outline fit's photo-side silhouette without splat growth and without the model, plus a 3D audit.
+"""sil_ref.py - which cloud points are the object, whether the model covers them, and the photo-side silhouette of the fit.
 
-pf_fit.py scores IoU against the building's cloud points splatted into each frame. Before spec 009 that reference:
-  * grew by a full splat radius on every side (dilate r, then close 2r): a correct model read too short, base
-    above and too narrow at once, and IoU >= 0.9 was out of reach for a small or far building;
-  * held only cloud points inside the MODEL's own hull + 0.3 m: a missing wing never showed;
-  * was cut at a flat z while ground.json is a sloped plane: the uphill ground ring joined it.
-Research: docs/research/shell-fit-rootcause.md
-
+    Region(region.json, frames)            the object's points, from boxes drawn in its photos before any model exists
+      .points(pts, ok)                     -> (their indices, the object sets, the `not` sets each is in)
+      .coverage(pts, ok, T)                -> (True when a part of the object is missing in the model, one line)
+    near(P, T, r)                          -> bool per point: within r of a triangle
     splat_silhouette(uv, z, W, H, spacing_m, radius_m, fx, legacy=False) -> (mask, bridge_px, grow_px)
     band_iou(model_mask, ref_mask, u)      -> (IoU outside a +-u px band around the photo-side outline, band px)
     make_cut(G, explicit_z, base_z)        -> Cut (keep points with X . n + c >= 0)
     clip_plane(poly, n, c)                 -> the part of a planar polygon on the kept side
     ground_rise(G, xy)                     -> metres the ground plane rises across xy
-    find_card(model_path, M, explicit)     -> structure.json path or None
-    card_prisms(card)                      -> ([(plan outline, ztop)], why, skipped part ids)
-    in_card(prisms, A)                     -> bool per point
-    cloud_audit(Fw, pts)                   -> {"n", "outside", "outside_max_m", "outside_dx", "outside_dy",
-                                               "above", "above_max_m", "tol_m"}
 
-Numbers (none new): CUT_H 0.3 m is the outline-fit silhouette cut height; MARGIN 0.3 m and TOP_MARGIN 0.5 m are the
-old hull grow and top margin of the reference; the audit tolerance is MARGIN (2.5 x the card's 0.12 m inlier
-distance). numpy + scipy (+ OpenCV for the splat).
+Region: docs/research/022-universal-contact-region.md. Silhouette and cut: docs/research/shell-fit-rootcause.md (before it
+the outline grew by a full splat radius on every side, and a flat cut let uphill ground join it).
+CUT_H 0.3 m is the silhouette cut height, MARGIN 0.3 m and TOP_MARGIN 0.5 m the hull grow and top margin of the fit's
+reference. numpy; OpenCV and scipy only for the splat, so mesh_check.py can use the rest inside Blender.
 """
-import math
+import json
 import os
+import sys
 from collections import namedtuple
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pflib import proj  # noqa: E402
+
 CUT_H = 0.3
 MARGIN = 0.3
 TOP_MARGIN = 0.5
-AUDIT_CELL = 0.1
 SPLAT_MAX_PX = 40
+PAD, MIN_PHOTOS, AGREE, MIN_APART = 0.05, 4, 0.5, 30.0      # a photo box grows 5 % per side; photos, agreement, degrees
+NEAR_M, COVER_FRAC, MIN_POINTS, SAMPLE = 0.5, 0.04, 30, 4000
+NOT_RUN = "coverage not run"
 
 Cut = namedtuple("Cut", "n c kind z_centre")
 
@@ -154,124 +153,182 @@ def ground_rise(G, xy):
     return float(g.max() - g.min())
 
 
-# ----------------------------------------------------------------------------- the card as the reference
-def find_card(model_path, M=None, explicit=None):
-    """structure.json for this model: --card, else the model's CARD (relative to model.py), else model.py's folder
-    and the building folder above planefit/scripts/fit/outline. None when there is none."""
-    if explicit:
-        return explicit if os.path.isfile(explicit) else None
-    d = os.path.dirname(os.path.abspath(model_path))
-    rel = getattr(M, "CARD", None) if M is not None else None
-    if rel:
-        p = rel if os.path.isabs(rel) else os.path.join(d, rel)
-        return os.path.normpath(p) if os.path.isfile(p) else None
-    for _ in range(4):
-        p = os.path.join(d, "structure.json")
-        if os.path.isfile(p):
-            return p
-        if os.path.basename(d) not in ("planefit", "scripts", "fit", "outline") or os.path.dirname(d) == d:
-            break
-        d = os.path.dirname(d)
-    return None
+# ----------------------------------------------------------------------------- which cloud points are the object
+def _pair_distance(p, t):
+    """distance of point p[k] to triangle t[k] (N x 3, N x 3 x 3)."""
+    def dot(x, y):
+        return np.einsum("ij,ij->i", x, y)
+    a, u, v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    w, n = p - a, np.cross(u, v)
+    nn = np.maximum(dot(n, n), 1e-18)
+    s, r = dot(np.cross(w, v), n) / nn, dot(np.cross(u, w), n) / nn
+    best = np.where((s >= 0) & (r >= 0) & (s + r <= 1) & (nn > 1e-16), np.abs(dot(w, n)) / np.sqrt(nn), np.inf)
+    for i in range(3):
+        b, e = t[:, i], t[:, (i + 1) % 3] - t[:, i]
+        k = np.clip(dot(p - b, e) / np.maximum(dot(e, e), 1e-18), 0, 1)
+        best = np.minimum(best, np.linalg.norm(p - b - k[:, None] * e, axis=1))
+    return best
 
 
-def card_prisms(card):
-    """Selection regions from the card: ([(convex plan outline CCW (K x 2), top z)], why, skipped ids).
+def near(P, T, r):
+    """bool per point: within r of one of the triangles T (k x 3 x 3). r: one number, or one per point."""
+    P, T = np.asarray(P, float).reshape(-1, 3), np.asarray(T, float).reshape(-1, 3, 3)
+    r, out = np.broadcast_to(np.asarray(r, float), (len(P),)), np.zeros(len(P), bool)
+    if not len(P) or not len(T):
+        return out
+    lo, hi = T.min(1), T.max(1)
+    cell = np.floor((P - P.min(0)) / (np.ptp(P, axis=0) / 8 + 1e-9))
+    for k in np.array_split(np.lexsort(cell.T), len(P) // 64 + 1):               # neighbours together: few triangles each
+        p, q = P[k], r[k][:, None, None]
+        t = np.nonzero(((lo <= p.max(0) + q.max()) & (hi >= p.min(0) - q.max())).all(1))[0]
+        i, j = np.nonzero(((p[:, None] >= lo[t] - q) & (p[:, None] <= hi[t] + q)).all(2))
+        out[k[i[_pair_distance(p[i], T[t[j]]) <= r[k[i]]]]] = True
+    return out
 
-    A part with kit numbers: its roof outline in plan (card_outline.plan_outline: a rectangle with its overhangs, the
-    eave outline of a pyramid / N-gon / round cone or dome) and top = part_top + TOP_MARGIN. A kit null part: the
-    outline and top its points were found in (fit.outline, fit.z_top; structure_card writes them). in_card grows the
-    outline by MARGIN. Parts with neither are listed in `skipped` and pf_fit selects their points by the model's hull,
-    so one unsupported part no longer drops the card for the others (docs/research/roof-kit-primitives.md R2).
-    why is None when there is at least one region."""
-    import card_outline
-    from pflib import convex_hull_2d
-    parts = (card or {}).get("parts") or []
-    if not parts:
-        return [], "the card has no parts", []
-    out, skipped, why = [], [], []
-    for p in parts:
+
+def _in_photo(f, T):
+    """triangles T as photo f shows them (px, third coordinate 0), without what is behind the camera."""
+    C = T @ f["w2c"][:3, :3].T + f["w2c"][:3, 3]
+    front = C[..., 2] > 0.1
+    out = [C[front.all(1)]]
+    for t in C[front.any(1) & ~front.all(1)]:
+        q = clip_plane(t, (0, 0, 1), -0.1)
+        out.append(np.array([(q[0], q[i], q[i + 1]) for i in range(1, len(q) - 1)]).reshape(-1, 3, 3))
+    C = np.concatenate(out)
+    return np.stack([f["fx"] * C[..., 0] / C[..., 2] + f["cx"], f["fy"] * C[..., 1] / C[..., 2] + f["cy"],
+                     np.zeros(C.shape[:2])], -1)
+
+
+def _largest_group(P, link):
+    """indices of the largest set of points that are joined by steps of at most `link`."""
+    left, best = np.ones(len(P), bool), []
+    while left.any():
+        todo, group = [int(np.argmax(left))], []
+        left[todo[0]] = False
+        while todo:
+            i = todo.pop()
+            group.append(i)
+            new = np.nonzero(left & (((P - P[i]) ** 2).sum(1) <= link ** 2))[0]
+            left[new] = False
+            todo.extend(new.tolist())
+        best = max(best, group, key=len)
+    return np.array(best, int)
+
+
+class RegionError(ValueError):
+    """region.json cannot be used. The text says what to change."""
+
+
+class Region:
+    """Which points of the cloud are the object: boxes drawn in its photos before a model exists (wiki/<id>/region.json).
+
+    {"object": [{"<photo>": [left, top, right, bottom], ... at least 4 photos}, ...], "not": [{...}, ...]}
+    Boxes are in % of the photo. One set of boxes is one place; a ring or an L has one set per straight side. `not` holds
+    what else stands in the boxes. A side on the photo's edge is open: the object may go on outside the photo.
+    frames: pflib.load_frames."""
+
+    def __init__(self, path, frames):
         try:
-            v = card_outline.part_values(p, card)
-            poly, top = card_outline.plan_outline(v), card_outline.part_top(v) + TOP_MARGIN
-        except (KeyError, TypeError, ValueError) as exc:
-            f = p.get("fit") or {}
-            if len(f.get("outline") or []) >= 3 and f.get("z_top") is not None:
-                poly, top = np.asarray(f["outline"], float), float(f["z_top"]) + TOP_MARGIN
-            else:
-                skipped.append(str(p.get("id")))
-                why.append("part {} has no kit numbers ({})".format(p.get("id"), exc))
-                continue
-        hull = convex_hull_2d(poly)
-        if len(hull) < 3:
-            skipped.append(str(p.get("id")))
-            why.append("part {} has no plan area".format(p.get("id")))
-            continue
-        out.append((np.asarray(hull, float), float(top)))
-    return out, (None if out else "; ".join(why)), skipped
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise RegionError(f"region: {path} cannot be read ({exc})")
+        if not isinstance(doc, dict) or not isinstance(doc.get("object"), list) or not doc["object"]:
+            raise RegionError(f"region: {path} has no \"object\" list with a set of photo boxes")
+        self.sets = {kind: [self._boxes(f"{kind} set {i}", s, frames) for i, s in enumerate(doc.get(kind) or [], 1)]
+                     for kind in ("object", "not")}
 
+    @staticmethod
+    def _boxes(where, boxes, frames):
+        if not isinstance(boxes, dict) or len(boxes) < MIN_PHOTOS:
+            raise RegionError(f"region: {where} has {len(boxes or ())} photo(s); draw the box in at least {MIN_PHOTOS}")
+        out = []
+        for photo, box in boxes.items():
+            stem = os.path.splitext(os.path.basename(photo))[0]
+            hit = [photo] if photo in frames else [n for n, f in frames.items() if stem in
+                                                   (n, os.path.splitext(os.path.basename(f.get("file") or ""))[0])]
+            if len(hit) != 1:
+                raise RegionError(f"region: {where}: photo '{photo}' is {len(hit)} times in raw/frames.json; use its name "
+                                  "there")
+            b = np.array(box, float) if isinstance(box, (list, tuple)) and len(box) == 4 else np.full(4, np.nan)
+            if not np.isfinite(b).all() or b[2] <= b[0] or b[3] <= b[1]:
+                raise RegionError(f"region: {where}: the box in '{photo}' is not [left, top, right, bottom] in %")
+            f, grow = frames[hit[0]], PAD * (b[2:] - b[:2])
+            size = f["W"] / 100, f["H"] / 100
+            out.append((hit[0], f, np.where(b[:2] <= 1, -np.inf, b[:2] - grow) * size,
+                        np.where(b[2:] >= 99, np.inf, b[2:] + grow) * size))
+        return out
 
-def in_card(prisms, A):
-    """points inside any region: within MARGIN of its plan outline and not above its top."""
-    from pflib import in_convex
-    A = np.asarray(A, float).reshape(-1, 3)
-    ins = np.zeros(len(A), bool)
-    for hull, ztop in prisms:
-        ins |= in_convex(hull, A[:, :2], MARGIN) & (A[:, 2] <= ztop)
-    return ins
+    @staticmethod
+    def _inside(where, boxes, pts):
+        """bool per point: in every box of one set. Refuses a set whose boxes do not show one place."""
+        ins = np.zeros((len(boxes), len(pts)), bool)
+        for j, (_photo, f, lo, hi) in enumerate(boxes):
+            uv, z = proj(f, pts)
+            ins[j] = (z > 0.3) & (uv >= lo).all(1) & (uv <= hi).all(1)
+        every, others = ins.all(0), [int(np.delete(ins, j, 0).all(0).sum()) for j in range(len(ins))]
+        share = [every.sum() / o if o >= MIN_POINTS else 1.0 for o in others]
+        j = int(np.argmin(share))
+        if share[j] < AGREE:
+            raise RegionError(f"region: {where}: the box in '{boxes[j][0]}' holds {share[j]:.0%} of what the other boxes "
+                              "agree on; draw it again around the same thing")
+        if every.any():
+            d = np.array([f["c2w"][:3, 3] for _photo, f, _lo, _hi in boxes]) - np.median(pts[every], 0)
+            d /= np.linalg.norm(d, axis=1)[:, None]
+            wide = float(np.degrees(np.arccos(np.clip(d @ d.T, -1, 1))).max())
+            if wide < MIN_APART:
+                raise RegionError(f"region: {where}: the photos look from one side (within {wide:.0f} degrees); two must be "
+                                  f"{MIN_APART:g} degrees apart")
+        return every
 
+    def points(self, pts, ok):
+        """(indices of the points in the object's boxes, the object sets each is in, the `not` sets each is in).
+        ok: bool per point, above the ground cut."""
+        idx = np.nonzero(ok)[0]
+        own, other = (np.array([self._inside(f"{kind} set {i}", s, pts[idx]) for i, s in enumerate(self.sets[kind], 1)]
+                               or [np.zeros(len(idx), bool)]).T for kind in ("object", "not"))
+        mine = own.any(1)
+        return idx[mine], own[mine], other[mine]
 
-# ----------------------------------------------------------------------------- 3D audit
-def surface_samples(Fw, step):
-    """Points on every face of the model (fan triangles), at most `step` apart along the triangle's longest edge."""
-    out = []
-    for _nm, v in Fw:
-        v = np.asarray(v, float)
-        for i in range(1, len(v) - 1):
-            a, b, c = v[0], v[i], v[i + 1]
-            L = max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b))
-            k = max(1, int(math.ceil(L / step)))
-            ii, jj = np.meshgrid(np.arange(k + 1), np.arange(k + 1))
-            m = ii + jj <= k
-            s, t = ii[m] / k, jj[m] / k
-            out.append(a + s[:, None] * (b - a) + t[:, None] * (c - a))
-    return np.vstack(out) if out else np.zeros((0, 3))
+    def coverage(self, pts, ok, T):
+        """Does the model (triangles T) cover the object's points? -> (True when a part is missing, one line).
 
-
-def cloud_audit(Fw, pts, tol=MARGIN, cell=AUDIT_CELL):
-    """The building's own cloud points (chosen without the model) against the model, in world metres.
-
-    The model's plan footprint and top surface are a height grid of `cell` from samples on its faces. A point is
-    outside when it lies more than tol from the footprint, above when it is inside but more than tol over the top
-    within tol around it. Offsets: centre of those points minus the footprint centre (world x, y)."""
-    from scipy import ndimage
-    pts = np.asarray(pts, float).reshape(-1, 3)
-    S = surface_samples(Fw, 0.7 * cell)
-    res = {"n": int(len(pts)), "tol_m": tol}
-    if not len(pts) or not len(S):
-        return res
-    pad = tol + 3 * cell
-    lo = np.minimum(S[:, :2].min(0), pts[:, :2].min(0)) - pad
-    hi = np.maximum(S[:, :2].max(0), pts[:, :2].max(0)) + pad
-    shape = tuple(np.ceil((hi - lo) / cell).astype(int) + 1)
-    top = np.full(shape, -np.inf)
-    si = np.floor((S[:, :2] - lo) / cell).astype(int)
-    np.maximum.at(top, (si[:, 0], si[:, 1]), S[:, 2])
-    foot = ndimage.binary_fill_holes(np.isfinite(top))
-    k = 2 * int(math.ceil(tol / cell)) + 1
-    topf = ndimage.maximum_filter(np.where(np.isfinite(top), top, -1e9), size=k)
-    topf = np.where(foot & (topf < -1e8), S[:, 2].max(), topf)
-    dist = ndimage.distance_transform_edt(~foot) * cell
-    pi = np.floor((pts[:, :2] - lo) / cell).astype(int)
-    d = dist[pi[:, 0], pi[:, 1]]
-    out = d > tol
-    above = ~out & (pts[:, 2] > topf[pi[:, 0], pi[:, 1]] + tol)
-    fc = (np.argwhere(foot).mean(0) + 0.5) * cell + lo
-    res.update(outside=round(float(out.mean()), 3), above=round(float(above.mean()), 3),
-               outside_max_m=round(float(d[out].max()), 2) if out.any() else 0.0,
-               above_max_m=round(float((pts[above, 2] - topf[pi[above, 0], pi[above, 1]]).max()), 2)
-               if above.any() else 0.0)
-    if out.any():
-        c = pts[out, :2].mean(0) - fc
-        res.update(outside_dx=round(float(c[0]), 2), outside_dy=round(float(c[1]), 2))
-    return res
+        Covered: within NEAR_M of the model, or inside its outline grown by NEAR_M in every photo of the point's sets.
+        What stays open counts as a group: points closer than NEAR_M, or than twice the median distance to the 4th neighbour
+        in a thinner cloud. A `not` box leaves out only points that the model does not cover."""
+        idx, own, other = self.points(pts, ok)
+        step = max(1, -(-len(idx) // SAMPLE))
+        P, own, other = pts[idx[::step]], own[::step], other[::step]
+        if len(P) < MIN_POINTS:
+            return False, f"{NOT_RUN}: only {len(P)} photo points on the object"
+        away, seen = np.nonzero(~near(P, T, NEAR_M))[0], []           # seen: photo, its frame, the points it shows open
+        for k, boxes in enumerate(self.sets["object"]):
+            m = away[own[away, k]]
+            for photo, f, _lo, _hi in boxes:
+                uv, z = proj(f, P[m])
+                r = NEAR_M * f["fx"] / np.maximum(z, 0.3)
+                seen.append((photo, f, m[~near(np.column_stack([uv, 0 * z]), _in_photo(f, T), r)]))
+        is_open = np.zeros(len(P), bool)
+        is_open[np.concatenate([m for _photo, _f, m in seen])] = True
+        for i, share in enumerate(other[~is_open].mean(0) if not is_open.all() else (), 1):
+            if share > 1 - AGREE:
+                raise RegionError(f"region: not set {i} holds {share:.0%} of the points that the model covers: it is drawn "
+                                  "around the object, not beside it; draw one set per side")
+        left_out = is_open & other.any(1)
+        bad, n = np.nonzero(is_open & ~left_out)[0], int((~left_out).sum())
+        rest = f"; {int(left_out.sum())} points in `not` boxes left out" if left_out.any() else ""
+        group = bad[:0]
+        if len(bad):
+            d4 = [np.sqrt(np.partition(((p[:, None] - P[None]) ** 2).sum(2), 4, 1)[:, 4])
+                  for p in np.array_split(P, len(P) // 500 + 1)]
+            group = bad[_largest_group(P[bad], max(NEAR_M, 2 * float(np.median(np.concatenate(d4)))))]
+        share = len(group) / n if n else 0.0
+        if share < COVER_FRAC or len(group) < 5:
+            return False, f"coverage: the model covers the object's {n} photo points (largest open group {share:.1%}){rest}"
+        photo, f, _m = max(seen, key=lambda s: len(np.intersect1d(s[2], group)))
+        uv = proj(f, P[group])[0] / (f["W"] / 100, f["H"] / 100)
+        return True, ("coverage: {:.0%} of the object's {} photo points are not in the model: a group of {:.1f} x {:.1f} x "
+                      "{:.1f} m at {:.1f}, {:.1f}, {:.1f}, in photo {} at {} %. Model it, or name it under \"not\" in "
+                      "region.json{}").format(
+            share, n, *np.ptp(P[group], axis=0), *np.median(P[group], 0), photo,
+            np.clip(np.r_[uv.min(0), uv.max(0)], 0, 100).round().astype(int).tolist(), rest)

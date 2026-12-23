@@ -1,250 +1,23 @@
-"""support.py - heights for the kit builders, and the photo checks of a finished model.
+"""support.py - a detail part needs two photos (mesh_check.py --support --evidence).
 
-Heights by construction, for roof_kit.py. The free numbers are the footprint (centre, yaw, length, width), the wall
-height, the pitch and the overhang. The rest follows from them:
+A window, a door, an opening or a part with the role `detail` fails with evidence in fewer than two photos, and so does an
+opening that the model fills in two photos. Evidence is a detection box (opening_dets.json) that overlaps the part in a
+photo, or the part's name in the photo index.
 
-  * a wall base is the terrain height under that point (dem.npz, else bases.json)
-  * the wall plate is that height plus the wall height, level, measured from the highest point
-  * the roof underside meets the plate at the wall line, so a gap cannot be typed in
-
-ground_z is only the flat-site datum when no terrain is loaded.
-
-Photo checks (check_mesh, called by mesh_check --support): structure in the photos that the model silhouette does not
-cover fails, and so does a detail part with evidence in fewer than two photos. There is no contact check here:
-mesh_check's floating rule finds a part that hangs free (docs/research/repo-cleanup.md, section 5).
-
-No bpy here: mesh_check imports this inside Blender, and the unit test imports it with numpy only.
+numpy only: mesh_check.py runs it inside Blender. What holds a part is mesh_check.py's contact check, and what the photos
+show that the model does not have is sil_ref.py's coverage (docs/research/022-universal-contact-region.md).
 """
 import json
-import math
 import os
 import re
-import sys
 
 import numpy as np
 
-TOL_M = 0.05
-NEAR_M = 0.5
-COVER_FRAC = 0.04
-COVER_MIN_PX = 8
-MASK_LONG = 160
-POINT_CAP = 6000
-FRAME_CAP = 8
-FRAME_CAP_OPEN = 12
-MIN_COVER_POINTS = 30
-COVER_NOT_RUN = "support: photo coverage not run"
 OPEN_FILL = 0.85
 OPEN_MIN_PX = 16
 
-HEIGHT_KEYS = ("z", "ground_z", "eave_z", "ridge_z", "plate_z", "ze", "zr", "world_z", "location_z",
-               "base_z", "top_z")
-BEARING_RX = re.compile(r"wall|gable|facade|shell|body|pier|pillar|column|post", re.I)
-GROUND_RX = re.compile(r"wall|pier|pillar|column|post|fence|pole|plinth|facade|shell|body", re.I)
 SKIP_RX = re.compile(r"ground|terrain|floor|pavement|paving|lawn|grass", re.I)
-ROOF_RX = re.compile(r"roof", re.I)
 ROOF_SKIP_RX = re.compile(r"gutter|fascia|trim|flash|vent|chimney|downpipe|pipe|rib|seam|batten", re.I)
-DETAIL_RX = re.compile(r"window|shutter|skylight|dormer|door|gate|opening", re.I)
-EXEMPT_RX = re.compile(r"(?:^|;)\s*support\s*:\s*([^;]*)", re.I)
-
-
-def absolute_keys(params, terrain=None):
-    """Height keys the caller typed. ground_z alone is the flat-site datum when no terrain is loaded."""
-    found = [k for k in HEIGHT_KEYS if k in (params or {})]
-    if terrain is None:
-        found = [k for k in found if k != "ground_z"]
-    return found
-
-
-def eave_z(plate, overhang, pitch_deg):
-    """Underside of the roof at the eave edge. At the wall line (overhang 0) this is the plate."""
-    return float(plate) - float(overhang) * math.tan(math.radians(float(pitch_deg)))
-
-
-def ridge_z(plate, half_span, pitch_deg):
-    """Underside of the roof at the ridge."""
-    return float(plate) + float(half_span) * math.tan(math.radians(float(pitch_deg)))
-
-
-def plate_z(bases, wall_h):
-    """Level plate: wall_h above the highest terrain sample, so the uphill wall is wall_h and the rest is taller."""
-    return max(float(b) for b in bases) + float(wall_h)
-
-
-def footprint_xy(cx, cy, length, width, yaw_deg):
-    """World (x, y) of the four footprint corners. Order: (-x,-y), (+x,-y), (+x,+y), (-x,+y) in the local frame.
-
-    yaw matches Blender's Z rotation: x' = x cos - y sin, y' = x sin + y cos.
-    """
-    hl, hw = float(length) / 2.0, float(width) / 2.0
-    yaw = math.radians(float(yaw_deg))
-    c, s = math.cos(yaw), math.sin(yaw)
-    out = []
-    for x, y in ((-hl, -hw), (hl, -hw), (hl, hw), (-hl, hw)):
-        out.append((float(cx) + x * c - y * s, float(cy) + x * s + y * c))
-    return out
-
-
-class Terrain(object):
-    def __init__(self, dem, bases):
-        self.dem = dem
-        self.bases = list(bases or [])
-
-    def height(self, x, y, building_id=None):
-        z = sample_dem(self.dem, x, y) if self.dem is not None else None
-        if z is None:
-            z = base_height(self.bases, x, y, building_id)
-        return z
-
-
-def sample_dem(dem, x, y):
-    """Bilinear height at (x, y). Cell centres are x0+(i+0.5)*G, y0+(j+0.5)*G. None on NaN or outside."""
-    if dem is None:
-        return None
-    grid = dem["dem"]
-    ny, nx = grid.shape
-    g = float(dem["G"])
-    if g <= 0:
-        return None
-    fx = (float(x) - float(dem["x0"])) / g - 0.5
-    fy = (float(y) - float(dem["y0"])) / g - 0.5
-    if fx < 0.0 or fy < 0.0 or fx > nx - 1 or fy > ny - 1:
-        return None
-    i0, j0 = int(math.floor(fx)), int(math.floor(fy))
-    i1, j1 = min(i0 + 1, nx - 1), min(j0 + 1, ny - 1)
-    tx, ty = fx - i0, fy - j0
-    z00, z10 = float(grid[j0, i0]), float(grid[j0, i1])
-    z01, z11 = float(grid[j1, i0]), float(grid[j1, i1])
-    if not all(math.isfinite(z) for z in (z00, z10, z01, z11)):
-        return None
-    return ((1.0 - tx) * (1.0 - ty) * z00 + tx * (1.0 - ty) * z10
-            + (1.0 - tx) * ty * z01 + tx * ty * z11)
-
-
-def base_height(bases, x, y, building_id):
-    """bases.json box that contains (x, y). With a building id, only that id; one box or none."""
-    hit = []
-    for b in bases or []:
-        box = b.get("box") or []
-        if len(box) != 4 or b.get("base_z") is None:
-            continue
-        x0, y0, x1, y1 = (float(v) for v in box)
-        if x0 > x1:
-            x0, x1 = x1, x0
-        if y0 > y1:
-            y0, y1 = y1, y0
-        if x0 <= float(x) <= x1 and y0 <= float(y) <= y1:
-            hit.append(b)
-    if building_id:
-        want = str(building_id).lower()
-        hit = [b for b in hit if str(b.get("id", "")).lower() == want]
-    if len(hit) != 1:
-        return None
-    return float(hit[0]["base_z"])
-
-
-def footprint_box(terrain, building_id=None):
-    """Union of bases.json boxes for this building, or None."""
-    if terrain is None:
-        return None
-    boxes = []
-    want = str(building_id).lower() if building_id else None
-    for b in terrain.bases:
-        if want and str(b.get("id", "")).lower() != want:
-            continue
-        box = b.get("box") or []
-        if len(box) == 4:
-            boxes.append([float(v) for v in box])
-    if not boxes:
-        return None
-    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
-            max(b[2] for b in boxes), max(b[3] for b in boxes))
-
-
-def load_terrain(dem_path=None, bases_path=None):
-    dem, bases = None, []
-    if dem_path:
-        z = np.load(dem_path, allow_pickle=True)
-        dem = {"x0": float(np.asarray(z["x0"]).reshape(-1)[0]),
-               "y0": float(np.asarray(z["y0"]).reshape(-1)[0]),
-               "G": float(np.asarray(z["G"]).reshape(-1)[0]),
-               "dem": np.asarray(z["dem"], float)}
-    if bases_path:
-        with open(bases_path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-        bases = list(doc.get("bases") or [])
-    if dem is None and not bases:
-        return None
-    return Terrain(dem, bases)
-
-
-def seat_bases(xys, terrain, building_id=None):
-    """Terrain height under each (x, y). None when any point has no height."""
-    if terrain is None:
-        return None
-    out = []
-    for x, y in xys:
-        z = terrain.height(x, y, building_id)
-        if z is None:
-            return None
-        out.append(float(z))
-    return out
-
-
-def _closed(bottom, top):
-    """Closed solid from a 4-corner bottom ring to a 4-corner top ring. Winding is made outward by the caller."""
-    v = list(bottom) + list(top)
-    f = [(0, 1, 2), (0, 2, 3),
-         (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0),
-         (4, 7, 6, 5)]
-    return v, f
-
-
-def seated_box(hl, hw, bases, plate):
-    """Wall box. bases are local heights at the four corners; plate is the local level top."""
-    b, p = bases, float(plate)
-    bot = [(-hl, -hw, b[0]), (hl, -hw, b[1]), (hl, hw, b[2]), (-hl, hw, b[3])]
-    top = [(-hl, -hw, p), (hl, -hw, p), (hl, hw, p), (-hl, hw, p)]
-    return _closed(bot, top)
-
-
-def seated_lean(hl, hw, bases, plate, pitch_deg):
-    """Mono-pitch walls: low eave at local -y is `plate`, high side rises with the pitch. bases are local."""
-    hi = float(plate) + (2.0 * float(hw)) * math.tan(math.radians(float(pitch_deg)))
-    b, p = bases, float(plate)
-    bot = [(-hl, -hw, b[0]), (hl, -hw, b[1]), (hl, hw, b[2]), (-hl, hw, b[3])]
-    top = [(-hl, -hw, p), (hl, -hw, p), (hl, hw, hi), (-hl, hw, hi)]
-    return _closed(bot, top)
-
-
-def seated_gable(hl, hw, bases, plate, ridge):
-    """House-shaped wall solid: bottom on the four terrain corners, top follows the roof underside.
-
-    The long-wall top is the level plate. The gable ends rise to `ridge`. All three are local heights
-    (the caller adds the frame origin back). At y = ±hw the top is the plate, so the roof eave meets it.
-    """
-    b, p, r = bases, float(plate), float(ridge)
-    v = [(-hl, -hw, b[0]), (hl, -hw, b[1]), (hl, hw, b[2]), (-hl, hw, b[3]),
-         (-hl, -hw, p), (hl, -hw, p), (hl, hw, p), (-hl, hw, p),
-         (-hl, 0.0, r), (hl, 0.0, r)]
-    f = [(0, 1, 2), (0, 2, 3),
-         (0, 4, 5, 1), (2, 6, 7, 3),
-         (1, 5, 9), (1, 9, 6), (1, 6, 2),
-         (0, 3, 7), (0, 7, 8), (0, 8, 4),
-         (4, 8, 9, 5), (8, 7, 6, 9)]
-    return v, f
-
-
-def seated_strip(x0, x1, y0, y1, bases, z_y0, z_y1):
-    """A four-sided volume. bases are local z at (x0,y0), (x1,y0), (x1,y1), (x0,y1). Tops are level along x."""
-    b = bases
-    bot = [(x0, y0, b[0]), (x1, y0, b[1]), (x1, y1, b[2]), (x0, y1, b[3])]
-    top = [(x0, y0, z_y0), (x1, y0, z_y0), (x1, y1, z_y1), (x0, y1, z_y1)]
-    return _closed(bot, top)
-
-
-def exempt_reason(props):
-    m = EXEMPT_RX.search(str((props or {}).get("logic_exempt") or ""))
-    return m.group(1).strip() if m else None
 
 
 def _role(props):
@@ -276,44 +49,11 @@ def detail_kind(name, props=None):
     return None
 
 
-def is_roof(name, props=None):
-    if _role(props) == "roof":
-        return True
-    if _role(props) in ("wall", "post", "base", "detail", "window", "door", "opening", "other"):
-        return False
-    if is_skipped(name, props) or ROOF_SKIP_RX.search(name or ""):
-        return False
-    return bool(ROOF_RX.search(name or ""))
-
-
-def is_base(name, props=None):
-    if is_roof(name, props) or is_skipped(name, props):
-        return False
-    role = _role(props)
-    if role in ("wall", "post", "base"):
-        return True
-    if role in ("detail", "window", "door", "opening", "other"):
-        return False
-    if detail_kind(name, props):
-        return False
-    return bool(BEARING_RX.search(name or "") or GROUND_RX.search(name or ""))
-
-
-def sits_on_terrain(name, props=None):
-    """A part whose bottom is the ground. A gable sits on the wall, not on the terrain."""
-    if not is_base(name, props):
-        return False
-    role = _role(props)
-    if role in ("wall", "post", "base"):
-        return True
-    return bool(GROUND_RX.search(name or ""))
-
-
 def _as_verts(verts):
     return np.asarray(verts, float).reshape(-1, 3)
 
 
-def iter_tris(verts, polys, roofs_only=False):
+def iter_tris(verts, polys):
     v = _as_verts(verts)
     out = []
     for poly in polys or []:
@@ -325,66 +65,12 @@ def iter_tris(verts, polys, roofs_only=False):
             n = np.cross(b - a, c - a)
             if float(np.dot(n, n)) < 1e-16:
                 continue
-            if roofs_only and abs(float(n[2])) < 1e-6:
-                continue
             out.append((a, b, c))
     return out
 
 
-def dist_points_seg(points, a, b):
-    ab = b - a
-    den = float(np.dot(ab, ab))
-    if den < 1e-16:
-        return np.linalg.norm(points - a, axis=1)
-    t = np.clip(((points - a) @ ab) / den, 0.0, 1.0)
-    return np.linalg.norm(points - (a + t[:, None] * ab), axis=1)
-
-
-def dist_points_tri(points, a, b, c):
-    """Distance from each point to the triangle. Plane distance when the projection lands inside, else the edges."""
-    ab, ac = b - a, c - a
-    n = np.cross(ab, ac)
-    nn = float(np.dot(n, n))
-    edge = np.minimum(np.minimum(dist_points_seg(points, a, b), dist_points_seg(points, b, c)),
-                      dist_points_seg(points, c, a))
-    if nn < 1e-16:
-        return edge
-    ap = points - a
-    d00, d01 = float(np.dot(ab, ab)), float(np.dot(ab, ac))
-    d11 = float(np.dot(ac, ac))
-    d20, d21 = ap @ ab, ap @ ac
-    den = d00 * d11 - d01 * d01
-    if abs(den) < 1e-16:
-        return edge
-    v = (d11 * d20 - d01 * d21) / den
-    w = (d00 * d21 - d01 * d20) / den
-    inside = (1.0 - v - w >= -1e-6) & (v >= -1e-6) & (w >= -1e-6)
-    plane = np.abs(ap @ n) / math.sqrt(nn)
-    return np.where(inside, plane, edge)
-
-
-def near_mask(points, tris, tol):
-    near = np.zeros(len(points), dtype=bool)
-    if len(points) == 0 or not tris:
-        return near
-    pts = np.asarray(points, float)
-    for a, b, c in tris:
-        todo = ~near
-        if not todo.any():
-            break
-        lo = np.minimum(np.minimum(a, b), c) - tol
-        hi = np.maximum(np.maximum(a, b), c) + tol
-        box = todo & np.all((pts >= lo) & (pts <= hi), axis=1)
-        if not box.any():
-            continue
-        idx = np.flatnonzero(box)
-        dist = dist_points_tri(pts[idx], a, b, c)
-        near[idx[dist <= tol]] = True
-    return near
-
-
 def project(frame, xyz):
-    """World points -> pixels and depth. OpenCV pinhole, the same convention as pflib.proj (not imported)."""
+    """World points -> pixels and depth. OpenCV pinhole, the same convention as pflib.proj."""
     x = np.asarray(xyz, float)
     single = x.ndim == 1
     if single:
@@ -398,193 +84,6 @@ def project(frame, xyz):
     if single:
         return pix[0], float(z[0])
     return pix, z
-
-
-def _frame_scale(frame):
-    w, h = int(frame["W"]), int(frame["H"])
-    scale = MASK_LONG / float(max(w, h, 1))
-    return scale, max(1, int(round(h * scale))), max(1, int(round(w * scale)))
-
-
-def _fill_tri(mask, scale, pix, depth):
-    if np.any(np.asarray(depth, float) <= 0.0):
-        return
-    p = np.asarray(pix, float) * scale
-    h, w = mask.shape
-    x0 = max(0, int(math.floor(p[:, 0].min())))
-    x1 = min(w - 1, int(math.ceil(p[:, 0].max())))
-    y0 = max(0, int(math.floor(p[:, 1].min())))
-    y1 = min(h - 1, int(math.ceil(p[:, 1].max())))
-    if x1 < x0 or y1 < y0:
-        return
-    xs = np.arange(x0, x1 + 1)
-    ys = np.arange(y0, y1 + 1)
-    uu, vv = np.meshgrid(xs, ys)
-    a, b, c = p
-    den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-    if abs(den) < 1e-8:
-        return
-    u = ((b[1] - c[1]) * (uu - c[0]) + (c[0] - b[0]) * (vv - c[1])) / den
-    v = ((c[1] - a[1]) * (uu - c[0]) + (a[0] - c[0]) * (vv - c[1])) / den
-    inside = (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0 + 1e-4)
-    mask[y0:y1 + 1, x0:x1 + 1] |= inside
-
-
-def _dilate(mask, radius):
-    r = int(math.ceil(radius))
-    if r < 1 or not mask.any():
-        return mask
-    h, w = mask.shape
-    out = mask.copy()
-    ys, xs = np.where(mask)
-    # A 0.5 m fringe is a few pixels on the reduced mask. Step so a large silhouette stays cheap.
-    step = max(1, len(xs) // 4000)
-    for y, x in zip(ys[::step], xs[::step]):
-        out[max(0, y - r):min(h, y + r + 1), max(0, x - r):min(w, x + r + 1)] = True
-    return out
-
-
-def _raster_points(frame, pts):
-    scale, mh, mw = _frame_scale(frame)
-    mask = np.zeros((mh, mw), dtype=bool)
-    if len(pts) == 0:
-        return mask, scale
-    pix, depth = project(frame, pts)
-    ui = np.floor(pix[:, 0] * scale).astype(int)
-    vi = np.floor(pix[:, 1] * scale).astype(int)
-    ok = (depth > 0.0) & (ui >= 0) & (vi >= 0) & (ui < mw) & (vi < mh)
-    mask[vi[ok], ui[ok]] = True
-    return mask, scale
-
-
-def _raster_model(frame, tris):
-    scale, mh, mw = _frame_scale(frame)
-    mask = np.zeros((mh, mw), dtype=bool)
-    for a, b, c in tris:
-        pix, depth = project(frame, np.stack((a, b, c)))
-        _fill_tri(mask, scale, pix, depth)
-    return mask, scale
-
-
-def mask_miss(photo, model, frac=COVER_FRAC, min_px=COVER_MIN_PX):
-    """True when the photo mask has a real area the model mask does not cover."""
-    if photo is None or model is None or photo.shape != model.shape:
-        return False, 0, 0.0
-    miss = photo & ~model
-    n, d = int(miss.sum()), int(photo.sum())
-    if d <= 0:
-        return False, 0, 0.0
-    share = n / float(d)
-    return (n >= min_px and share >= frac), n, share
-
-
-def _crop_box(parts, footprint):
-    if footprint is not None:
-        x0, y0, x1, y1 = footprint
-        return (x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0)
-    xs, ys, zs = [], [], []
-    for part in parts:
-        if is_skipped(part["name"], part.get("props")):
-            continue
-        v = _as_verts(part["verts"])
-        if len(v) == 0:
-            continue
-        xs.append(v[:, 0])
-        ys.append(v[:, 1])
-        zs.append(v[:, 2])
-    if not xs:
-        return None
-    x = np.concatenate(xs)
-    y = np.concatenate(ys)
-    return (float(x.min()) - 2.0, float(y.min()) - 2.0, float(x.max()) + 2.0, float(y.max()) + 2.0)
-
-
-def _min_base_z(parts):
-    zs = []
-    for part in parts:
-        name, props = part["name"], part.get("props")
-        if sits_on_terrain(name, props) or (is_base(name, props) and not is_skipped(name, props)):
-            v = _as_verts(part["verts"])
-            if len(v):
-                zs.append(float(v[:, 2].min()))
-    if not zs:
-        for part in parts:
-            if is_skipped(part["name"], part.get("props")):
-                continue
-            v = _as_verts(part["verts"])
-            if len(v):
-                zs.append(float(v[:, 2].min()))
-    return min(zs) if zs else None
-
-
-def _pick_frames(frames, openings):
-    chosen, seen = [], set()
-    for fr in frames or []:
-        if len(chosen) >= FRAME_CAP:
-            break
-        chosen.append(fr)
-        seen.add(id(fr))
-    if openings:
-        for key in openings:
-            if len(chosen) >= FRAME_CAP_OPEN:
-                break
-            fr = frame_by_key(frames, key)
-            if fr is not None and id(fr) not in seen:
-                chosen.append(fr)
-                seen.add(id(fr))
-    return chosen
-
-
-def cover_failures(parts, frames, points, footprint, near_parts=None, region=None):
-    """Photo structure the model does not cover. Empty when every kept point is within NEAR_M of a triangle,
-    or the unexplained pixels are under the fraction and the count.
-
-    near_parts, when set, is what the distance test uses (ground included). The silhouette is `parts` only,
-    so a ground plane cannot hide a missing roof. region(points) -> bool per point: which points are the object's
-    (card_region); without it the footprint box, else the model's own box, decides.
-    """
-    if not frames or points is None:
-        return [], []
-    box = _crop_box(parts, footprint)
-    z0 = _min_base_z(parts)
-    if box is None or z0 is None:
-        return [], ["support: no parts to compare with the photos"]
-    pts = np.asarray(points, float).reshape(-1, 3)
-    if region is None:
-        x0, y0, x1, y1 = box
-        keep = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
-    else:
-        keep = region(pts)
-    kept = pts[keep & (pts[:, 2] > z0 + NEAR_M)]
-    if len(kept) > POINT_CAP:                # after the crop: a cap on the whole scene leaves few points on the object
-        kept = kept[::int(math.ceil(len(kept) / float(POINT_CAP)))]
-    if len(kept) < MIN_COVER_POINTS:
-        return [], ["{}: only {} photo points on the object".format(COVER_NOT_RUN, len(kept))]
-    tris_near = []
-    for part in (parts if near_parts is None else near_parts):
-        tris_near.extend(iter_tris(part["verts"], part["polys"], False))
-    far = kept[~near_mask(kept, tris_near, NEAR_M)]
-    if len(far) == 0:
-        return [], []
-    tris = []
-    for part in parts:
-        if is_skipped(part["name"], part.get("props")):
-            continue
-        tris.extend(iter_tris(part["verts"], part["polys"], False))
-    worst = None
-    for fr in _pick_frames(frames, None):
-        photo, _scale = _raster_points(fr, kept)
-        model, scale = _raster_model(fr, tris)
-        depth = float(np.median(project(fr, kept)[1]))
-        if depth > 0:
-            radius = NEAR_M * float(fr["fx"]) / depth * scale
-            model = _dilate(model, radius)
-        hit, n, share = mask_miss(photo, model)
-        if hit and (worst is None or share > worst[0]):
-            worst = (share, n)
-    if worst is None:
-        return [], []
-    return ["support: photo structure not covered ({:.0%}, {} px)".format(worst[0], worst[1])], []
 
 
 def load_frames(path):
@@ -602,33 +101,6 @@ def load_frames(path):
         item["H"] = int(f.get("height") or f.get("h") or 0)
         out.append(item)
     return out
-
-
-def _outline_fit():
-    """The 360-outline-fit scripts on sys.path (numpy only: this runs inside Blender too)."""
-    path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "360-outline-fit",
-                                         "scripts"))
-    if path not in sys.path:
-        sys.path.append(path)
-
-
-def load_points(path):
-    """N x 3 points of a .ply, .npz, .npy or text cloud: pf_fit's own reader."""
-    _outline_fit()
-    import pflib
-    return pflib.load_points(path)
-
-
-def card_region(path):
-    """region(points) from the volumes of structure.json, or None when the card has none."""
-    _outline_fit()
-    import sil_ref
-    try:
-        with open(path, encoding="utf-8") as fh:
-            prisms, _why, _skipped = sil_ref.card_prisms(json.load(fh))
-    except (OSError, ValueError):
-        return None
-    return (lambda pts: sil_ref.in_card(prisms, pts)) if prisms else None
 
 
 def load_openings(path):
@@ -749,7 +221,7 @@ def evidence_failures(parts, frames, openings, photo_index):
     model_tris = []
     for part in parts:
         if not is_skipped(part["name"], part.get("props")):
-            model_tris.extend(iter_tris(part["verts"], part["polys"], False))
+            model_tris.extend(iter_tris(part["verts"], part["polys"]))
     for part in parts:
         kind = detail_kind(part["name"], part.get("props"))
         if not kind:
@@ -793,42 +265,8 @@ def evidence_failures(parts, frames, openings, photo_index):
     return failures
 
 
-def check_mesh(parts, frames=None, points=None, openings=None, photo_index=None, evidence=False, footprint=None,
-               region=None, cover_note=None):
-    """(failures, notes). failures are 'support: ...' lines.
-
-    Cover runs when frames and points are passed; without them a note says it did not run. region: see cover_failures.
-    cover_note (a reason) turns a coverage failure into a note: the model is unfinished, or nothing says which points
-    are the object's (docs/research/honest-checks.md B1). Detail evidence runs only when evidence is true.
-    A 'support:' entry in logic_exempt skipped the contact test, which is gone. On a detail it is a failure, because the
-    two-photo rule cannot be waived; on any other part it is a note.
-    """
-    use, near, failures, notes = [], [], [], []
-    for part in parts or []:
-        name, props = part["name"], part.get("props")
-        if exempt_reason(props):
-            kind = detail_kind(name, props)
-            if kind:
-                failures.append("support: waiver on {} is not allowed: the two-photo evidence rule cannot be waived for this "
-                                "{}; remove its 'support:' logic_exempt entry, then add a second photo (photo_index.py) "
-                                "or remove the part".format(name, kind))
-            else:
-                notes.append("support: the waiver on {} skips nothing, the contact test is gone: remove its 'support:' "
-                             "logic_exempt entry".format(name))
-        near.append(part)
-        if not is_skipped(name, props):
-            use.append(part)
-    if frames and points is not None:
-        extra, more = cover_failures(use, frames, points, footprint, near, region)
-        (notes if cover_note else failures).extend("{} ({})".format(e, cover_note) if cover_note else e for e in extra)
-        notes.extend(more)
-    else:
-        notes.append("{}: no {}".format(COVER_NOT_RUN, "solved photos" if not frames else "point cloud"))
-    if evidence:
-        if not openings and not photo_index:
-            for part in use:
-                if detail_kind(part["name"], part.get("props")):
-                    failures.append("support: {} has evidence in 0 photo(s); need 2".format(part["name"]))
-        else:
-            failures.extend(evidence_failures(use, frames or [], openings or {}, photo_index or {}))
-    return failures, notes
+def evidence(parts, frames=None, openings=None, index=None):
+    """'support: ...' lines. parts: [{"name", "verts", "polys", "props"}]; the others are files, None when there is none."""
+    use = [p for p in parts or [] if not is_skipped(p["name"], p.get("props"))]
+    return evidence_failures(use, load_frames(frames) if frames else [], load_openings(openings) if openings else {},
+                             load_index(index) if index else {})

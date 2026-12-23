@@ -1,6 +1,6 @@
 # Stage sessions carry the universal method and the review checks
 
-Status: implemented on branch 017-stage-sessions-universal-method
+Status: implemented on branch 017-stage-sessions-universal-method. Stage 0 is `inventory` since [spec 022](022-universal-contact-region.md).
 Fix attempts: 0
 
 ## 1. Root cause

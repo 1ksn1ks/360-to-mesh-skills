@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: In progress
+**Status**: Implemented; the full suite on Ubuntu is open
 
 **Input**: The builder models freely in `bpy`. Checks must work for any object: a building, a gate, a statue, a vehicle, a
 bench, a room, a tree. Shrink first: no new script file, and scripts, tests and docs each end below `fa4d876`.
@@ -36,9 +36,10 @@ writes the same roof in plain `bpy`, and the fit measures it against the photos.
 
 1. **Given** a gate, a vehicle, a statue on a plinth, a bench or a house whose parts meet, **Then** nothing fails.
 2. **Given** a gap of 3, 5 or 9 cm to the part that `held by` names, **Then** the check fails and names both parts.
-3. **Given** a part on one corner, or a part sunk into its holder, **Then** the check fails with the measured width or depth.
-4. **Given** a post set into the ground and `in ground` in its row, **Then** it passes. Without `in` it fails.
-5. **Given** a whole object above the terrain, or doors and wheels under it, **Then** the check fails.
+3. **Given** a part on one corner, or a part sunk into its holder, **Then** the check fails with the place or the depth.
+4. **Given** a post set into the ground and `in ground` in its row, **Then** it passes at any depth. Without `in` it fails, and a part of
+   which nothing shows fails always.
+5. **Given** a whole object above or under the terrain, or doors and wheels in it, **Then** the check fails.
 6. **Given** no ground file, **Then** a line says that the height above the ground was not checked.
 7. **Given** `held by` that is empty, unknown or a circle, **Then** the parts gate fails before any session builds on it.
 
@@ -48,7 +49,7 @@ writes the same roof in plain `bpy`, and the fit measures it against the photos.
 2. **Given** a neighbour in the same boxes, **Then** `not` boxes take it out.
 3. **Given** a box on the wrong object, fewer than four photos or photos from one side, **Then** the region is refused, and the
    message names the photo.
-4. **Given** half of the object missing in the model, **Then** coverage fails and names the place, a photo and a box.
+4. **Given** one side of the object missing in the model, **Then** coverage fails and names the place, a photo and a box.
 5. **Given** a capture whose first photos do not show the object, **Then** the result is the same.
 
 ### User Story 3 - Any object goes through the stages (Priority: P1)

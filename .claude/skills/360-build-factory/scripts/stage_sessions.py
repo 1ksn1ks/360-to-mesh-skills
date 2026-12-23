@@ -2,28 +2,26 @@
 """stage_sessions.py - one fresh agent session per build stage, with the factory's own checks between them.
 
 A long single session fills its context with old logs and renders and starts to forget the rules (settings log
-entry 62). Here every stage is a separate one-shot agent call with fresh context. Only three files carry state
-from one session to the next: HANDOFF.md, structure.json and the latest critic log. Each prompt holds only the
+entry 62). Here every stage is a separate one-shot agent call with fresh context. Only these files carry state
+from one session to the next: HANDOFF.md, PARTS.md, region.json and the latest critic log. Each prompt holds only the
 skill sections that stage needs (cut from the SKILL.md files by heading), and opens on the tight sbs crop and the
 critic log. Every stage has a role (inventory, build, review); REQUIRED_SECTIONS lists the universal method and the
 review checks each role must carry, and stage_prompt adds any a configured stage leaves out (missing_sections
 names them; docs/research/stage-sessions-universal-method.md).
 
 After each stage session the FACTORY (not the agent) runs that stage's checks:
-  card        structure.json exists, parses and has the structure-card schema
+  inventory   PARTS.md: proof frames, counts, sizes and what holds each row; region.json: the boxes around the object agree
+              on the cloud (parts_gate.py)
   fit         metrics.json stamped during this attempt (pf_fit.py _written_at), every frame passing;
               or an earlier all-PASS whose model.py and params.json are not newer than that stamp.
               A pre-existing failing file is not this attempt's verdict. With a PARTS.md, every PASS `fit` row also
               needs its per-part fit (parts_gate.part_fit, work/planefit/<id>/<part>/ included); with PARTS.md and no
               whole-model metrics.json, the per-part fits are the verdict.
-  mesh        mesh_check.py on the newest .blend (hygiene, floating parts, roof_logic, photo coverage and evidence)
-  card:shell  card_check.py --stage shell against the approved card
-  card:roof   card_check.py --stage roof
+  mesh        mesh_check.py on the newest .blend (hygiene, what holds every part, photo coverage and evidence)
   gate        the full artifact gate
 and refuses to start the next stage until they pass. A failed stage gets a fresh repair session with the
 failures; max_attempts counts per stage. The results are written by the factory to stage_state.json in the
-building folder; a later run resumes at the first stage without a pass. With structure.review_pause on, the
-building is held after the card stage until the card is approved.
+building folder; a later run resumes at the first stage without a pass.
 
 The stage list is data (config "sessions.stages"); adding a stage or a check kind needs no change to the runner
 loop: register a check in CHECKS.
@@ -45,7 +43,7 @@ import metrics_file  # noqa: E402
 import fit_diag  # noqa: E402
 import newest_blend  # noqa: E402
 STATE_FILE = "stage_state.json"
-CARRY = ("HANDOFF.md", "structure.json")
+CARRY = ("HANDOFF.md", "PARTS.md", "region.json")
 
 # The spec 016 sections each role needs in its prompt (docs/research/stage-sessions-universal-method.md).
 # inventory = stage 0, build = stages 1-5, review = the walk-around. A stage names its role; an older config stage
@@ -63,34 +61,32 @@ STAGES_6 = "360-staged-modelling#The 6 stages (strict order)"
 _ROWS = "Build only the PARTS.md rows of this kind, each anchored to its parent's fitted numbers, one part at a time. "
 
 DEFAULT_STAGES = [
-    {"name": "card", "role": "inventory",
+    {"name": "inventory", "role": "inventory",
      "goal": "Stage 0 Inventory: describe the object in words, then write wiki/<id>/PARTS.md under the universal "
-     "method (one row per part: noun, parent, family, locked count, proof frames, size source). Then the "
-     "cross-sections of the cloud, the local ground and the compass and neighbour check. The structure card is used "
-     "only where the object has roofed volumes: run structure_card.py for structure.json either way; it holds those "
-     "volumes, and for an object without any it writes a card with no parts (exit 1, 'no roof surface found') and "
-     "PARTS.md alone is the inventory. Do not build anything in Blender.",
+     "method (one row per part: noun, parent, family, locked count, held by, proof frames, size source) and "
+     "wiki/<id>/region.json (where the object is in its photos, and what else stands in those boxes). Then the "
+     "cross-sections of the cloud, the local ground and the compass and neighbour check. Do not build anything in "
+     "Blender.",
      "skills": [UNIVERSAL, "360-outline-fit#1. Point-cloud cross-sections FIRST",
+                "360-outline-fit#1b. Where the object is in its photos: region.json",
                 "360-outline-fit#2. Per-building local ground plane",
-                "360-outline-fit#3. Compass & neighbor check (before building)",
-                "360-outline-fit#1b. Structure card BEFORE model.py"],
-     "checks": ["card"]},
+                "360-outline-fit#3. Compass & neighbor check (before building)"],
+     "checks": ["inventory"]},
     {"name": "shell", "role": "build",
-     "goal": "Stage 1 Main volumes. " + _ROWS + "Fit each with pf_fit.py and pf_critic.py; roofed volumes on the "
-     "approved card come from it (model.py by card_model.py, built with roof_kit.from_card). Save a new version.",
+     "goal": "Stage 1 Main volumes. " + _ROWS + "Fit each with pf_fit.py and pf_critic.py, and build it from the "
+     "fitted params.json. Save a new version.",
      "skills": [UNIVERSAL, "360-outline-fit#4. Parametric outline fit", PER_PART_FIT,
                 "360-outline-fit#5. Critic pass (after the numbers pass)", STAGES_6, *REVIEW],
-     "checks": ["fit", "mesh", "card:shell"]},
+     "checks": ["fit", "mesh"]},
     {"name": "infill", "role": "build",
      "goal": "Stage 2 Openings and recesses. " + _ROWS + "Real cuts with real depth, placed from the 1 m metric grid "
      "on the parent face. Save a new version.",
      "skills": [UNIVERSAL, "360-metric-grid", STAGES_6, PER_PART_FIT, *REVIEW],
      "checks": ["mesh"]},
     {"name": "roof", "role": "build",
-     "goal": "Stage 3 Covers and caps (roof, dome, lid, canopy, seat). " + _ROWS + "Covers of roofed volumes follow "
-     "the card. Save a new version.",
+     "goal": "Stage 3 Covers and caps (roof, dome, lid, canopy, seat). " + _ROWS + "Save a new version.",
      "skills": [UNIVERSAL, STAGES_6, "360-staged-modelling#Symmetry and shared parts", PER_PART_FIT, *REVIEW],
-     "checks": ["fit", "mesh", "card:roof"]},
+     "checks": ["fit", "mesh"]},
     {"name": "ends", "role": "build",
      "goal": "Stage 4 Secondary volumes (wings, annexes, bases, legs, plinths). " + _ROWS + "Save a new version.",
      "skills": [UNIVERSAL, STAGES_6, PER_PART_FIT, *REVIEW], "checks": ["mesh"]},
@@ -109,12 +105,12 @@ DEFAULT_STAGES = [
 
 
 def stage_role(stage):
-    """inventory | build | review: the stage's own 'role', else from its checks (card -> inventory, gate -> review)."""
+    """inventory | build | review: the stage's own 'role', else from its checks (inventory, gate -> review)."""
     role = stage.get("role")
     if role in REQUIRED_SECTIONS:
         return role
     checks = stage.get("checks") or []
-    if "card" in checks:
+    if "inventory" in checks:
         return "inventory"
     if "gate" in checks:
         return "review"
@@ -401,7 +397,7 @@ def fit_result(bdir, since=None):
 # Tenths of a minute. Shell 43.3 and roof 15.3 already include one failed attempt each.
 # Ends and attachments were seen once. Final was not finished; its ceiling is the longest measured stage.
 STAGE_MAX_TENTHS = (
-    ("card", 210),
+    ("inventory", 210),
     ("shell", 433),
     ("infill", 170),
     ("roof", 153),
@@ -480,17 +476,16 @@ The factory re-runs these checks itself and does not start the next stage until 
 
 
 CHECK_HINTS = {
-    "card": "python3 {skills}/360-outline-fit/scripts/structure_card.py --cloud <dense cloud> --box=<x0,y0,x1,y1> --id {id} --out {rel}/structure.json",
-    "fit": "python3 {skills}/360-outline-fit/scripts/card_model.py --card {rel}/structure.json --out "
-           "{rel}/scripts/planefit/model.py (once, from the approved card; a BOUND hit means the card needs review), "
-           "then python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
+    "inventory": "(the factory reads {rel}/PARTS.md and {rel}/region.json: every row has a count, >= 2 proof frames, a size "
+                 "source and a `held by` that leads to the ground; the region's boxes agree on the cloud)",
+    "fit": "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... "
            "--out-dir <scene>/work/planefit/{id_low} (or a folder inside {rel}/; the factory reads metrics.json only "
            "there). After a parameter edit, --eval-only (no --tag) re-scores params.json into metrics.json. "
            "Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files "
            "are unchanged. A metrics.json from another attempt is not this attempt's result.",
-    "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --support",
-    "card:shell": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage shell",
-    "card:roof": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage roof",
+    "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --building-id {id} "
+            "--parts {rel}/PARTS.md --ground terrain/dem.npz --support --frames raw/frames.json --points "
+            "raw/reconstruction/points.ply --region {rel}/region.json (and --early while a later stage still adds parts)",
 }
 
 
@@ -505,13 +500,12 @@ def check_lines(stage, rel, bid, gate_cmd="", skills=SKILLS):
 
 
 # ----------------------------------------------------------------------------- the loop
-def run_building(bdir, stages, start_session, run_check, max_attempts, log=print, hold=None, clock=time.time):
+def run_building(bdir, stages, start_session, run_check, max_attempts, log=print, clock=time.time):
     """Run every stage without a pass, in order. start_session(stage, index, failures) -> "ok" | "stage_cap" |
     "timeout" | "llm_down" (the agent call). "stage_cap" (stopped at the per-call cap, building time left) is an
     attempt: the checks run, and a failure is repaired with STAGE_CAP_LINE added. Only "timeout" (the building
-    clock) ends the building; run_check(kind, stage, since) -> (ok, line); hold() -> reason or None (asked after
-    the card stage). Returns {"status": done|held|failed|timeout|llm_down|infra_error, "stage", "failures",
-    "attempts"}. A check that returns ok None is an infra_error (it did not run): the stage stops at once,
+    clock) ends the building; run_check(kind, stage, since) -> (ok, line). Returns {"status": done|failed|timeout|
+    llm_down|infra_error, "stage", "failures", "attempts"}. A check that returns ok None is an infra_error (it did not run): the stage stops at once,
     with no repair session and no attempt counted against the building (docs/research/model-load-infra-error.md)."""
     state = load_state(bdir)
     st = state.setdefault("stages", {})
@@ -519,10 +513,6 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
         name = stage["name"]
         if (st.get(name) or {}).get("passed"):
             log(f"stage {name}: passed earlier, skipped")
-            if name == "card" and hold:
-                why = hold()
-                if why:
-                    return {"status": "held", "stage": name, "failures": [why], "attempts": 0}
             continue
         failures, attempt = None, 0
         prev = st.get(name) or {}
@@ -560,25 +550,22 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
                 break
         if failures:
             return {"status": "failed", "stage": name, "failures": failures, "attempts": attempt}
-        if name == "card" and hold:
-            why = hold()
-            if why:
-                return {"status": "held", "stage": name, "failures": [why], "attempts": attempt}
     return {"status": "done", "stage": stages[-1]["name"] if stages else None, "failures": [], "attempts": 0}
 
 
 # ----------------------------------------------------------------------------- checks
-def check_card_file(bdir):
-    p = Path(bdir) / "structure.json"
-    if not p.is_file():
-        return False, "card: no structure.json (360-outline-fit/scripts/structure_card.py)"
-    try:
-        c = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        return False, f"card: structure.json unreadable ({exc})"
-    if not str(c.get("schema", "")).startswith("structure-card/"):
-        return False, "card: structure.json has no structure-card schema"
-    return True, f"card: {len(c.get('parts') or [])} part(s), {len(c.get('needs_review') or [])} review flag(s)"
+def check_inventory(bdir, gate):
+    """(ok, line) of stage 0: PARTS.md, and region.json when the scene has solved photos and a cloud."""
+    import parts_gate
+    broken = gate.cover_input_problem(bdir)
+    if broken:
+        return None, "infra_error: " + broken
+    rows, fails = parts_gate.load(bdir)
+    if rows:
+        fails = fails + [x for x in parts_gate.registry(rows, None, Path(bdir).name) if "no object list" not in x]
+    found = gate.support_paths(bdir)
+    off, notes = parts_gate.region_lines(bdir, found["frames"], found["points"], found["ground"])
+    return not fails + off, " | ".join(fails + off or [f"inventory: {len(rows)} part(s)", *notes])
 
 
 def later_mesh(stage, stages):
@@ -602,8 +589,8 @@ def make_checker(bdir, gate, cfg):
         return gate_newest_blend(bdir, gate)
 
     def run(kind, stage, since):
-        if kind == "card":
-            return check_card_file(bdir)
+        if kind == "inventory":
+            return check_inventory(bdir, gate)
         if kind == "fit":
             b = blend()
             return fit_check(bdir, since, b.stat().st_mtime if b is not None else None,
@@ -622,11 +609,6 @@ def make_checker(bdir, gate, cfg):
             if no_cloud and ok:
                 return None, "infra_error: " + no_cloud
             return ok, line if not ok else " | ".join(["mesh: PASS"] + gate.mesh_notes(line))
-        if kind.startswith("card:"):
-            ok, line, _p = gate.run_card_check(bdir, blend(), blender, coll, kind.split(":", 1)[1])
-            if ok is None:
-                return None, "infra_error: " + line
-            return ok, line if not ok else f"{kind}: PASS"
         if kind == "gate":
             rep = cfg["_gate_check"](Path(bdir))
             if rep.get("infra_errors"):

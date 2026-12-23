@@ -5,8 +5,8 @@ Method, limits and measurements: [docs/research/022-universal-contact-region.md]
 | Area | Files |
 |---|---|
 | Contact | `mesh_check.py` (joints, loose pieces, ground), `parts_gate.py` (`held by`), `artifact_gate.py` (passes PARTS.md and the ground file) |
-| Region and coverage | `sil_ref.py`; used by `mesh_check.py`, `pf_fit.py`, `fit_diag.py` |
-| Shrunk | `support.py` keeps the evidence rule and the distance helpers |
+| Region and coverage | `sil_ref.py`: a check in `mesh_check.py`, a hint in `pf_fit.py` and `fit_diag.py`, an input test in `parts_gate.py` |
+| Shrunk | `support.py` keeps the evidence rule only |
 | Stages | `stage_sessions.py`: the first stage writes PARTS.md and region.json; `factory_runner.py`, `repair_loop.py` and the config template lose the card |
 | Texts | SKILL.md files, `AGENTS.md`, `README.md`, `SCHEMA.md`, `model-format.md`, known-bad index, settings log |
 

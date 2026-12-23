@@ -81,9 +81,9 @@ def test_a_config_with_the_keys_of_removed_features_still_works():
     """A scene keeps its own factory.config.json: a key that nothing reads any more changes nothing."""
     tpl = json.loads((ROOT / ".claude/skills/360-build-factory/templates/factory.config.json").read_text("utf-8"))
     old = json.loads(json.dumps(tpl))
-    old["gate"].update(edge_gate_mode="block")
+    old["gate"].update(edge_gate_mode="block", card_check="require", card_stage="roof")
     old.update(judge_gpu={"enabled": True, "scout": True, "url": "http://judge"}, detail_level="low",
-               detail_levels={"low": {"max_tris": 1}})
+               detail_levels={"low": {"max_tris": 1}}, structure={"review_pause": True})
     with tempfile.TemporaryDirectory() as tmp:
         cmds = []
         for name, doc in (("new", tpl), ("old", old)):
@@ -97,8 +97,8 @@ def test_a_config_with_the_keys_of_removed_features_still_works():
                 fr.gate_check(cfg, Path(tmp))
             finally:
                 fr.check_building = keep
-            assert seen and "edge_gate_mode" not in seen and "detail_level" not in seen, seen
-        assert cmds[0] == cmds[1] and "--edge-gate-mode" not in cmds[1] and "--detail-level" not in cmds[1], cmds
+            assert seen and not {"edge_gate_mode", "detail_level", "card_check", "card_stage"} & set(seen), seen
+        assert cmds[0] == cmds[1] and not any(x in cmds[1] for x in ("--edge-gate-mode", "--detail-level", "--card")), cmds
 
 
 def test_prompt_file_replaces_the_built_in_prompt():

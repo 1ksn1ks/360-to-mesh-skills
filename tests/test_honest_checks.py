@@ -4,7 +4,7 @@
     python tests/test_honest_checks.py
 
 Synthetic solids only, photographed by a ring of cameras; no Blender. Every known-good scene has known-bad twins that
-change one thing: the cameras moved one metre, a volume missing from the model, no point cloud, a part moved or too long
+change one thing: the cameras moved one metre, no point cloud, a part moved or too long
 in the .blend, a check that crashes, versions with equal file times.
 Research note: docs/research/honest-checks.md
 """
@@ -42,7 +42,6 @@ import pf_fit  # noqa: E402
 import pflib  # noqa: E402
 import review_common  # noqa: E402
 import stage_sessions as ss  # noqa: E402
-import support  # noqa: E402
 import test_parts_gate as pt  # noqa: E402
 
 ONE_METRE = (0.7, 0.7)                  # 0.99 m, the camera shift that used to pass
@@ -316,13 +315,6 @@ def write_ply(path, pts):
     Path(path).write_bytes(head.encode() + np.asarray(pts, "<f4").tobytes())
 
 
-def mesh_part(name, faces):
-    verts = np.vstack([p for _n, p in faces])
-    starts = np.cumsum([0] + [len(p) for _n, p in faces])[:-1]
-    return {"name": name, "verts": verts, "polys": [tuple(range(s, s + len(p))) for s, (_n, p) in zip(starts, faces)],
-            "mats": [], "props": {}}
-
-
 def surface(faces, step=0.25):
     """Points on every face but the ground one."""
     out = []
@@ -334,38 +326,13 @@ def surface(faces, step=0.25):
     return np.vstack(out)
 
 
-def coverage(cloud, **kw):
-    """support.check_mesh of the block against a cloud written as .ply and read back."""
-    with tempfile.TemporaryDirectory() as tmp:
-        write_ply(Path(tmp) / "points.ply", cloud)
-        pts = support.load_points(str(Path(tmp) / "points.ply"))
-        fails, notes = support.check_mesh([mesh_part("x01_body", BLOCK)], frames=ring(6, (7, 4, 3)), points=pts, **kw)
-    return [f for f in fails if "not covered" in f], [n for n in notes if "cover" in n]
-
-
-def test_a_ply_cloud_runs_the_coverage():
-    wing = box("wing", 12, 1, 0, 18, 7, 4)
-    ground = (-1.0, -1.0, 20.0, 9.0)
-    must(coverage(surface(BLOCK), footprint=ground) == ([], []), "the right model")
-    fails, _notes = coverage(surface(BLOCK + wing), footprint=ground)
-    must(len(fails) == 1, "a wing in the photos that the model misses")
-    fails, notes = coverage(surface(BLOCK + wing), footprint=ground, cover_note="the model is not finished")
-    must(not fails and any("not finished" in n for n in notes), (fails, notes))
-    fails, notes = coverage(surface(BLOCK + wing), footprint=ground, region=lambda p: p[:, 0] < 12.01)
-    must(not fails, "points outside the object's region were counted")
-    _fails, notes = coverage(surface(BLOCK)[:20], footprint=ground)
-    must(any(n.startswith(support.COVER_NOT_RUN) for n in notes), notes)
-    _f, notes = support.check_mesh([mesh_part("x01_body", BLOCK)])
-    must(any(n.startswith(support.COVER_NOT_RUN) for n in notes), notes)
-
-
 def gate(bdir, mesh_ok=True, objects=None, seen=None, **kw):
     """check_building with a faked Blender run. seen (a dict) gets the options of that run."""
     blend = bdir / "x01_v1.blend"
     blend.write_bytes(b"BLENDER-v400" + b"\0" * 64)
     old = time.time() - 120
     os.utime(blend, (old, old))
-    line = "mesh_check: ok | NOTE support: photo coverage not run: no point cloud" if mesh_ok else "FAIL loose part"
+    line = "mesh_check: ok | NOTE coverage not run: no point cloud" if mesh_ok else "FAIL loose part"
 
     def run_mesh(*_a, json_out=None, **_kw):
         (seen if seen is not None else {}).update(_kw)
@@ -374,7 +341,7 @@ def gate(bdir, mesh_ok=True, objects=None, seen=None, **kw):
     keep = ag.run_mesh_check
     ag.run_mesh_check = run_mesh
     try:
-        return ag.check_building(bdir, mesh_check=True, card_check="off", **kw)
+        return ag.check_building(bdir, mesh_check=True, **kw)
     finally:
         ag.run_mesh_check = keep
 
@@ -388,7 +355,7 @@ def test_known_bad_no_cloud_is_not_a_pass():
         rep = gate(b)
         must(rep["infra_errors"] and not rep["ok"] and rep["checks"]["mesh_check"] is None, rep["checks"])
         must(any(m.startswith("infra_error: photo coverage not run") for m in rep["missing"]), rep["missing"])
-        must(any(w.startswith("NOTE support: photo coverage not run") for w in rep["warnings"]), rep["warnings"])
+        must(any(w.startswith("NOTE coverage not run") for w in rep["warnings"]), rep["warnings"])
         rep = gate(b, mesh_ok=False)                                         # a real defect stays a defect
         must(rep["checks"]["mesh_check"] is False and any("loose part" in m for m in rep["missing"]), rep["missing"])
         fake = type("Gate", (), {"blend_problem": staticmethod(ag.blend_problem), "mesh_notes": staticmethod(ag.mesh_notes),
@@ -547,7 +514,10 @@ def test_the_gate_finds_every_fit_and_says_when_there_is_none():
     with tempfile.TemporaryDirectory() as tmp:
         folder, faces = fitted(tmp)
         b = Path(tmp) / "wiki" / "x01"
-        flags = lambda: [Path(f) for a, f in zip(*[iter(ag.mesh_check_tail(b)[1:])] * 2) if a == "--fit"]   # noqa: E731
+
+        def flags():
+            tail = ag.mesh_check_tail(b)
+            return [Path(tail[i + 1]) for i, x in enumerate(tail) if x == "--fit"]
         must([f.resolve() for f in flags()] == [folder.resolve()], flags())
         folder.rename(b / "fit")
         must([f.resolve() for f in flags()] == [(b / "fit").resolve()], flags())
@@ -596,24 +566,21 @@ def test_known_bad_a_crashed_check_is_not_a_pass():
     with tempfile.TemporaryDirectory() as tmp:
         b = scene_folder(tmp, n=4)
         write_ply(Path(tmp) / "raw" / "reconstruction" / "points.ply", surface(BLOCK))
-        (b / "structure.json").write_text(json.dumps({"parts": [{"id": "x01_a"}]}), encoding="utf-8")
         versions(b, ["x01_v1.blend"])
         keep = ag.subprocess
         try:
             for flag in (True, False):                                       # False: only the missing verdict line tells
                 ag.subprocess = blender(True, flag)
-                rep = ag.check_building(b, mesh_check=True, card_check="require")
+                rep = ag.check_building(b, mesh_check=True)
                 must(not rep["ok"] and rep["checks"]["mesh_check"] is None, rep["checks"])
-                must(rep["checks"]["card_check"] is None, rep["checks"])
-                must(len(rep["infra_errors"]) == 2 and all("did not finish" in x and "TypeError: bad value" in x
+                must(len(rep["infra_errors"]) == 1 and all("did not finish" in x and "TypeError: bad value" in x
                                                            for x in rep["infra_errors"]), rep["infra_errors"])
                 must(not any("failed on" in m for m in rep["missing"]), rep["missing"])
-                for kind in ("mesh", "card:shell"):
-                    ok, line = ss.make_checker(b, ag, {"gate": {}})(kind, {"name": "s1"}, 0)
-                    must(ok is None and line.startswith("infra_error:"), (kind, ok, line))
+                ok, line = ss.make_checker(b, ag, {"gate": {}})("mesh", {"name": "s1"}, 0)
+                must(ok is None and line.startswith("infra_error:"), (ok, line))
             ag.subprocess = blender(False)
-            rep = ag.check_building(b, mesh_check=True, card_check="require")
-            must(rep["checks"]["mesh_check"] is True and rep["checks"]["card_check"] is True and not rep["infra_errors"], rep)
+            rep = ag.check_building(b, mesh_check=True)
+            must(rep["checks"]["mesh_check"] is True and not rep["infra_errors"], rep)
         finally:
             ag.subprocess = keep
     said = lambda code, text: ag.verdict("mesh_check", subprocess.CompletedProcess([], code, text, ""))[0]   # noqa: E731
@@ -631,7 +598,7 @@ def test_every_blender_call_reports_a_crash():
                 calls += 1
                 if "--python-exit-code" not in words[:words.index("--python")]:
                     bad.append(f"{path.relative_to(ROOT)}:{node.lineno}")
-    must(calls >= 10 and not bad, (calls, bad))
+    must(calls >= 8 and not bad, (calls, bad))
 
 
 def versions(bdir, names, age=None):

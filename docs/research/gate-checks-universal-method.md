@@ -1,6 +1,6 @@
 # Gate checks for the universal method (PARTS.md registry, negative words, per-part fit, card scope)
 
-Status: method chosen
+Status: implemented. The card scope left with the card in [spec 022](022-universal-contact-region.md).
 Fix attempts: 0
 
 ## 1. Root cause

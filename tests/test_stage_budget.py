@@ -72,7 +72,7 @@ def test_budget_is_the_measured_sum():
 def test_timeout_resumes_without_redoing_a_passed_stage():
     """A timeout with attempts left is claimable again. Passed stages are not redone.
     At max_attempts the next run does not start another session."""
-    stages = [{"name": "card", "checks": ["c"]}, {"name": "shell", "checks": ["c"]}]
+    stages = [{"name": "inventory", "checks": ["c"]}, {"name": "shell", "checks": ["c"]}]
     calls = []
 
     def start(stage, i, failures):
@@ -87,12 +87,12 @@ def test_timeout_resumes_without_redoing_a_passed_stage():
         assert first["status"] == "timeout" and first["attempts"] == 1, first
         second = ss.run_building(d, stages, start, check, 2, log=lambda m: None)
         assert second["status"] == "timeout" and second["attempts"] == 2, second
-        assert calls == ["card", "shell", "shell"], calls
+        assert calls == ["inventory", "shell", "shell"], calls
         third = ss.run_building(d, stages, start, check, 2, log=lambda m: None)
         assert third["status"] == "timeout" and third["attempts"] == 2, third
-        assert calls == ["card", "shell", "shell"], calls          # budget spent: no third session
+        assert calls == ["inventory", "shell", "shell"], calls          # budget spent: no third session
         saved = json.loads((Path(d) / ss.STATE_FILE).read_text(encoding="utf-8"))["stages"]
-        assert saved["card"]["passed"] and saved["shell"]["result"] == "timeout"
+        assert saved["inventory"]["passed"] and saved["shell"]["result"] == "timeout"
 
 
 def test_call_outcome_tells_the_stage_cap_from_the_building_clock():
@@ -105,7 +105,7 @@ def test_call_outcome_tells_the_stage_cap_from_the_building_clock():
 def test_stage_cap_with_building_time_left_is_checked_not_ended():
     """Known-bad (line-edges-view-budget.md): a call cut at the 2400 s cap ~49 min into a 10074 s building
     ended the building as a timeout. It must be checked, and a pass moves on in the same claim."""
-    stages = [{"name": "card", "checks": ["c"]}, {"name": "shell", "checks": ["c"]},
+    stages = [{"name": "inventory", "checks": ["c"]}, {"name": "shell", "checks": ["c"]},
               {"name": "infill", "checks": ["c"]}]
     calls = []
 
@@ -116,7 +116,7 @@ def test_stage_cap_with_building_time_left_is_checked_not_ended():
     with tempfile.TemporaryDirectory() as d:
         res = ss.run_building(d, stages, start, lambda k, s, t: (True, "ok"), 3, log=lambda m: None)
         assert res["status"] == "done", res
-        assert calls == ["card", "shell", "infill"], calls
+        assert calls == ["inventory", "shell", "infill"], calls
         saved = json.loads((Path(d) / ss.STATE_FILE).read_text(encoding="utf-8"))["stages"]["shell"]
         assert saved["passed"] and saved["result"] == ss.STAGE_CAP, saved
 

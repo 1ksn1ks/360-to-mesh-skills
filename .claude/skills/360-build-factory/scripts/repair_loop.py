@@ -315,9 +315,9 @@ def implicated(obj_name, part):
     return n == p or p in n.split("_")
 
 
-# checks that compare an object with the data (structure card, splat); mesh_check is hygiene, so its
-# per-object pass is reported but does not lock by default. Config: repair.lock_checks.
-DEFAULT_LOCK_CHECKS = ("card_check", "splat_check")
+# checks that compare an object with the data; mesh_check is hygiene, so its per-object pass is reported but does not lock
+# by default. Config: repair.lock_checks.
+DEFAULT_LOCK_CHECKS = ("splat_check",)
 # failures that are about files or paperwork, not about any object's geometry
 _FILE_PARTS = {"section", "grid", "critic", "sbs", "walk", "closeup", "handoff", "blend", "qa", "invalid",
                "photos"}

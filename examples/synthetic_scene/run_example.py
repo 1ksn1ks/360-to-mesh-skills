@@ -117,47 +117,6 @@ def eval_only_checks(common, wd):
     say(4, f"--eval-only writes metrics.json; empty silhouette named: {lines[1][:70]}")
 
 
-def card_round_trip(scene, pf, work):
-    """A card holding the true numbers -> card_model.py -> pf_fit --init scores the generated model: every frame
-    passes, the photo-side silhouette comes from the card and the 3D audit is there
-    (docs/research/shell-fit-rootcause.md, R2/R4/R5)."""
-    G = json.loads((pf / "ground.json").read_text(encoding="utf-8"))
-    gz = float(G["a"])
-    d = work / "card009"
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    card = {"schema": "structure-card/1", "domain": "building", "id": "b01", "ground_z": gz,
-            "review": {"status": "approved", "by": "run_example", "at": None}, "parts": [
-                {"id": "b01_v1", "kit": "building.gable", "parent": None, "joint": "rigid", "symmetry": [],
-                 "params": {"cx": TRUTH_P["ox"], "cy": TRUTH_P["oy"], "yaw_deg": TRUTH_P["yaw"],
-                            "length": 2 * TRUTH_P["hu"], "width": 2 * TRUTH_P["hv"], "ground_z": gz,
-                            "wall_h": TRUTH_P["ze"] - gz,
-                            "pitch_deg": float(np.degrees(np.arctan2(TRUTH_P["zr"] - TRUTH_P["ze"], TRUTH_P["hv"]))),
-                            "eave_over": TRUTH_P["ov"], "gable_over": TRUTH_P["og"], "slab": 0.15}}]}
-    (d / "structure.json").write_text(json.dumps(card, indent=1), encoding="utf-8")
-    run([sys.executable, OF / "card_model.py", "--card", d / "structure.json", "--out", d / "model.py"], "4")
-    r = subprocess.run([sys.executable, OF / "pf_fit.py", "--model", str(d / "model.py"),
-                        "--frames", str(scene / "raw" / "frames.json"),
-                        "--points", str(scene / "raw" / "reconstruction" / "points.npz"), "--ground", str(pf / "ground.json"),
-                        "--out-dir", str(d / "fit"), "--min-sharp", "0", "--init", "--tag", "card"],
-                       capture_output=True, text=True)
-    mj = d / "fit" / "metrics_card.json"
-    if r.returncode != 0 or not mj.is_file():
-        print((r.stdout + r.stderr)[-3000:])
-        raise SystemExit(f"[4] FAILED: pf_fit --init on the card model (exit {r.returncode})")
-    fr = frames_of(json.loads(mj.read_text(encoding="utf-8")))
-    bad = {k: (v.get("edge_med"), v.get("iou")) for k, v in fr.items() if not v["pass"]}
-    refs = {(v.get("cloud") or {}).get("ref") for v in fr.values()}
-    if not fr or bad or refs != {"card"}:
-        print("\n".join(fit_diag.summary(fr)))
-        raise SystemExit(f"[4] FAILED: the model written from a true card does not pass every frame {bad} "
-                         f"(silhouette from {refs})")
-    v = next(iter(fr.values()))["cloud"]
-    say(4, f"card_model.py: a true card passes {len(fr)}/{len(fr)} frames (worst edge "
-           f"{max(x['edge_med'] for x in fr.values()):.2f} px, min IoU {min(x['iou'] for x in fr.values()):.3f}; "
-           f"3D audit: {v.get('outside')} outside, {v.get('above')} above)")
-
-
 def outline_fit(scene, b, qa, work):
     pf, wd = b / "scripts" / "planefit", work / "planefit" / "b01"
     shutil.rmtree(wd, ignore_errors=True)
@@ -181,7 +140,6 @@ def outline_fit(scene, b, qa, work):
     say(4, "pf_fit converged to the truth: " + ", ".join(f"{k} {P[k]:.3f}" for k in TRUTH_P)
         + f" | worst off: {max(off, key=off.get)} {max(off.values()):.3f}")
     eval_only_checks(common, wd)
-    card_round_trip(scene, pf, work)
     run([sys.executable, OF / "pf_critic.py", "--model", pf / "model.py", "--params", wd / "params.json",
          "--frames", scene / "raw" / "frames.json", "--worst", wd / "metrics.json", "--n-worst", "2", "--n-random", "1",
          "--out", qa / "fit_critic_1.jpg"], "4")

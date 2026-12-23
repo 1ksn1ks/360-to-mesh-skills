@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Gate checks for the universal method (spec 018): PARTS.md registry and counts, proof frames, negative words,
-per-part fits (work/planefit/<id>/<part>/ included), card checks only where the object has roofed volumes.
+"""Gate checks for the universal method (spec 018): PARTS.md registry and counts, proof frames, negative words
+and per-part fits (work/planefit/<id>/<part>/ included).
 
     python tests/test_parts_gate.py
 
@@ -119,15 +119,6 @@ def test_negation_in_the_same_clause():
     assert pg.negative_hits("offset and gapless") == []
 
 
-def test_no_roofed_volumes_with_inventory_checks_parts_not_card():
-    b = scene()
-    (b / "structure.json").write_text(json.dumps({"schema": "structure-card/1", "parts": []}), encoding="utf-8")
-    rep = gate(b)
-    assert rep["checks"]["parts"] is True and rep["checks"]["card_check"] is None, rep["checks"]
-    assert any("no roofed volumes" in w for w in rep["warnings"]), rep["warnings"]
-    assert not [m for m in rep["missing"] if m.startswith("parts:")], rep["missing"]
-
-
 def test_stage_fit_check_uses_per_part_fits():
     b = scene()
     ok, line = ss.fit_check(b, since=None, newest_mtime=time.time() - 120)
@@ -192,16 +183,13 @@ def test_known_bad_stale_fit_result():
     assert any("'body'" in ln for ln in lines) and any("'post'" in ln for ln in lines), lines
 
 
-def test_known_bad_no_roofed_volumes_and_no_inventory():
+def test_known_bad_no_inventory():
     b = scene()
+    rep = gate(b, parts_check="auto")
+    assert rep["checks"]["parts"] is True and not [m for m in rep["missing"] if m.startswith("parts:")], rep["missing"]
     (b / "PARTS.md").unlink()
-    (b / "structure.json").write_text(json.dumps({"schema": "structure-card/1", "parts": []}), encoding="utf-8")
-    rep = gate(b)
-    assert rep["checks"]["parts"] is False and rep["checks"]["card_check"] is None, rep["checks"]
-    assert any("parts: no PARTS.md" in m for m in rep["missing"]), rep["missing"]
-    b2 = scene()                                                      # card checks auto, no card at all: same
-    (b2 / "PARTS.md").unlink()
-    assert any("parts: no PARTS.md" in m for m in gate(b2)["missing"])
+    rep = gate(b, parts_check="require")
+    assert rep["checks"]["parts"] is False and any("parts: no PARTS.md" in m for m in rep["missing"]), rep["missing"]
 
 
 def test_known_bad_pass_row_without_object():
@@ -217,29 +205,22 @@ def test_known_bad_no_object_list():
 
 
 # ----------------------------------------------------------------------------- the gate wiring
-def gate(b):
+def gate(b, **kw):
     """check_building with mesh_check faked: it writes OBJECTS to the --json file the gate passes."""
     blend = b / "x01_v1.blend"
     blend.write_bytes(b"BLENDER-v400" + b"\0" * 64)
     old = time.time() - 120
     os.utime(blend, (old, old))
-    calls = {}
 
     def fake_mesh(newest, *a, json_out=None, **kw):
         Path(json_out).write_text(json.dumps({"objects": OBJECTS}), encoding="utf-8")
         return True, "mesh_check: ok", list(OBJECTS)
-
-    def no_card(*a, **kw):
-        calls["card"] = True
-        return True, "card_check: PASS", []
-    keep = ag.run_mesh_check, ag.run_card_check
-    ag.run_mesh_check, ag.run_card_check = fake_mesh, no_card
+    keep = ag.run_mesh_check
+    ag.run_mesh_check = fake_mesh
     try:
-        rep = ag.check_building(b, mesh_check=True, card_check="auto")
+        return ag.check_building(b, mesh_check=True, **kw)
     finally:
-        ag.run_mesh_check, ag.run_card_check = keep
-    assert "card" not in calls, "card_check ran on an object with no roofed volumes"
-    return rep
+        ag.run_mesh_check = keep
 
 
 def main():

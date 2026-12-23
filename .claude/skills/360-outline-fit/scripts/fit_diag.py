@@ -15,18 +15,18 @@ Side offsets are in pixels and positive when the MODEL reaches past the photo-si
 higher, bottom: lower, left / right: further out). A side is systematic when its offset is beyond the edge limit with
 the same sign in more than half of the failing frames. The limit is the outline-fit edge limit (4 px, AGENTS.md);
 nothing here is a new threshold. Research: docs/research/shell-fit-and-infill-support.md
-Spec 009 (docs/research/shell-fit-rootcause.md): `cloud_lines` turns pf_fit's per-record `cloud` (the 3D audit of the
-card's building points against the model, the cut-off kind and the ground rise) into a ground line and a 3D line,
-printed ahead of the pixel directions; `sil.grow_px` (photo silhouette growth) is shown with each worst frame.
+`cloud_lines` turns pf_fit's per-record `cloud` (what the photos show of the object that the model does not cover, the
+cut-off kind and the ground rise) into a ground line and a 3D line, printed ahead of the pixel directions; `sil.grow_px`
+(photo silhouette growth) is shown with each worst frame (docs/research/shell-fit-rootcause.md).
 summary() uses the standard library only.
 """
 import statistics
 
 EDGE_OK = 4.0
 IOU_OK = 0.9
-FIT_SCOPE_NOTE = ("fit scores the outline model (model.py + params.json) in pf_fit, not the Blender shell: mesh and "
-                  "card:shell passing does not make the outline fit. Fix model.py or its bounds, re-run pf_fit, then "
-                  "rebuild the shell from params.json")
+FIT_SCOPE_NOTE = ("fit scores the outline model (model.py + params.json) in pf_fit, not the Blender shell: a passing mesh "
+                  "check does not make the outline fit. Fix model.py or its bounds, re-run pf_fit, then rebuild the shell "
+                  "from params.json")
 
 
 def sil_diag(model, ref):
@@ -68,13 +68,9 @@ def _flags(rec):
     eo, io = limits_of(rec)
     e, i = _num(rec.get("edge_med")), _num(rec.get("iou"))
     scored = "edge_med" in rec
-    edge_bad = scored and (e is None or e > eo or bool(rec.get("volumes_bad")))
+    edge_bad = scored and (e is None or e > eo)
     iou_bad = i is not None and i < io
     return edge_bad, iou_bad
-
-
-def _volumes_bad(rec):
-    return [q for q in (rec.get("volumes_bad") or []) if isinstance(q, (list, tuple)) and len(q) >= 3]
 
 
 def frame_why(rec):
@@ -83,10 +79,8 @@ def frame_why(rec):
     e, i = _num(rec.get("edge_med")), _num(rec.get("iou"))
     edge_bad, iou_bad = _flags(rec)
     out = []
-    if edge_bad and (e is None or e > eo):
+    if edge_bad:
         out.append("no visible model edges" if e is None else "edge {:g} > {:g} px".format(e, eo))
-    for vn, med, cnt in (q[:3] for q in _volumes_bad(rec)):
-        out.append("volume {} edge {:g} > {:g} px ({} samples)".format(vn, med, eo, cnt))
     if iou_bad:
         out.append("IoU {:g} < {:g}".format(i, io))
     return out
@@ -135,8 +129,8 @@ def _sides_text(sil):
 
 
 def cloud_lines(cloud):
-    """The ground and 3D lines from pf_fit's `cloud` record (sil_ref.py; docs/research/shell-fit-rootcause.md).
-    3D comes first because the pixel directions below are projections of it and change sign between views."""
+    """The ground and 3D lines from pf_fit's `cloud` record. 3D comes first because the pixel directions below are
+    projections of it and change sign between views."""
     if not isinstance(cloud, dict):
         return []
     out = []
@@ -144,26 +138,11 @@ def cloud_lines(cloud):
         out.append("ground: the silhouette cut-off is a flat z (SIL_Z0 / --sil-z0) but the local ground rises "
                    "{} m across the footprint (more than the 0.3 m cut height): uphill ground joins the photo-side "
                    "silhouette; drop SIL_Z0 so the cut follows ground.json".format(cloud.get("rise_m")))
-    if str(cloud.get("ref", "")).startswith("card") and _num(cloud.get("outside")) is not None:
-        txt = ("3D (the building's points from {} vs the model, world metres, the same in every view): {:.0%} of {} "
-               "lie outside the model footprint by more than {} m (up to {} m").format(
-            cloud.get("card", "structure.json"), cloud["outside"], cloud.get("n"), cloud.get("tol_m", 0.3),
-            cloud.get("outside_max_m"))
-        if _num(cloud.get("outside_dx")) is not None:
-            txt += "; their centre is x {:+.1f} m, y {:+.1f} m from the model footprint's".format(
-                cloud["outside_dx"], cloud["outside_dy"])
-        txt += "), {:.0%} above the model top by more than {} m (up to {} m). Pixel directions are projections of " \
-               "this and change sign between views".format(cloud.get("above", 0.0), cloud.get("tol_m", 0.3),
-                                                            cloud.get("above_max_m"))
-        out.append(txt)
-        if cloud.get("skipped"):
-            out.append("3D: card part(s) {} have no kit numbers and no recorded outline: their points are selected by "
-                       "the model's hull + 0.3 m, so a model too small THERE does not show; every other part is "
-                       "audited (docs/research/roof-kit-primitives.md)".format(", ".join(cloud["skipped"])))
-    elif cloud.get("ref") == "hull":
-        out.append("3D: no audit ({}): the photo-side silhouette is cut to the model's own hull + 0.3 m, so it cannot "
-                   "show a model too small by more than that; write model.py from the card with card_model.py".format(
-                       cloud.get("why", "no structure card")))
+    if cloud.get("coverage"):
+        out.append("3D: " + cloud["coverage"])
+    elif cloud.get("no_coverage"):
+        out.append("3D: no coverage ({}): the photo-side silhouette is cut to the model's own hull + 0.3 m, so it cannot show a "
+                   "model too small by more than that".format(cloud["no_coverage"]))
     return out
 
 
@@ -194,14 +173,6 @@ def summary(frames, worst=5):
     if 2 * causes.get("edge", 0) > n:
         lines.append("edges only: IoU passes but edges fail in {}/{}: the area is right and the outline lines are "
                      "off: check yaw, footprint offset and the parts below".format(causes["edge"], n))
-    vols = {}
-    for r in bad.values():
-        for vn, med, _cnt in (q[:3] for q in _volumes_bad(r)):
-            vols.setdefault(str(vn), []).append(float(med))
-    for vn in sorted(vols, key=lambda k: -len(vols[k])):
-        lines.append("volume {}: its own edges are off by more than {:g} px in {}/{} (median {:.1f} px) while the "
-                     "building's median may pass: that card volume's height, size or position is wrong; check "
-                     "its numbers in structure.json".format(vn, eo, len(vols[vn]), n, statistics.median(vols[vn])))
     lines += cloud_lines(next((r.get("cloud") for r in bad.values() if isinstance(r.get("cloud"), dict)), None))
 
     sils = [r.get("sil") or {} for r in bad.values()]

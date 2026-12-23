@@ -32,7 +32,7 @@ import os
 
 import numpy as np
 
-import support
+from sil_ref import near as near_surface
 
 LIMIT_FRAC, LIMIT_MAX_M = 0.02, 0.20
 MIN_LENGTH_M, LENGTH_FRAC = 1.0, 0.10
@@ -163,7 +163,7 @@ def _missing(edge, faces, fitted, tris, obj, limit):
     faces around it; fitted: all fitted triangles; tris (n, 3, 3) of the .blend with their object numbers."""
     _name, a, b, cams = edge
     same = np.cos(np.radians(SAME_FACE_DEG))
-    near = lambda q, T: support.near_mask(q, list(T), limit)             # noqa: E731
+    near = lambda q, T: near_surface(q, T, limit)                        # noqa: E731
     d = (b - a) / max(np.linalg.norm(b - a), 1e-12)
     n = max(2, int(np.ceil(np.linalg.norm(b - a) / limit)))
     p, mid = a + ((np.arange(n) + 0.5) / n)[:, None] * (b - a), (a + b) / 2
@@ -172,7 +172,7 @@ def _missing(edge, faces, fitted, tris, obj, limit):
     normal, here = _normals(tris), []                                    # here: the fitted faces that meet in the edge
     for f in faces:
         if abs(f.normal @ d) < np.sin(np.radians(SAME_FACE_DEG)) and all(abs(f.normal @ g.normal) < same for g in here) \
-                and support.near_mask(mid[None], list(f.tris), limit / 4)[0]:
+                and near_surface(mid[None], f.tris, limit / 4)[0]:
             here.append(f)
     for f in here:
         alike = np.abs(normal @ f.normal) >= same
@@ -227,7 +227,7 @@ def check(fit, meshes):
                          + ", ".join(f"{n}: {w}" for n, w in bad[:4]) + (", ..." if len(bad) > 4 else "")
                          + "). Build it from the fitted numbers (params.json), or fit again")
     for part, rows in sorted(fit.points.items()):
-        off = float(np.mean(~support.near_mask(np.vstack(rows), list(tris), limit)))
+        off = float(np.mean(~near_surface(np.vstack(rows), tris, limit)))
         if off > 0.5:
             fails.append(f"fit: part '{part}' of the .blend is not where the photos show it: {off:.0%} of its fitted corners "
                          f"are more than {limit:.2f} m from every surface. Build it from the fitted numbers (params.json), "

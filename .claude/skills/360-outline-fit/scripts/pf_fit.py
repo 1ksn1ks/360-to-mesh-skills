@@ -19,17 +19,17 @@ A thin part's width comes from thin_width.py through the model's THIN_WIDTHS; un
 Score per frame: edge = median distance of the visible model edge samples to the nearest photo Canny edge of the same
 orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from the point cloud, or from your own
 masks (--sil-dir DIR/<frame>.png, white = building).
-PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok); a model from the card (FROM_CARD) also needs every
-card volume with >= 10 visible samples at <= 4 px on its own (`volumes_bad`; docs/research/roof-kit-primitives.md).
+PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok).
 Whole model: the photo edges must also prefer it over copies moved 8-24 px aside (displaced.py, `_displaced` in the
 metrics, p <= 0.05); a part they do not tell from its copies is named in the log (docs/research/honest-checks.md).
-Photo-side silhouette (sil_ref.py, docs/research/shell-fit-rootcause.md): the building's points come from the
-structure card's volumes (--card, the model's CARD, or structure.json in the building folder; else the model's hull
-+ 0.3 m, with the reason logged). They are cut 0.3 m above the sloped ground.json plane (a flat SIL_Z0 / --sil-z0
+Photo-side silhouette (sil_ref.py, docs/research/shell-fit-rootcause.md): the cloud points in the model's hull + 0.3 m,
+cut 0.3 m above the sloped ground.json plane (a flat SIL_Z0 / --sil-z0
 stays flat, with a warning when the ground rises more than that across the footprint), splatted with a closing of
 the old reach and half a sample spacing of growth (`sil.grow_px`); IoU is scored outside a band of +-half a spacing
-around that outline (`sil.band_px`, plain IoU in `sil.iou_plain`). With a card every record also holds `cloud`: the
-3D audit of the building's points against the model (share outside / above, world offset).
+around that outline (`sil.band_px`, plain IoU in `sil.iou_plain`).
+The model's own hull cannot show that a part of the object is missing. The coverage line does: the object's points come
+from region.json (--region, or in the object's folder; docs/research/022-universal-contact-region.md), not from the model.
+It is a hint here and a check in mesh_check.py. A part fitted alone (<out-dir>/<id>/<part>) has no such line.
 --sil-legacy --tag X --eval-only: re-score with the pre-009 silhouette, a diagnostic; never metrics.json.
 
 Outputs in --out-dir: frames_used.json, params.json ({"P": {...}}), corners.json, faces.json, metrics[_TAG].json,
@@ -72,7 +72,7 @@ import fit_diag  # noqa: E402
 import sil_ref  # noqa: E402
 
 ZS = 4                                   # occlusion z-buffer cell (px)
-PART_MIN_SAMPLES = 10                    # visible edge samples (2 px apart) before a part or card volume is scored alone
+PART_MIN_SAMPLES = 10                    # visible edge samples (2 px apart) before a part is scored alone
 GROUPS = ["verge", "eave", "fascia", "ridge", "hip", "valley", "wall_corner", "wall_top", "roof_wall", "ground", "chimney",
           "plinth_top", "flashing", "gutter", "downpipe", "window", "cornice", "cap", "skylight", "post", "step", "railing"]
 BR_WIN, BR_DENS, BR_COH, BR_FRAC, BR_OVL, BR_MIS = 15, 0.22, 0.32, 0.03, 9, 0.30
@@ -93,12 +93,12 @@ def budget_frames(frames, FR, max_frames):
                               score=frame_score, centre=centre)
 
 
-def model_id(path):
-    """building id from the model path: wiki/b01/scripts/planefit/model.py -> b01"""
+def object_folder(path):
+    """the object's folder from the model path: wiki/b01/scripts/planefit/model.py -> wiki/b01"""
     d = os.path.dirname(os.path.abspath(path))
     while os.path.basename(d) in ("planefit", "scripts", "fit", "outline") and os.path.dirname(d) != d:
         d = os.path.dirname(d)
-    return os.path.basename(d) or "bld"
+    return d
 
 
 def parse(argv):
@@ -129,9 +129,8 @@ def parse(argv):
     ap.add_argument("--only-frames")
     ap.add_argument("--sil-z0", type=float)
     ap.add_argument("--sil-dir")
-    ap.add_argument("--card", help="structure.json whose volumes select the building's points (default: the model's "
-                                   "CARD or structure.json in the building folder)")
-    ap.add_argument("--no-card", action="store_true", help="select silhouette points by the model's hull (pre-009)")
+    ap.add_argument("--region", help="region.json, the object's boxes in its photos (default: the one in the object's "
+                                     "folder): adds a line that names what the model does not cover")
     ap.add_argument("--sil-legacy", action="store_true",
                     help="diagnostic: the pre-009 photo-side silhouette (model hull, flat cut, full splat growth); "
                          "needs --tag and --eval-only")
@@ -150,7 +149,7 @@ class Fit:
         if bad:
             raise SystemExit(f"{a.model}: not fitted, the model would build what no builder builds:\n  - "
                              + "\n  - ".join(bad))
-        self.bid = a.id or model_id(a.model)
+        self.bid = a.id or os.path.basename(object_folder(a.model)) or "bld"
         self.wd = os.path.abspath(a.out_dir)
         os.makedirs(self.wd, exist_ok=True)
         self.od = os.path.abspath(a.overlay_dir or os.path.join(self.wd, "overlays"))
@@ -237,30 +236,16 @@ class Fit:
                      f"ground rises {self.rise:.2f} m across the footprint (more than the {sil_ref.CUT_H} m cut "
                      "height): uphill ground points join the photo-side silhouette. Drop SIL_Z0 so the cut follows "
                      "ground.json (docs/research/shell-fit-rootcause.md)")
-        self.prisms, self.card_skipped = [], []
-        card_path = None if (a.no_card or a.sil_legacy) else sil_ref.find_card(a.model, M, a.card)
-        if a.card and not card_path:
-            raise SystemExit(f"pf_fit: --card {a.card} not found")
-        if card_path:
+        self.region, path = None, a.region or os.path.join(object_folder(a.model), "region.json")
+        if os.path.basename(os.path.dirname(self.wd)).lower() == self.bid.lower():
+            self.ref["no_coverage"] = "a part fitted alone"
+        elif a.region or os.path.isfile(path):
             try:
-                card = json.load(open(card_path, encoding="utf-8"))
-                self.prisms, why, self.card_skipped = sil_ref.card_prisms(card)
-            except (OSError, ValueError) as exc:
-                why = f"unreadable ({exc})"
-            if self.prisms:
-                # parts the card cannot describe (kit null, no recorded outline) add the model's hull for their
-                # points; every other part keeps the card's region and the 3D audit (roof-kit-primitives R2)
-                self.ref.update(ref="card+hull" if self.card_skipped else "card", card=os.path.basename(card_path))
-                if self.card_skipped:
-                    self.ref["skipped"] = list(self.card_skipped)
-            else:
-                self.ref["why"] = f"{card_path}: {why}"
-            if not getattr(M, "FROM_CARD", False):
-                self.log(f"hint: {card_path} exists but model.py was not written from it: card_model.py --card "
-                         f"{card_path} --out <model.py> writes the outline from the card's own numbers and bounds")
+                self.region = sil_ref.Region(path, self.FR)
+            except sil_ref.RegionError as exc:
+                self.ref["no_coverage"] = str(exc)
         else:
-            self.ref["why"] = ("--no-card" if a.no_card else "--sil-legacy" if a.sil_legacy
-                               else "no structure.json for this model")
+            self.ref["no_coverage"] = "no region.json for this object"
         self.CL = np.zeros((0, 3))
         self.SIL = np.zeros((0, 3))
         self.sil_s = a.point_radius
@@ -291,17 +276,9 @@ class Fit:
         self.CL = CL
         hull = convex_hull_2d(allv[:, :2])
         cut_ok = sil_ref.keep(self.cut, A) & ~self.excl
-        if self.prisms:                              # the card's volumes: independent of the model (R2)
-            ins = cut_ok & sil_ref.in_card(self.prisms, A)
-            src = f"the card's {len(self.prisms)} volume(s) ({self.ref['card']})"
-            if self.card_skipped:                    # parts with no card region: the model's hull for those only
-                zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
-                ins |= cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
-                src += f" + the model's hull for {', '.join(self.card_skipped)} (no kit numbers, no recorded outline)"
-        else:                                        # the model's own hull: cannot show a model too small (R2)
-            zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
-            ins = cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
-            src = f"the model's hull + {sil_ref.MARGIN} m ({self.ref['why']})"
+        zmax = allv[:, 2].max() + sil_ref.TOP_MARGIN
+        ins = cut_ok & in_convex(hull, A[:, :2], sil_ref.MARGIN) & (A[:, 2] <= zmax)
+        self.near, self.above = A, cut_ok
         self.SIL = A[ins]
         self.sil_r = a.point_radius                  # splat radius: at least ~0.8 x the cloud's point spacing
         if len(self.SIL) > 10:
@@ -314,7 +291,7 @@ class Fit:
         cut = (f"z >= {self.silz:.2f}" if self.cut.kind == "flat" else
                f"{sil_ref.CUT_H} m above the ground plane (rises {self.rise:.2f} m across the footprint)")
         self.log(f"cloud: {len(A)} near, occluders {len(CL)} (own removed {int(own.sum())}), silhouette points {len(self.SIL)} "
-                 f"from {src}, {cut}, spacing {self.sil_s:.3f} m, splat radius {self.sil_r:.3f} m"
+                 f"in the model's hull + {sil_ref.MARGIN} m, {cut}, spacing {self.sil_s:.3f} m, splat radius {self.sil_r:.3f} m"
                  + (" [LEGACY pre-009 silhouette]" if a.sil_legacy else ""))
         if not len(self.SIL) and not a.sil_dir:
             self.log("WARNING: 0 silhouette points inside the model footprint: IoU is 0 on every frame. The model is "
@@ -754,8 +731,11 @@ class Fit:
         test = displaced.Test([(curve_of(n), M.part_of(n), A, B) for E in views for n, (g, A, B) in E.items()
                                if g not in M.NO_SCORE_GROUPS])
         cloud = dict(self.ref)
-        if self.prisms and not a.sil_dir:            # 3D audit: the card's building points vs this model (R5)
-            cloud.update(sil_ref.cloud_audit(Fw, self.SIL))
+        if self.region is not None and a.points:
+            try:
+                cloud["coverage"] = self.region.coverage(self.near, self.above, Tr)[1]
+            except sil_ref.RegionError as exc:
+                cloud["no_coverage"] = str(exc)
         for fd, Ewf in zip(self.FD, views):
             sm = self.samples(fd, Ewf, Tr, step=2.0)
             if sm is None:
@@ -818,19 +798,7 @@ class Fit:
                 k = m & (parts == pn)
                 if k.sum() >= PART_MIN_SAMPLES:
                     r["parts"][pn] = [round(float(np.median(dor[k])), 2), int(k.sum()), round(float((dor[k] <= 4).mean()), 3)]
-            # spec 010: a model from the card is one measured solid per card volume, so each volume meets the edge
-            # limit on its own visible edges (the same 4 px; a volume needs the 10 samples a part needs above to be
-            # reported). Without this a wrong small volume passes on the other volumes' median
-            # (docs/research/roof-kit-primitives.md R4).
-            r["volumes_bad"] = []
-            if getattr(M, "FROM_CARD", False):
-                vols = np.array([n.split("_", 1)[0] for n in sm["names"]])
-                for vn in np.unique(vols[m]):
-                    k = m & (vols == vn)
-                    if k.sum() >= PART_MIN_SAMPLES and float(np.median(dor[k])) > a.edge_ok:
-                        r["volumes_bad"].append([str(vn), round(float(np.median(dor[k])), 2), int(k.sum())])
-            r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok
-                             and not r["volumes_bad"])
+            r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok)
             r["why"] = fit_diag.frame_why(r)
             r["edges"] = {nm: round(float(np.median(dor[m & (sm["cid"] == nm)])), 2)
                           for nm in np.unique(sm["cid"][m]) if (m & (sm["cid"] == nm)).sum() >= 5}
@@ -873,15 +841,14 @@ class Fit:
         self.log(f"[{tag}] frames {len(res)} PASS {npass} | edge med-of-med {np.median(em):.2f} max {max(em):.2f} | "
                  f"IoU min {min(io):.3f} med {np.median(io):.3f}")
         for nm, r in res.items():
-            bad = "".join(" | volume {} edge {} px ({} samples)".format(*q) for q in r.get("volumes_bad") or [])
-            self.log(f"   {nm:24s} edge {r['edge_med']} px  IoU {r['iou']}  {'PASS' if r['pass'] else 'FAIL'}{bad}")
+            self.log(f"   {nm:24s} edge {r['edge_med']} px  IoU {r['iou']}  {'PASS' if r['pass'] else 'FAIL'}")
         for pn in sorted({p for r in res.values() for p in r["parts"]}):
             v = [r["parts"][pn] for r in res.values() if pn in r["parts"]]
             med = [q[0] for q in v]
             self.log(f"   part {pn:16s} frames {len(v):2d} | median {np.median(med):.2f} px | worst {max(med):.2f} | "
                      f"<= 4 px in {sum(q <= 4 for q in med)}/{len(v)}")
-        for ln in fit_diag.summary(res):
-            self.log("   why: " + ln)
+        for ln in fit_diag.summary(res) or fit_diag.cloud_lines(next(iter(res.values()))["cloud"]):
+            self.log("   why: " + ln if npass < len(res) else "   " + ln)
         table = getattr(self, "displaced", None) or {}
         weak = [k for k in table if k != "all" and displaced_ok({DISPLACED: table}, k)[0] is not True]
         self.log(f"   displaced copies: whole model {displaced_ok({DISPLACED: table})[1]}")

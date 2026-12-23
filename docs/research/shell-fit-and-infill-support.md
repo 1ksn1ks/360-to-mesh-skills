@@ -155,7 +155,7 @@ opening adds vertices at its head height, in plan cells where the top face has n
 "highest vertex" is the pocket head, 0.8–1.2 m below the plate. Under the roof, `bearing_error` reports a gap of
 plate − head. The worker's text says exactly this ("pocket heads sit below the plate and read as gaps to the roof
 underside"). The underside already uses the surface, not the vertex (`bottom_samples`: lowest triangle hit at each
-vertex xy, fixed in [support-contact-fix.md](support-contact-fix.md)). The top was never made symmetric.
+vertex xy, fixed in `support-contact-fix.md`, in git at `fa4d876`). The top was never made symmetric.
 
 **B4. A recessed frame or panel versus a floating one.** `mesh_check.floating_parts` (`mesh_check.py:216-232`) is
 already a contact graph rooted at the parts that reach the ground. It grows through any contact within `--touch-m`

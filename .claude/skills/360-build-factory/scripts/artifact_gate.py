@@ -24,9 +24,10 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
   * scene bleed: a mesh named after ANOTHER building of the scene (ids from the queue, --queue, default
     <building_dir>/../index.md, plus sibling building folders), e.g. b02_* meshes inside b04's file;
   * outliers: a mesh lying entirely more than --outlier-m (default 15 m; 0 = off) from the median mesh centre;
-  * builder logic: floating parts, gutters at the top edge of a sloped roof, missing (unpacked) image textures.
-  * photo checks: roof and wall area in the photos that the silhouette misses. --evidence also fails a detail seen in
-    fewer than two photos.
+  * contact: a part that hangs free, touches its holder at one spot, or sinks into its holder or the ground. The holders
+    come from PARTS.md, the ground from terrain/dem.npz or the object's ground.json. Also missing (unpacked) textures.
+  * photo coverage: the object's cloud points (region.json) that the model does not cover. --evidence also fails a detail
+    seen in fewer than two photos.
   * the .blend is not the fitted model: a fitted edge that the photos place is no edge of it (fit_distance.py).
 Solved photos without a readable point cloud are an infra_error: the coverage check did not run, so the gate cannot pass.
 The same for a check script that crashed in Blender: only its own verdict line (mesh_check: PASS) is a pass.
@@ -35,10 +36,9 @@ A check that did not run or could not decide is a NOTE in the warnings (docs/res
 Universal method (parts_gate.py, docs/research/gate-checks-universal-method.md), --parts-check off|auto|require
 (auto = when PARTS.md exists, default; without --mesh-check its registry-against-the-model part is a warning, under
 require a failure): PARTS.md registry and counts against the mesh_check object list (an
-object without a row fails), >= 2 proof frames per row, negative words on HANDOFF/review lines about a PASS part, and
-the per-part fit of every `fit` row (work/planefit/<id>/<part>/ included; <= 4 px, >= 10 samples, newer than the
-newest .blend). Card checks apply only where the card has roofed volumes (parts); with card checks on and an empty or
-(auto) absent card, the PARTS.md check runs instead whatever --parts-check says.
+object without a row fails), what holds each row, >= 2 proof frames per row, negative words on HANDOFF/review lines about a
+PASS part, and the per-part fit of every `fit` row (work/planefit/<id>/<part>/ included; <= 4 px, >= 10 samples, newer than
+the newest .blend). require also needs region.json when the scene has solved photos and a cloud.
 
 Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
 folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend; the newest = the latest file time, and among
@@ -92,10 +92,7 @@ BLEND_MAGIC = (b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd")      # plain, gzip 
 MESH_CHECK = _STAGED / "mesh_check.py"
 PASSED_PREFIX = "mesh_check passed objects:"
 CRASH_EXIT = 3                         # Blender's exit code when a check script raises (without the flag: 0)
-KEPT_PREFIXES = ("EXEMPT ", "NOTE ")   # mesh_check lines that are no failure but must reach the report
-CARD_CHECK = MESH_CHECK.with_name("card_check.py")
-CARD_PREFIX = "card_check passed objects:"
-CARD_FILE = "structure.json"
+NOTE_PREFIX = "NOTE "                  # mesh_check lines that are no failure but must reach the report
 HANDOFF_FIELDS = [
     ("current_blend", "current .blend path", re.compile(r"\.blend|current\s+version|current\s+\.?blend", re.I)),
     ("rebuild_order", "script rebuild order", re.compile(r"rebuild|script\s+order|script\s+rebuild", re.I)),
@@ -269,17 +266,20 @@ def _first_file(roots, rels):
 
 
 def support_paths(building_dir):
-    """Files the support check reads. Openings come only from the building folder."""
+    """Files that mesh_check reads. PARTS.md, region.json, the fitted ground plane and openings come only from the object's
+    own folder."""
     roots = _scene_roots(building_dir)
     bdir = Path(building_dir)
     return {
-        "bases": _first_file(roots, ("terrain/bases.json",)),
+        "parts": _first_file([bdir], ("PARTS.md",)),
+        "region": _first_file([bdir], ("region.json",)),
+        "ground": (_first_file(roots, ("terrain/dem.npz",))
+                   or _first_file([bdir], ("scripts/planefit/ground.json", "ground.json"))),
         "frames": _first_file(roots, ("raw/frames.json",)),
         "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz",
                                       "raw/reconstruction/points.ply", "raw/points.ply")),
         "openings": _first_file([bdir], ("scripts/opening_dets.json", "opening_index.json")),
         "index": _first_file(roots, ("raw/photo_index.json",)),
-        "card": _first_file([bdir], (CARD_FILE,)),
         "fit": _fit_folders(bdir),
     }
 
@@ -292,24 +292,20 @@ def _fit_folders(bdir):
 
 
 def mesh_check_tail(building_dir=None, support=True, evidence=False, early=False, cover=True):
-    """argv after the hygiene flags. --support always when support is on; --evidence only when asked. early: the model
-    is not finished, so coverage and the distance to the fit are notes (docs/research/honest-checks.md B1). cover False:
-    the scene has no usable cloud (cover_input_problem); the caller reports that, not the check of the object."""
-    tail = []
-    if not support and not evidence:
-        return tail
+    """argv after the hygiene flags. --parts and --ground for the contact check; --support always when support is on;
+    --evidence only when asked. early: the model is not finished, so coverage, the distance to the fit and a holder that is
+    not built yet are notes. cover False: the scene has no usable cloud (cover_input_problem); the caller reports that, not
+    the check of the object (docs/research/honest-checks.md B1)."""
     found = support_paths(building_dir) if building_dir else {}
     if not cover:
         found["points"] = None
+    tail = ["--early"] if early else []
+    keys = ("parts", "ground") + (("frames", "points", "region") if support else ())
+    tail += [x for key in keys if found.get(key) for x in ("--" + key, str(found[key]))]
     if support:
         tail.append("--support")
-        for flag, key in (("--bases", "bases"), ("--frames", "frames"), ("--points", "points"), ("--card", "card")):
-            if found.get(key):
-                tail += [flag, str(found[key])]
         for folder in found.get("fit") or []:
             tail += ["--fit", str(folder)]
-        if early:
-            tail.append("--early")
     if evidence:
         tail.append("--evidence")
         if found.get("openings"):
@@ -376,19 +372,16 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
 
 
 def mesh_line(out):
-    """The gate's mesh_check line: FAIL lines first, then the applied waivers (EXEMPT) and the notes (NOTE: a check that
-    did not run or could not decide), both kept for the warnings.
-
-    Waivers used to come first, so a long waiver reason pushed the real FAIL out of the cut stage log and a worker
-    read "FAIL mesh: EXEMPT ..." as a rejected waiver (docs/research/shell-fit-and-infill-support.md, B1)."""
+    """The gate's mesh_check line: FAIL lines first, then the notes (a check that did not run or could not decide), kept for
+    the warnings. The failure comes first because a stage log is cut at 300 characters."""
     lines = [ln for ln in out if ln.startswith(("mesh_check", "FAIL")) and not ln.startswith(PASSED_PREFIX)]
-    kept = [ln for ln in out if ln.startswith(KEPT_PREFIXES)]
+    kept = [ln for ln in out if ln.startswith(NOTE_PREFIX)]
     return " | ".join(lines[-12:] + kept)
 
 
 def mesh_notes(line):
-    """The waivers and notes of a mesh_line, for the warnings: shown, never silent."""
-    return [x for x in (line or "").split(" | ") if x.startswith(KEPT_PREFIXES)]
+    """The notes of a mesh_line, for the warnings: shown, never silent."""
+    return [x for x in (line or "").split(" | ") if x.startswith(NOTE_PREFIX)]
 
 
 def cover_input_problem(building_dir):
@@ -411,38 +404,13 @@ def cover_input_problem(building_dir):
 @functools.lru_cache(maxsize=8)
 def _cloud_problem(path, _mtime, _size):
     """Why this cloud cannot be used, else None: it is read once, and again when the file changes."""
-    import support
+    import stage_sessions  # noqa: F401  puts the outline-fit scripts on the path
+    import pflib
     try:
-        n = len(support.load_points(path))
+        n = len(pflib.load_points(path))
     except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
         return f"photo coverage not run: {path} cannot be read ({exc.__class__.__name__}: {str(exc)[:200]})"
     return None if n else f"photo coverage not run: {path} has no points"
-
-
-def run_card_check(bdir, newest, blender=None, collection=None, stage="all", timeout=900):
-    """the newest .blend against the building's locked structure card. Returns (ok, line, passed objects)."""
-    card = Path(bdir) / CARD_FILE
-    if newest is None:
-        return False, "card_check: no valid .blend to check", []
-    exe = blender or os.environ.get("BLENDER") or "blender"
-    cmd = [exe, "-b", str(newest), "--python-exit-code", str(CRASH_EXIT), "--python", str(CARD_CHECK), "--",
-           "--card", str(card), "--stage", stage]
-    if collection:
-        cmd += ["--collection", collection]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError:
-        return False, f"card_check: Blender not found ({exe}); pass --blender PATH or set BLENDER", []
-    except subprocess.TimeoutExpired:
-        return False, f"card_check timed out after {timeout} s", []
-    out = (r.stdout + r.stderr).splitlines()
-    passed = []
-    for ln in out:
-        if ln.startswith(CARD_PREFIX):
-            passed = [n.strip() for n in ln[len(CARD_PREFIX):].split(",") if n.strip()]
-    lines = [ln for ln in out if ln.startswith(("FAIL", "NOTE", "card_check")) and not ln.startswith(CARD_PREFIX)]
-    ok, why = verdict("card_check", r)
-    return ok, why if ok is None else " | ".join(lines[-12:]) or why, passed
 
 
 def read_objects(path):
@@ -453,17 +421,6 @@ def read_objects(path):
         return None
     objs = doc.get("objects") if isinstance(doc, dict) else None
     return objs if isinstance(objs, dict) else None
-
-
-def card_parts(bdir):
-    """the card's parts (roofed volumes: structure_card.py makes parts only from roof surfaces), [] for none, None
-    when there is no card or it cannot be read."""
-    try:
-        doc = json.loads((Path(bdir) / CARD_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    parts = doc.get("parts") if isinstance(doc, dict) else None
-    return parts if isinstance(parts, list) else None
 
 
 # ----------------------------------------------------------------------------- gate
@@ -489,7 +446,7 @@ def run_colour_check(bdir, newest, blender=None, collection=None, max_de=None):
 
 def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fresh_slack=5.0,
                    mesh_check=False, blender=None, max_tris=15000, collection=None, queue=None, outlier_m=15.0,
-                   colour_check=False, colour_max_de=None, card_check="off", card_stage="all", require_fit_pass=False,
+                   colour_check=False, colour_max_de=None, require_fit_pass=False,
                    support_evidence=False, parts_check="off", review_audit="off"):
     bdir = Path(bdir)
     qa = bdir / "qa"
@@ -599,12 +556,12 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     mesh_report = None
     passed_objects = {}
     objects = None                                          # mesh_check's object list, for the PARTS.md registry
+    no_cloud = cover_input_problem(bdir) if mesh_check and newest is not None else None
     if mesh_check:
         if newest is None:
             missing.append("mesh_check: no valid .blend to check")
             checks["mesh_check"] = False
         else:
-            no_cloud = cover_input_problem(bdir)
             with tempfile.TemporaryDirectory() as td:
                 jpath = Path(td) / "mesh_check.json"
                 mesh_ok, mesh_report, passed = run_mesh_check(
@@ -627,11 +584,8 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             if mesh_ok is False:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
     import parts_gate
-    has_card = (bdir / CARD_FILE).is_file()
-    roofed = card_parts(bdir) if has_card else None
-    no_roof = card_check in ("auto", "require") and ((has_card and roofed == []) or (card_check == "auto" and not has_card))
     has_parts = (bdir / parts_gate.PARTS_FILE).is_file()
-    run_parts = parts_check == "require" or no_roof or (parts_check == "auto" and has_parts)
+    run_parts = parts_check == "require" or (parts_check == "auto" and has_parts)
     checks["fit_pass"] = None
     parts_only = False
     if require_fit_pass:                                    # the critic RESULT, not only a critic image
@@ -657,27 +611,9 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             missing.append("fit_pass: no whole-model metrics.json, and the photo lines do not show the position of the "
                            "fitted parts taken together (displaced-copy test: too few parts pass it). Correct the parts "
                            "named in the warnings, or score the whole model with pf_fit.py --eval-only")
-        if no_roof:
-            warnings.append("card: no roofed volumes" + (" (empty card)" if has_card else " (no card)") +
-                            ": card_check skipped, the PARTS.md inventory is checked instead")
-    checks["card_check"] = None
-    card_report = None
-    if no_roof:
-        pass
-    elif card_check == "require" and not has_card:
-        checks["card_check"] = False
-        missing.append(f"card_check: no {CARD_FILE} (360-outline-fit/scripts/structure_card.py writes it before "
-                       "the model is built)")
-    elif card_check in ("auto", "require") and has_card:
-        ok, card_report, passed = run_card_check(bdir, newest, blender, collection, card_stage)
-        for name in passed:
-            passed_objects.setdefault(name, []).append("card_check")
-        checks["card_check"] = ok
-        if ok is None:
-            infra.append(card_report)
-            missing.append("infra_error: " + card_report)
-        elif not ok:
-            missing.append(f"card_check failed on {newest.name if newest else '-'}: {card_report}")
+        found = support_paths(bdir)
+        if parts_check == "require" and found["points"] and not no_cloud and not found["region"]:
+            missing += parts_gate.region_lines(bdir, found["frames"], found["points"])[0]
     checks["colour_check"] = None
     colour = None
     if colour_check:
@@ -687,7 +623,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             missing.append(line)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings, "infra_errors": infra,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
-            "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report, "parts": parts_info}
+            "passed_objects": passed_objects, "colour_check": colour, "parts": parts_info}
 
 
 def run_review(bdir, url, model, timeout=120, blender=None, slot_dir="", fresh_slack=5.0, ask_fn=None, **plant_kw):
@@ -733,25 +669,21 @@ def main(argv=None):
                     help="fail materials whose shader colour is more than --colour-max-de (CIEDE2000) from the colour "
                          "sample_materials.py measured (qa/materials_*.json)")
     ap.add_argument("--colour-max-de", type=float, default=None, help="default 13 (settings log entry 73)")
-    ap.add_argument("--card-check", choices=("off", "auto", "require"), default="off",
-                    help="the newest .blend against the building's structure.json (card_check.py): auto = when the "
-                         "file exists, require = fail without it (default off)")
     ap.add_argument("--require-fit-pass", action="store_true",
                     help="the outline-fit metrics.json (pf_fit.py; a _written_at stamp wins over a touched mtime; "
                          "in the building folder or <scene>/work/planefit/<id>/) must exist with every frame PASS: "
                          "a critic image alone is not proof")
     ap.add_argument("--parts-check", choices=("off", "auto", "require"), default="auto",
-                    help="universal method checks from PARTS.md (registry and counts, proof frames, negative words, "
-                         "per-part fits): auto = when PARTS.md exists (default), require = fail without it, off. "
-                         "The registry needs --mesh-check (its object list)")
+                    help="universal method checks from PARTS.md (registry and counts, holders, proof frames, negative words, "
+                         "per-part fits): auto = when PARTS.md exists (default), require = fail without it (and without "
+                         "region.json when there are photos and a cloud), off. The registry needs --mesh-check (its "
+                         "object list)")
     ap.add_argument("--review-audit", choices=("off", "auto", "require"), default="auto",
                     help="with the parts check: 360-visual-qa checks 3 and 4 from qa/blind_naming.json and "
                          "qa/planted_audit.json (blind_naming.py, planted_defects.py). auto = enforced when the records "
                          "exist, missing = warning (default); require = missing fails; off. With --visual-judge-url and "
                          "a visual judge mode other than off the gate runs both reviewers first when a record is "
                          "missing or stale")
-    ap.add_argument("--card-stage", choices=("shell", "roof", "all"), default="all",
-                    help="which card checks apply: shell (walls), roof, all (default)")
     ap.add_argument("--blender", help="Blender executable for --mesh-check (default: $BLENDER or 'blender')")
     ap.add_argument("--max-tris", type=int, default=15000)
     ap.add_argument("--collection", help="mesh_check only this collection (recursive), e.g. the building's own")
@@ -798,8 +730,7 @@ def main(argv=None):
                                   a.blender, a.vlm_slot_dir, a.fresh_slack)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
-                         a.colour_check, a.colour_max_de, a.card_check, a.card_stage, a.require_fit_pass,
-                         a.evidence, a.parts_check, a.review_audit)
+                         a.colour_check, a.colour_max_de, a.require_fit_pass, a.evidence, a.parts_check, a.review_audit)
     for msg in review_infra:
         rep["ok"] = False
         rep.setdefault("infra_errors", []).append(msg)
@@ -830,8 +761,6 @@ def main(argv=None):
             print(f"  [{'x' if c['fit_pass'] else ' '}] fit_pass")
         if c.get("parts") is not None:
             print(f"  [{'x' if c['parts'] else ' '}] parts{' + review' if a.review_audit != 'off' else ''}")
-        if c.get("card_check") is not None:
-            print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:
             print(f"  [{'x' if c['colour_check'] else ' '}] colour_check")
         if rep.get("visual_judge"):

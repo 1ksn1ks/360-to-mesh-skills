@@ -78,11 +78,9 @@ jobs:
         run: |
           python tests/test_judge_mode.py
           python tests/test_colour_check.py
-      - name: Structure card (gable/hip/flat/outshot numbers, L-plan needs review, opposed sheds flagged, registry, review pause)
-        run: python tests/test_structure_card.py
-      - name: Per-stage sessions (order, repair with failures, per-stage attempts, card hold, resume, fit result)
+      - name: Per-stage sessions (order, repair with failures, per-stage attempts, inventory, resume, fit result)
         run: python tests/test_stage_sessions.py
-      - name: Universal method gate (PARTS.md registry and counts, proof frames, negative words, per-part fits, card scope)
+      - name: Universal method gate (PARTS.md registry and counts, holders, proof frames, negative words, per-part fits)
         run: python tests/test_parts_gate.py
       - name: Held-out frames (deterministic proof / held-out split, 30 deg proof spread, held-out scores in the gate)
         run: python tests/test_held_out_frames.py
@@ -102,10 +100,8 @@ jobs:
           python tests/test_ci_workflow.py
       - name: Fit diagnostics (limit failed, direction, empty mask, edges pass but IoU fails, stage line, bad model refused)
         run: python tests/test_fit_diag.py
-      - name: Shell fit root cause (splat growth + band, slope cut, card-selected silhouette, 3D audit, model from the card)
+      - name: Shell fit root cause (splat growth + band, slope cut, coverage line in the summary)
         run: python tests/test_shell_fit_rootcause.py
-      - name: Roof kit primitives (pyramid, cone, dome kits; mixed-kit cards; per-volume gate; multi-volume pf_fit)
-        run: python tests/test_roof_kit_primitives.py
       - name: Stage budget hygiene (module purge, stale metrics, measured budget, stage cap is an attempt)
         run: python tests/test_stage_budget.py
       - name: View budget (24 azimuth-spread views, small list unchanged, cached 90-frame list capped)
@@ -118,7 +114,9 @@ jobs:
         run: python tests/test_honest_checks.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
         run: python tests/test_terrain.py
-      - name: Support (heights by construction, photo coverage, two-photo evidence, waivers, a part that hangs free)
+      - name: Contact and object region (gate, vehicle, statue, bench, furniture, house; loose, sunk, one spot, half missing)
+        run: python tests/test_contact_region.py
+      - name: Two-photo evidence, gate line, files the gate finds
         run: python tests/test_support.py
       - name: Scene classify and interior routing (cues, mock VLM, queue, scale, planes)
         run: python tests/test_scene_classify.py
@@ -236,13 +234,13 @@ jobs:
           wait
       - name: Stage 7 (sampler recovers known colours; village merge, drift, intersections, gate, versions, QA helpers, images, layouts)
         run: python tests/test_stage7.py --blender ~/blender/blender
-      - name: Build hygiene (Blender wiped between buildings; scene bleed, outliers, floating parts, gutters, textures)
+      - name: Build hygiene (Blender wiped between buildings; scene bleed, outliers, loose parts, textures)
         run: python tests/test_build_hygiene.py --blender ~/blender/blender
       - name: Colour check reads shader colours from a real .blend
         run: python tests/test_colour_check.py --blender ~/blender/blender
-      - name: Structure card vs built models (from_card passes, wrong roof type or pitch fails, pending card fails, gate)
-        run: python tests/test_structure_card.py --blender ~/blender/blender
-      - name: Inside-out faces, outward normals on save, exemption CLI
+      - name: Contact and object region on real .blend files (gate and house)
+        run: python tests/test_contact_region.py --blender ~/blender/blender
+      - name: Inside-out faces, outward normals on save
         run: python tests/test_check_rules.py --blender ~/blender/blender
       - name: Repair loop locks (real .blend fingerprints)
         run: python tests/test_repair_loop.py --blender ~/blender/blender

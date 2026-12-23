@@ -23,7 +23,7 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
 | [`thin_width.py`](scripts/thin_width.py) | metric width of a thin part from photo profiles, with `pin_width` (section 4b) | numpy, scipy, opencv |
 | [`curves.py`](scripts/curves.py) | circles, arches and outlines of turned shapes for a model's curved edges (section 4b) | numpy |
-| [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the sparse cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
+| [`sil_ref.py`](scripts/sil_ref.py) | which points of the cloud are the object (the boxes in `region.json`, section 1b) and which of them the model lacks; used by pf_fit, mesh_check and the inventory stage | numpy |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
@@ -62,8 +62,18 @@ Before trusting any fit, slice the cloud for the building (plan view + 2–3 ele
 - footprint corners and any steps
 This prevents walls snapping to eave lines and wrong roof angles. Tool: `bld_sections.py` (pass `--ground` so colours are height above the local ground). These readings become the model's initial values and bounds.
 
-## 1b. Structure card BEFORE model.py
-Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/structure-card.md](references/structure-card.md)) before any `model.py`. It fits roof planes in the object's box, builds the roof graph (ridge, hip, valley, step) and names one kit per volume (flat, shed, gable, hip, outshot, pyramid, cone, dome) with kit numbers only: an apex roof is a pyramid or an N-gon (whole or partial, as an apse) cone, a round cap on a shaft is a cone or a dome. A volume no kit can build (L/T plans, valleys, irregular polygons) has `kit: null`, a reason and its plan outline. Read the card's `needs_review` list, check the volumes against the sections and photos, then `--approve` it; with `structure.review_pause` on (default) the factory holds the building until then. The approved card is locked: the shell and roof are built from it (`roof_kit.from_card`) and `card_check.py` fails a model that does not match it.
+## 1b. Where the object is in its photos: region.json
+Nothing in the cloud says which points are the object: a search distance that keeps it in one piece also joins it to its neighbours and trees. Boxes drawn in a few photos do. Write `wiki/<id>/region.json` next to PARTS.md, before any model:
+```json
+{"object": [{"<photo>": [left, top, right, bottom], "<photo>": [...], "<photo>": [...], "<photo>": [...]}],
+ "not":    [{"<photo>": [...], "...": [...]}]}
+```
+- Numbers are % of the photo; its top left corner is 0, 0. A box holds the whole object with everything that sticks out. Where the object runs out of the photo, the box ends on the photo's edge.
+- One set of boxes is one place, seen in at least 4 photos, two of them at least 30° apart. An object with wings, or a fence around a corner, gets one set per straight side.
+- `not` holds each other thing that stands inside those boxes (a tree, the next shed), also in at least 4 photos. It never hides points that the model covers.
+- A box that disagrees with the others is refused with the photo's name: draw it again around the same thing.
+- `mesh_check.py` names what the photos show and the finished model lacks (`coverage: 12% of the object's 900 photo points are not in the model: a group of ...`). Model that part, or name it under `not`. `pf_fit.py` prints the same line as a hint.
+- It does not see a missing part in front of or behind a larger one, and seldom a model that is 15 % too short: sizes are judged by the fit and the critic sheet. Method and measurements: [docs/research/022-universal-contact-region.md](../../../docs/research/022-universal-contact-region.md).
 
 ## 2. Per-building local ground plane
 - Every building gets its **own** ground plane. Terrain can vary > 1 m across one footprint; raw terrain meshes include buildings and sit ~0.5 m low around footprints.
@@ -76,15 +86,11 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - Read `wiki/neighbors.md` and the queue: check for adjacent structures before mistaking a lower neighbouring roof for an extension of this building (and vice versa).
 
 ## 4. Parametric outline fit
-- **Write `model.py` from the approved card, never by hand:**
-  - Run `scripts/card_model.py --card wiki/<id>/structure.json --out wiki/<id>/scripts/planefit/model.py`. It writes one volume per kit part with the same geometry `roof_kit.from_card` builds. The initial values are the card's numbers; the bounds are the card's measurement resolution (centre ±1 cell, sizes ±2 cells, plate, pitch and overhangs from the 0.12 m inlier distance).
-  - A `BOUND` hit then means the photos disagree with the card: send the card back to review.
-  - A card part with `kit: null` is refused. Model that part by hand after review.
-  - [docs/research/shell-fit-rootcause.md](../../../docs/research/shell-fit-rootcause.md)
-- **Photo-side silhouette (spec 009).** `pf_fit.py` takes the building's points from the card's volumes, not from the model's own hull. That way a missing wing still counts against the model.
+- **Write `model.py` from measured readings** (section 1, the metric grid): one volume per main row of PARTS.md, in the format of [references/model-format.md](references/model-format.md).
+- **Photo-side silhouette.** `pf_fit.py` takes the cloud points inside the model's own outline plus 0.3 m, so IoU cannot show that a part of the object is missing. The `coverage:` line can (section 1b).
   - The points are cut 0.3 m above the sloped `ground.json` plane. A flat `SIL_Z0` is a flat cut, with a warning on sloped ground.
   - The splat grows by half a point spacing, not a full splat radius.
-  - Each record's `cloud` audit (and the `3D:` line in `why:`) gives, in world metres, the share of the building's points outside or above the model and where they lie. Read it before the pixel directions: those are projections of it and change sign between views.
+  - The `3D:` line in `why:` says, in world metres, what the photos show that the model lacks. Read it before the pixel directions: those are projections of it and change sign between views.
   - `--sil-legacy --tag X --eval-only` re-scores with the pre-009 silhouette, for comparison only.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
@@ -100,7 +106,7 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - **Bound-hit warning:** if any parameter (overhang, offset) sits at its bound, stop — the fitter is escaping a hard edge. Measure that value from the point cloud, **lock** it, write it to HANDOFF field 3 with the reason, and **refit**.
 - **Stale cache:** whenever the outline changes or grows, **delete the cached scoring silhouette** and recompute it with the height cut-off relative to the building's local ground. Otherwise scores lie.
 - Ignore shadows, stains and lighting; they never become geometry or asymmetry. Symmetric parameters are always tied; an asymmetry needs a photo reason in `ASYMMETRIC`.
-- A simple volume uses the standard names (`yaw ox oy hu hv ze zr ov og rt`, references/model-format.md), so Stage 1 builds its shell straight from `params.json` with `roof_kit.from_planefit` and never retypes a number.
+- Stage 1 builds the shell from `params.json`. Never retype a number.
 
 ## 4b. Per-part fit (every part whose size source is `fit`)
 - Write `wiki/<id>/scripts/planefit/<part>.py` in the model format, with `part_of(name)` returning the PARTS.md id.

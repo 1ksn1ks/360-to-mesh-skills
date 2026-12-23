@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-20
 
-**Status**: Implemented (ab12a07)
+**Status**: Implemented (ab12a07). Stories 3.1, 3.3 and 4 left with the card in spec 022
 
 **Input**: After spec 008, a multi-building factory rerun on `main` at `678bdb8` finished 3 of 4 buildings. One building failed `stage shell` 3/3 on `fit`:
 - IoU < 0.9 in 7/7 frames (0.577–0.774) and edge > 4 px in 5/7 frames.

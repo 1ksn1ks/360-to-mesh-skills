@@ -128,7 +128,7 @@ if out in ("timeout", "llm_down"):
 **Numbers, and where they come from.**
 
 - Sector width 30° = 2 × 15°. `line_edges` already treats two directions within 15° as the same (`PARALLEL_DEG = 15.0` at line 43; `_dir_ok` cos ≥ 0.965 at line 336). So every azimuth lies within 15° of a sector centre: a view that is not chosen is "the same direction" as a chosen one by the module's own rule. 360 / 30 = 12 sectors.
-- 2 views per sector: two views are the geometric minimum to triangulate a line (`triangulate_matches`) and to see a step from two sides. The same two-view minimum is used in [contact-by-construction](contact-by-construction.md).
+- 2 views per sector: two views are the geometric minimum to triangulate a line (`triangulate_matches`) and to see a step from two sides. The two-photo rule for details has the same minimum ([022-universal-contact-region.md](022-universal-contact-region.md), section 3 C).
 - **Budget = 12 × 2 = 24.**
 - Cross-checks against LIMAP's defaults:
   - A plane facade is visible over at most a 180° arc of azimuth, which is 6 sectors × 2 = 12 views. That is at least `n_visible_views` 4.
