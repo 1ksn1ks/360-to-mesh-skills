@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import sys
 
 import numpy as np
 
@@ -32,6 +33,7 @@ POINT_CAP = 6000
 FRAME_CAP = 8
 FRAME_CAP_OPEN = 12
 MIN_COVER_POINTS = 30
+COVER_NOT_RUN = "support: photo coverage not run"
 OPEN_FILL = 0.85
 OPEN_MIN_PX = 16
 
@@ -555,7 +557,7 @@ def contact_failures(parts, terrain, building_id, tol):
                     if err is None:
                         met = True
                         break
-                    if worst is None or err[1] > worst[1]:
+                    if worst is None or err[1] > worst[1][1]:
                         worst = (roof_name, err)
                 if met:
                     continue
@@ -782,12 +784,13 @@ def _pick_frames(frames, openings):
     return chosen
 
 
-def cover_failures(parts, frames, points, footprint, near_parts=None):
+def cover_failures(parts, frames, points, footprint, near_parts=None, region=None):
     """Photo structure the model does not cover. Empty when every kept point is within NEAR_M of a triangle,
     or the unexplained pixels are under the fraction and the count.
 
     near_parts, when set, is what the distance test uses (ground included). The silhouette is `parts` only,
-    so a ground plane cannot hide a missing roof.
+    so a ground plane cannot hide a missing roof. region(points) -> bool per point: which points are the object's
+    (card_region); without it the footprint box, else the model's own box, decides.
     """
     if not frames or points is None:
         return [], []
@@ -796,14 +799,16 @@ def cover_failures(parts, frames, points, footprint, near_parts=None):
     if box is None or z0 is None:
         return [], ["support: no parts to compare with the photos"]
     pts = np.asarray(points, float).reshape(-1, 3)
-    if len(pts) > POINT_CAP:
-        pts = pts[::int(math.ceil(len(pts) / float(POINT_CAP)))]
-    x0, y0, x1, y1 = box
-    keep = ((pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
-            & (pts[:, 2] > z0 + NEAR_M))
-    kept = pts[keep]
+    if region is None:
+        x0, y0, x1, y1 = box
+        keep = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
+    else:
+        keep = region(pts)
+    kept = pts[keep & (pts[:, 2] > z0 + NEAR_M)]
+    if len(kept) > POINT_CAP:                # after the crop: a cap on the whole scene leaves few points on the object
+        kept = kept[::int(math.ceil(len(kept) / float(POINT_CAP)))]
     if len(kept) < MIN_COVER_POINTS:
-        return [], ["support: too few photo points inside the footprint; cover not checked"]
+        return [], ["{}: only {} photo points on the object".format(COVER_NOT_RUN, len(kept))]
     tris_near = []
     for part in (parts if near_parts is None else near_parts):
         tris_near.extend(iter_tris(part["verts"], part["polys"], False))
@@ -848,19 +853,31 @@ def load_frames(path):
     return out
 
 
+def _outline_fit():
+    """The 360-outline-fit scripts on sys.path (numpy only: this runs inside Blender too)."""
+    path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "360-outline-fit",
+                                         "scripts"))
+    if path not in sys.path:
+        sys.path.append(path)
+
+
 def load_points(path):
-    ext = os.path.splitext(path)[1].lower()
-    if ext == ".npz":
-        z = np.load(path)
-        for key in ("xyz", "points", "arr_0"):
-            if key in z.files:
-                a = np.asarray(z[key], float)
-                return a.reshape(-1, a.shape[-1])[:, :3]
-        key = z.files[0]
-        a = np.asarray(z[key], float)
-        return a.reshape(-1, a.shape[-1])[:, :3]
-    a = np.asarray(np.load(path), float)
-    return a.reshape(-1, a.shape[-1])[:, :3]
+    """N x 3 points of a .ply, .npz, .npy or text cloud: pf_fit's own reader."""
+    _outline_fit()
+    import pflib
+    return pflib.load_points(path)
+
+
+def card_region(path):
+    """region(points) from the volumes of structure.json, or None when the card has none."""
+    _outline_fit()
+    import sil_ref
+    try:
+        with open(path, encoding="utf-8") as fh:
+            prisms, _why, _skipped = sil_ref.card_prisms(json.load(fh))
+    except (OSError, ValueError):
+        return None
+    return (lambda pts: sil_ref.in_card(prisms, pts)) if prisms else None
 
 
 def load_openings(path):
@@ -1026,11 +1043,13 @@ def evidence_failures(parts, frames, openings, photo_index):
 
 
 def check_mesh(parts, terrain=None, frames=None, points=None, openings=None, photo_index=None,
-               building_id=None, tol=TOL_M, evidence=False, footprint=None):
+               building_id=None, tol=TOL_M, evidence=False, footprint=None, region=None, cover_note=None):
     """(failures, exempted, notes). failures are 'support: ...' lines. exempted is [{name, reason}].
 
     Roof contact always runs. Base contact runs only when terrain is loaded; otherwise a note.
-    Cover runs when frames and points are passed. Detail evidence runs only when evidence is true.
+    Cover runs when frames and points are passed; without them a note says it did not run. region: see cover_failures.
+    cover_note (a reason) turns a coverage failure into a note: the model is unfinished, or nothing says which points
+    are the object's (docs/research/honest-checks.md B1). Detail evidence runs only when evidence is true.
     A 'support:' waiver skips only that part's contact test. The part stays in the cover silhouette and in the
     evidence rule. A waiver on a part with no contact test (a detail, or neither a bearing part nor a roof) is a
     failure (waiver_problem). Research: docs/research/shell-fit-and-infill-support.md (B2).
@@ -1052,13 +1071,15 @@ def check_mesh(parts, terrain=None, frames=None, points=None, openings=None, pho
             use.append(part)
     notes = []
     if terrain is None:
-        notes.append("support: no terrain file; base contact not checked")
+        notes.append("support: base contact not run: no terrain file")
     failures = list(invalid)
     failures.extend(contact_failures([p for p in use if p["name"] not in waived], terrain, building_id, float(tol)))
     if frames and points is not None:
-        extra, more = cover_failures(use, frames, points, footprint, near)
-        failures.extend(extra)
+        extra, more = cover_failures(use, frames, points, footprint, near, region)
+        (notes if cover_note else failures).extend("{} ({})".format(e, cover_note) if cover_note else e for e in extra)
         notes.extend(more)
+    else:
+        notes.append("{}: no {}".format(COVER_NOT_RUN, "solved photos" if not frames else "point cloud"))
     if evidence:
         if not openings and not photo_index:
             for part in use:

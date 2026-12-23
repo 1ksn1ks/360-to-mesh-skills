@@ -60,6 +60,7 @@ def scene(tmp, b01_detail="High", tris=9000):
     fit = s / "work" / "planefit" / "b01"
     fit.mkdir(parents=True, exist_ok=True)
     frames = {f"f{i:04d}": {"edge_med": 1.5, "iou": 0.95, "pass": True} for i in (1, 2, 3)}
+    frames["_displaced"] = {"all": {"score": 1.0, "copies": 3.0, "p": 0.01, "n": 50}}
     (fit / "metrics.json").write_text(json.dumps(frames, indent=1), encoding="utf-8")
     (s / "wiki" / "b01" / "PARTS.md").write_text(
         "| id | noun | parent | family | count | symmetry | held by | proof frames | size source | status |\n"

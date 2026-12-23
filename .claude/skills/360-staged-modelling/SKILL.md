@@ -151,9 +151,16 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
 - **support contact** (`--support`, on in the gate, [scripts/support.py](scripts/support.py)): a gap or an overlap
   above 0.05 m between a part and what holds it up fails, and so does roof or wall area the photos show that the
-  model silhouette misses. With `--evidence` (factory `gate.support_evidence`, on in the template) a window, door
+  model silhouette misses (needs `--frames` and `--points`, .ply or .npz; it fails only when `--card` or `--bases` says
+  which points are the object's, else it is a `NOTE`). With `--evidence` (factory `gate.support_evidence`, on in the template) a window, door
   or opening with evidence in fewer than two photos fails, and an open front the model fills fails. A door is
   modelled closed. The same rule covers a fence, a pole or a site wall;
+- **the .blend is not the fitted model** (`--fit work/planefit/<id>`, on in the gate, [scripts/fit_distance.py](scripts/fit_distance.py)):
+  every fitted edge that the photos place must be an edge of the .blend, within 2 % of the longest side (at most 0.20 m). The
+  message says what is wrong: `no surface there` or `no face like <face>` (moved, too short or missing), `<face> goes on past
+  it` (too long). Build from `params.json`, or fit again after a change. A side that no photo shows is not compared. With
+  `--early` (a later stage still adds geometry) this and the photo cover are `NOTE` lines. A `NOTE ... not run` line names a
+  check without its input: it is not a pass;
 - **gutters on the wrong edge**: a `*gutter*` object nearer the top edge of the sloped roof face next to it than its
   low eave edge (roof = `*roof*` object or material);
 - **missing textures**: an external image that is neither packed nor on disk;

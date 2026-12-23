@@ -44,7 +44,7 @@ You should see `frames 3 PASS 3` and finish with:
 [8] artifact gate PASS
 ```
 
-The gate may also warn that `HANDOFF.md` names `b01_v3.blend` while the newest file by timestamp is `b01_v1.blend`. On a fresh clone the three blends share one timestamp. `result: PASS` is the line that matters.
+On a fresh clone the three blends share one timestamp; the gate then takes the highest version, `b01_v3.blend`. `result: PASS` is the line that matters.
 
 Outputs:
 
@@ -211,7 +211,7 @@ The factory kills a single-session building at `timeout_sec` 5400 (90 minutes). 
 
 3. **An mp4 goes in and no mesh comes out.** Nothing in this repo extracts 360 frames or calls COLMAP/GLOMAP. The skills expect `raw/frames/` and `raw/frames.json` plus a cloud under `raw/reconstruction/`, scaled from the drone's GPS. After a passing `georef_sparse.py`, `sparse_to_frames.py` writes all three. Until those exist, an agent is guessing.
 
-4. **The gate fails, or the sample warns about `b01_v1.blend`.** A FAIL lists the missing piece: `section`, `grid`, `critic` or `fit`, `sbs`, `walk`, fewer than 3 `.blend` files, fewer than 12 QA images, an empty handoff field, or side-by-side/walk images older than the newest `.blend`. Re-render after the last save. The sample's "newest is v1" line, followed by `result: PASS`, is the shared timestamp described in the quick start.
+4. **The gate fails.** A FAIL lists the missing piece: `section`, `grid`, `critic` or `fit`, `sbs`, `walk`, fewer than 3 `.blend` files, fewer than 12 QA images, an empty handoff field, or side-by-side/walk images older than the newest `.blend`. Re-render after the last save. `infra_error: photo coverage not run` means the scene has photos but no readable point cloud: write `raw/reconstruction/points.ply` (`sparse_to_frames.py`).
 
 5. **Factory dry-run prints a banner about `--yolo` and then skips or "eligibles" the wrong buildings.** The banner is the template, not a crash. Read the sandbox section above. `eligible` on `b01`/`b02` after a fresh scaffold means the placeholder queue, not your footage. Rows with 0 photos, status `SKIP`, a locked id, or a live `.claim.json` are not taken. `factory_runner.py --claim-status <building dir>` prints a live lease (exit 3).
 

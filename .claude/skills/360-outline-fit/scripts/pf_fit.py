@@ -21,6 +21,8 @@ orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from
 masks (--sil-dir DIR/<frame>.png, white = building).
 PASS per frame: edge <= 4 px AND IoU >= 0.9 (--edge-ok, --iou-ok); a model from the card (FROM_CARD) also needs every
 card volume with >= 10 visible samples at <= 4 px on its own (`volumes_bad`; docs/research/roof-kit-primitives.md).
+Whole model: the photo edges must also prefer it over copies moved 8-24 px aside (displaced.py, `_displaced` in the
+metrics, p <= 0.05); a part they do not tell from its copies is named in the log (docs/research/honest-checks.md).
 Photo-side silhouette (sil_ref.py, docs/research/shell-fit-rootcause.md): the building's points come from the
 structure card's volumes (--card, the model's CARD, or structure.json in the building folder; else the model's hull
 + 0.3 m, with the reason logged). They are cut 0.3 m above the sloped ground.json plane (a flat SIL_Z0 / --sil-z0
@@ -32,8 +34,8 @@ around that outline (`sil.band_px`, plain IoU in `sil.iou_plain`). With a card e
 
 Outputs in --out-dir: frames_used.json, params.json ({"P": {...}}), corners.json, faces.json, metrics[_TAG].json,
 fit.log; overlays <overlay-dir>/<prefix><frame>_<tag>.jpg (green <= 2 px, yellow <= 4, red > 4; yellow outline =
-model silhouette, magenta = cloud silhouette). Exit 0 = every frame PASS (or --init/--no-eval), 1 = some frame fails,
-2 = usage / data error.
+model silhouette, magenta = cloud silhouette). Exit 0 = every frame and the whole model PASS (or --init/--no-eval),
+1 = not, 2 = usage / data error.
 Options worth knowing:
   --init            select frames + score the initial parameters only (no fit)
   --resume          start from <out-dir>/params.json          --eval-only  score params.json, no fit
@@ -65,7 +67,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from pflib import (convex_hull_2d, CURVE_SEP, curve_of, ground_z, in_convex, load_frames, load_ground,  # noqa: E402
                    load_model, model_lint, load_points, ModelError, PIN, proj)
-from metrics_file import write_metrics  # noqa: E402
+from metrics_file import displaced_ok, DISPLACED, write_metrics  # noqa: E402
+import displaced  # noqa: E402
 import view_budget  # noqa: E402
 import fit_diag  # noqa: E402
 import sil_ref  # noqa: E402
@@ -753,11 +756,13 @@ class Fit:
         Fw, Ew = self.geom(x)
         Tr = self.tris(Fw)
         res = {}
+        views = [{**Ew, **self.vedges(x, fd)} for fd in self.FD]
+        test = displaced.Test([(curve_of(n), M.part_of(n), A, B) for E in views for n, (g, A, B) in E.items()
+                               if g not in M.NO_SCORE_GROUPS])
         cloud = dict(self.ref)
         if self.prisms and not a.sil_dir:            # 3D audit: the card's building points vs this model (R5)
             cloud.update(sil_ref.cloud_audit(Fw, self.SIL))
-        for fd in self.FD:
-            Ewf = {**Ew, **self.vedges(x, fd)}
+        for fd, Ewf in zip(self.FD, views):
             sm = self.samples(fd, Ewf, Tr, step=2.0)
             if sm is None:
                 continue
@@ -814,6 +819,7 @@ class Fit:
                 if k.sum() >= 10:
                     r["groups"][gname] = [round(float(np.median(dor[k])), 2), int(k.sum())]
             parts = np.array([M.part_of(n) for n in sm["names"]])
+            test.add(fd, dts, b[m], sm["S"][m], sm["nr"][m], parts[m])
             for pn in np.unique(parts[m]):
                 k = m & (parts == pn)
                 if k.sum() >= PART_MIN_SAMPLES:
@@ -834,9 +840,11 @@ class Fit:
             r["why"] = fit_diag.frame_why(r)
             r["edges"] = {nm: round(float(np.median(dor[m & (sm["cid"] == nm)])), 2)
                           for nm in np.unique(sm["cid"][m]) if (m & (sm["cid"] == nm)).sum() >= 5}
+            r["cam"] = [round(float(v), 3) for v in fd["c2w"][:3, 3]]    # which photos see an edge from another side
             res[fd["nm"]] = r
             if overlays:
                 self.overlay(fd, r, tag, uvl, inside, m, dor, msil, ssil)
+        self.displaced = test.table()
         return res
 
     def overlay(self, fd, r, tag, uvl, inside, m, dor, msil, ssil):
@@ -880,6 +888,11 @@ class Fit:
                      f"<= 4 px in {sum(q <= 4 for q in med)}/{len(v)}")
         for ln in fit_diag.summary(res):
             self.log("   why: " + ln)
+        table = getattr(self, "displaced", None) or {}
+        weak = [k for k in table if k != "all" and displaced_ok({DISPLACED: table}, k)[0] is not True]
+        self.log(f"   displaced copies: whole model {displaced_ok({DISPLACED: table})[1]}")
+        for k in weak:
+            self.log(f"   displaced copies: part {k}: {displaced_ok({DISPLACED: table}, k)[1]}")
         return npass
 
     def save(self, x, tag):
@@ -888,9 +901,19 @@ class Fit:
         js = lambda name, obj: json.dump(obj, open(os.path.join(self.wd, name), "w", encoding="utf-8"), indent=1)
         js("params.json", {"x": list(map(float, x)), "P": {k: round(float(v), 4) for k, v in P.items()}, "tag": tag,
                            "model": os.path.abspath(self.a.model)})
+        self.save_geometry(x)
+
+    def save_geometry(self, x):
+        """corners.json (every fitted edge and its part) and faces.json: the gate compares the .blend with those that the
+        photos show (fit_distance.py)."""
+        part = self.M.part_of
         Fw, Ew = self.geom(x)
-        js("corners.json", {nm: {"group": g, "a": np.round(A, 3).tolist(), "b": np.round(B, 3).tolist()} for nm, (g, A, B) in Ew.items()})
-        js("faces.json", {"id": self.bid, "faces": [[nm, M.part_of(nm), np.round(v, 4).tolist()] for nm, v in Fw]})
+        docs = {"corners.json": {nm: {"group": g, "part": part(nm), "a": np.round(A, 3).tolist(), "b": np.round(B, 3).tolist()}
+                                 for nm, (g, A, B) in Ew.items()},
+                "faces.json": {"id": self.bid, "faces": [[nm, part(nm), np.round(v, 4).tolist()] for nm, v in Fw]}}
+        for name, doc in docs.items():
+            with open(os.path.join(self.wd, name), "w", encoding="utf-8") as fh:
+                json.dump(doc, fh, indent=1)
 
     def bound_hits(self, x):
         M = self.M
@@ -965,13 +988,14 @@ class Fit:
             tag = a.tag or ("init" if a.init else "eval")
             res = self.evaluate(x0, tag)
             npass = self.summary(res, tag)
-            write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res)
+            write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res, self.displaced)
             if a.eval_only and not a.tag:      # the verdict on params.json, read by the factory and the gate
-                write_metrics(os.path.join(self.wd, "metrics.json"), res)
+                write_metrics(os.path.join(self.wd, "metrics.json"), res, self.displaced)
             if a.init:
                 self.save(x0, "init")
                 return 0
-            return 0 if npass == len(res) else 1
+            self.save_geometry(x0)
+            return 0 if npass == len(res) and displaced_ok({DISPLACED: self.displaced})[0] else 1
 
         x = x0.copy()
         self.save(x, "start")
@@ -1012,9 +1036,9 @@ class Fit:
             return 0
         res = self.evaluate(x, tag)
         npass = self.summary(res, tag)
-        write_metrics(os.path.join(self.wd, "metrics.json"), res)
-        write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res)
-        return 0 if npass == len(res) else 1
+        write_metrics(os.path.join(self.wd, "metrics.json"), res, self.displaced)
+        write_metrics(os.path.join(self.wd, f"metrics_{tag}.json"), res, self.displaced)
+        return 0 if npass == len(res) and displaced_ok({DISPLACED: self.displaced})[0] else 1
 
 
 def main(argv=None):

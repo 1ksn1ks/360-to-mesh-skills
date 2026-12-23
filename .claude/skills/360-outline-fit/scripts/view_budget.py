@@ -6,9 +6,9 @@ hundreds of views. Most of them repeat a direction another view already covers. 
 keep at most VIEW_BUDGET of them:
 
   * SECTOR_DEG 30 = 2 x 15 deg. line_edges.py already treats two directions within 15 deg as the same
-    (PARALLEL_DEG, _dir_ok), so every azimuth is within 15 deg of a sector centre. 360 / 30 = 12 sectors.
+    (PARALLEL_DEG), so every azimuth is within 15 deg of a sector centre. 360 / 30 = 12 sectors.
   * PER_SECTOR 2: two views are the minimum to triangulate a line.
-  * VIEW_BUDGET 24 = 12 x 2. Each view keeps 23 partners (LIMAP pairs 20 neighbours), and a plane facade,
+  * VIEW_BUDGET 24 = 12 x 2. Each view has 23 others to pair with (LIMAP pairs 20), and a plane facade,
     visible over at most 180 deg (6 sectors), keeps 12 views (LIMAP needs 4).
   * SAME_CENTRE_M 1 mm: views rendered from one panorama share an exact centre (zero baseline).
 

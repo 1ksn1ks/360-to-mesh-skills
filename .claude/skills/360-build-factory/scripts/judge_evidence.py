@@ -33,6 +33,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+_STAGED = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts"
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
+from newest_blend import find as newest_blend  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[1]
 SBS_DIR = SKILLS / "360-metric-grid" / "scripts"
@@ -241,15 +246,6 @@ def photo_index(frames_json):
     return out
 
 
-def newest_blend(bdir):
-    bdir = Path(bdir)
-    blends = [p for p in list(bdir.glob("*.blend")) + list(bdir.glob("blends/*.blend"))
-              if p.is_file() and p.stat().st_size > 0]
-    if not blends:
-        return None
-    return max(blends, key=lambda p: p.stat().st_mtime)
-
-
 def _safe(name):
     return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in str(name)) or "frame"
 
@@ -258,7 +254,7 @@ def render_with_blender(blender, blend, frames_json, names, out_dir, collection=
     """Photo-camera renders via render_cams.py. Returns {frame: png path}."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [str(blender), "-b", str(blend), "--python", str(RENDER_CAMS), "--",
+    cmd = [str(blender), "-b", str(blend), "--python-exit-code", "1", "--python", str(RENDER_CAMS), "--",
            "--frames", str(frames_json), "--out-dir", str(out_dir), "--prefix", "model_"]
     for name in names:
         cmd += ["--frame", name]

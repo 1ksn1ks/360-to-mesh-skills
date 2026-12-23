@@ -38,7 +38,7 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 |---|---|---|
 | `part_of(name)` | text before the first `_` | part of a face/edge (`roof`, `walls`, `porch`...): per-part scores, critic colours, photo_index parts, Blender objects |
 | `GROUP_W` | `{}` (all 1.0) | per-group weight in the fit; 0 = never matched (e.g. `ground`: the wall base is usually in shadow or grass) |
-| `NO_SCORE_GROUPS` | `{"ground"}` | groups left out of the edge score |
+| `NO_SCORE_GROUPS` | `{"ground"}` | groups left out of the edge score. Add `roof_wall` (a wall top under a roof): the photos show the roof there, not the wall |
 | `EVIDENCE_ONLY` | `()` | edge-name prefixes scored only where the photo really shows a straight line along them (e.g. gable/roof junctions) |
 | `PRIORS` | `[]` | `[(fn(P) -> value, target, sigma)]` soft constraints, e.g. `(lambda P: P["zr"] - P["ze"], 1.6, 0.1)` |
 | `SIL_Z0` | 0.3 m above the `ground.json` plane (sloped) | a FLAT world z where both silhouettes are cut, so grass and kerbs do not count; leave it out on sloped ground (pf_fit warns when the ground rises more than 0.3 m across the footprint) |
@@ -57,6 +57,7 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
   their spacing does not matter. Keep the number of points the same for every parameter value.
 - Its photo matches must follow one affine motion of the curve within 1.5 px (a straight edge: one straight line).
 - `corners.json` lists it in pieces, `<name>~000`, `<name>~001`, ...; `metrics.json` scores it under its own name.
+  Every entry has its `part`: the gate compares the .blend with the edges that the photos place (`fit_distance.py`).
 - [curves.py](../scripts/curves.py) writes the points: `circle` (also part of one), `arch`, `dome_profile`,
   `revolve_faces` (facets for `build`), `revolve_outline` (what the camera sees as the outline of a turned shape).
 - The outline of a turned shape belongs in `view_edges`: it moves with the camera. A rim or an arch belongs in `build`.

@@ -45,12 +45,6 @@ def merge(text, rule, reason, remove=False):
     return "; ".join(f"{k}: {v}" for k, v in items)
 
 
-def newest_blend(bdir):
-    bdir = Path(bdir)
-    blends = sorted(set(bdir.glob("*.blend")) | set(bdir.glob("blends/*.blend")), key=lambda p: p.stat().st_mtime)
-    return blends[-1] if blends else None
-
-
 def prefix_of(blend):
     m = re.match(r"^(.*)_v\d+$", blend.stem)
     return m.group(1) if m else blend.stem
@@ -97,7 +91,8 @@ def main(argv=None):
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--blender", default=os.environ.get("BLENDER") or "blender")
     a = ap.parse_args(argv)
-    blend = newest_blend(a.building)
+    import newest_blend
+    blend = newest_blend.find(a.building)
     if blend is None:
         print(f"exempt: no .blend in {a.building}")
         return 1
@@ -110,8 +105,8 @@ def main(argv=None):
     reason = f"{a.reason.strip()} [by {a.by or '?'}, {stamp}]"
     job = {"list": a.list, "objects": a.object, "rule": a.rule, "reason": reason, "remove": a.remove,
            "dir": str(blend.parent), "prefix": prefix_of(blend)}
-    r = subprocess.run([a.blender, "-b", str(blend), "--python", str(Path(__file__).resolve()), "--", json.dumps(job)],
-                       capture_output=True, text=True)
+    r = subprocess.run([a.blender, "-b", str(blend), "--python-exit-code", "1", "--python", str(Path(__file__).resolve()),
+                        "--", json.dumps(job)], capture_output=True, text=True)
     line = next((ln for ln in (r.stdout + r.stderr).splitlines() if ln.startswith("EXEMPT_JSON ")), None)
     if line is None:
         print(f"exempt: Blender gave no result (exit {r.returncode}): {(r.stderr or r.stdout)[-400:]}")

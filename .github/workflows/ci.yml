@@ -120,6 +120,8 @@ jobs:
         run: python tests/test_repair_loop.py
       - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
         run: python tests/test_line_edges.py
+      - name: Honest checks (cameras moved 1 m, missing volume, texture, no cloud, moved .blend, equal file times; never a silent PASS)
+        run: python tests/test_honest_checks.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
         run: python tests/test_terrain.py
       - name: Support contact (seated parts, gap, silhouette, evidence, opening pockets, waiver scope, recessed vs floating)

@@ -15,6 +15,9 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
   part fits  (360-outline-fit 4b) a `fit` row that is PASS or has objects passes only with >= 2 frames scoring
              metrics.json parts[<part>], each median <= 4 px with >= 10 samples, newer than the newest .blend minus
              fresh_slack. In the part's own folder work/planefit/<id>/<part>/ every frame must score the part.
+             The file must hold pf_fit's displaced-copy test (else "not run", a failure). A part the photo lines do not
+             tell from its moved copies is a NOTE in info["warnings"]; info["position_shown"] = all fitted parts together
+             pass that test (docs/research/honest-checks.md).
   spread     (360-staged-modelling A) with raw/frames.json, every row's proof frames are solved cameras and two of them
              are >= 30 deg apart: the 3D angle between their viewing rays at the part centre (split_frames.py).
   held out   (4b, 360-visual-qa check 2) a `fit` row is also scored on frames the fit did not use: split.json held_out
@@ -38,9 +41,11 @@ from pathlib import Path
 _OUTLINE = Path(__file__).resolve().parents[2] / "360-outline-fit" / "scripts"
 if str(_OUTLINE) not in sys.path:
     sys.path.insert(0, str(_OUTLINE))
+import metrics_file  # noqa: E402
 import split_frames  # noqa: E402
 
 PARTS_FILE = "PARTS.md"
+NOT_SHOWN = "NOTE position not shown by the photo lines"       # within 4 px, but its moved copies are too: look at it
 SIZE_SOURCES = ("fit", "cloud", "ratio")
 EDGE_PX = 4.0          # pf_fit --edge-ok default; 360-outline-fit section 4b
 MIN_SAMPLES = 10       # pf_fit.PART_MIN_SAMPLES; section 4b
@@ -270,9 +275,10 @@ def _part_entry(frame, rid):
     return None
 
 
-def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0, proof=(), cams=None):
+def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0, proof=(), cams=None, ps=None):
     """(ok, line) for one part from [(path, frames, when)]: the proof fit, then its held-out score. proof = the row's
-    PARTS.md proof frames, cams = read_cameras(raw/frames.json) or None (the same-centre test is then skipped)."""
+    PARTS.md proof frames, cams = read_cameras(raw/frames.json) or None (the same-centre test is then skipped).
+    ps (a list) gets the displaced-copy p of a part that passes: the worse one of the proof and the held-out frames."""
     cands = [d for d in docs if any(_part_entry(v, rid) is not None for v in d[1].values())]
     if not cands:
         return False, (f"parts: part '{rid}' has no per-part fit result (metrics.json parts['{rid}'] from pf_fit.py "
@@ -302,10 +308,18 @@ def part_fit(rid, docs, newest_mtime=None, fresh_slack=5.0, proof=(), cams=None)
     if bad:
         return False, (f"parts: part '{rid}' per-part fit above {EDGE_PX:g} px or under {MIN_SAMPLES} samples in "
                        f"{len(bad)}/{len(scored)} frame(s) of {path}: " + ", ".join(bad[:6]))
+    doc = _read_json(path)
+    shown, why = metrics_file.displaced_ok(doc, rid)
+    if shown is None:
+        return False, f"parts: part '{rid}' proof frames of {path}: {why}"
     ok, line = held_out_fit(rid, path, frames, proof, cams, newest_mtime, fresh_slack)
     if not ok:
         return False, line
-    return True, f"parts: part '{rid}' {len(scored)}/{len(scored)} proof frames <= {EDGE_PX:g} px, {line} ({path})"
+    if ps is not None:
+        both = [metrics_file.displaced_p(d, rid) for d in (doc, _read_json(path.parent / HELDOUT_FILE))]
+        ps.append(max(p for p in both if p is not None))
+    return True, (f"parts: part '{rid}' {len(scored)}/{len(scored)} proof frames <= {EDGE_PX:g} px, {line} ({path}); "
+                  + (why if shown else f"{NOT_SHOWN}: {why}"))
 
 
 # ----------------------------------------------------------------------------- held-out frames
@@ -405,7 +419,11 @@ def held_out_fit(rid, path, frames, proof=(), cams=None, newest_mtime=None, fres
     if bad:
         return False, (f"parts: part '{rid}' held-out frame(s) above {EDGE_PX:g} px or under {MIN_SAMPLES} samples "
                        f"in {len(bad)}/{len(held)} of {hpath}: " + ", ".join(bad[:6]))
-    return True, f"{len(held)}/{len(held)} held-out frames <= {EDGE_PX:g} px"
+    shown, why = metrics_file.displaced_ok(hdoc, rid)
+    if shown is None:
+        return False, f"parts: part '{rid}' held-out frames of {hpath}: {why}"
+    return True, (f"{len(held)}/{len(held)} held-out frames <= {EDGE_PX:g} px, "
+                  + (why if shown else f"{NOT_SHOWN}: {why}"))
 
 
 # ----------------------------------------------------------------------------- proof-frame spread
@@ -503,16 +521,19 @@ def proof_spread(bdir, rows, cams):
     return fails
 
 
-def part_fits(bdir, rows, active, newest_mtime=None, fresh_slack=5.0):
-    """section 4b for every `fit` row in `active` (row ids that are PASS or have objects): proof fit and held-out."""
+def part_fits(bdir, rows, active, newest_mtime=None, fresh_slack=5.0, good=None, ps=None):
+    """section 4b for every `fit` row in `active` (row ids that are PASS or have objects): proof fit and held-out.
+    -> failure lines; the lists `good` and `ps` get the lines (NOT_SHOWN included) and p values of the parts that pass."""
     docs = _metrics_docs(bdir)
     cams, _prob = cameras(bdir)
     fails = []
     for r in rows:
         if r["id"] in active and row_size(r) == "fit":
-            ok, line = part_fit(r["id"], docs, newest_mtime, fresh_slack, proof_frames(r.get("proof", "")), cams)
+            ok, line = part_fit(r["id"], docs, newest_mtime, fresh_slack, proof_frames(r.get("proof", "")), cams, ps)
             if not ok:
                 fails.append(line)
+            elif good is not None:
+                good.append(line)
     return fails
 
 
@@ -560,11 +581,14 @@ def check(bdir, objects=None, newest_mtime=None, fresh_slack=5.0, need_objects=T
         fails.append(prob)
     elif cams is not None:
         fails += proof_spread(bdir, rows, cams)
-    fails += part_fits(bdir, rows, active, newest_mtime, fresh_slack)
+    good, ps = [], []
+    fails += part_fits(bdir, rows, active, newest_mtime, fresh_slack, good, ps)
+    unclear = [g for g in good if NOT_SHOWN in g]
     rf, rw = review_lines(bdir, rows, review, fresh_slack)
     fails += rf
-    warns = warns + rw
+    warns = warns + unclear + rw
     info = {"rows": len(rows), "objects": None if objects is None else len(objects),
             "pass_rows": sum(1 for r in rows if row_pass(r)), "warnings": warns,
+            "position_shown": metrics_file.shown_together(ps),
             "frames": str(frames_file(bdir)) if cams is not None else None}
     return not fails, fails, info

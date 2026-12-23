@@ -73,6 +73,8 @@ wheel, cushion)? A placeholder never passes.
    with a reason and a sentence, never below 3 frames) or another part's locked objects to pass.
 9. **Unexplained lines.** Run the edge gate in its configured mode for the stage that owns the part; a magenta line on
    this part is missing geometry unless the part table names it as shadow, stain or paint with a frame id.
+   `not tested`, `not run` and `position not shown` are not a pass: the numbers could not decide, so compare that part with
+   the photos yourself and write the frame ids.
 
 ## Mandatory views
 - **Straight-on, eye-level close-ups of EVERY built part**: doors, windows, frames, lintels, sills, thresholds, plinths, curbs, gates, vents, gutters, downpipes, attachments. High drone angles hide top gaps, frame-to-wall gaps and floating slabs in shadow. Save as `qa/closeup_<part>.jpg`.

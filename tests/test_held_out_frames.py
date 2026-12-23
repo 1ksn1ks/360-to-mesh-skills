@@ -182,6 +182,7 @@ def test_cli_writes_the_same_split_twice():
 # ----------------------------------------------------------------------------- the gate
 HEAD = ("| id | noun | parent | family | count | symmetry | held by | proof frames | size source | status |\n"
         "|---|---|---|---|---|---|---|---|---|---|\n")
+TESTED = {"score": 1.0, "copies": 3.0, "p": 0.01, "n": 50}   # the displaced-copy test of a right model
 GOOD = [2.4, 30, 0.9]
 
 
@@ -209,11 +210,12 @@ def scene(c2ws=None, proof=None, held_px=None, split_edit=None, heldout=True, us
     (fit / "params.json").write_text('{"P": {}}', encoding="utf-8")
     old = time.time() - 100
     os.utime(fit / "params.json", (old, old))
-    metrics_file.write_metrics(fit / "metrics.json", {f: {"pass": False, "parts": {"shaft": GOOD}} for f in pf})
+    metrics_file.write_metrics(fit / "metrics.json", {f: {"pass": False, "parts": {"shaft": GOOD}} for f in pf},
+                               {"shaft": TESTED})
     if heldout:
         px = held_px or {}
         hd = {f: {"pass": False, "parts": {"shaft": px.get(f, GOOD)}} for f in doc["held_out"] if px.get(f, 1) is not None}
-        metrics_file.write_metrics(fit / "metrics_heldout.json", hd)
+        metrics_file.write_metrics(fit / "metrics_heldout.json", hd, {"shaft": TESTED})
     return b, doc
 
 
@@ -313,7 +315,7 @@ def test_known_bad_held_out_score_uses_a_proof_frame():
     b, doc = scene()
     fit = b.parent.parent / "work" / "planefit" / "o01" / "shaft"
     hd = {f: {"pass": False, "parts": {"shaft": GOOD}} for f in doc["held_out"] + doc["proof"][:1]}
-    metrics_file.write_metrics(fit / "metrics_heldout.json", hd)
+    metrics_file.write_metrics(fit / "metrics_heldout.json", hd, {"shaft": TESTED})
     expect_fail(b, f"metrics_heldout.json scores proof frame(s) {doc['proof'][0]}")
 
 

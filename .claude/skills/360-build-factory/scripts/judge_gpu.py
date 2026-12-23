@@ -22,9 +22,12 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+_STAGED = HERE.parents[1] / "360-staged-modelling" / "scripts"
+for _p in (_STAGED, HERE):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 import facade_scout  # noqa: E402
+import newest_blend  # noqa: E402
 import photo_tag  # noqa: E402
 import reaudit  # noqa: E402
 import vlm_slot  # noqa: E402
@@ -704,7 +707,7 @@ class Loop:
                 cams = reaudit.walk_cameras(_scene_kind(row), center, radius, height)
                 if len(cams) != 24:
                     return None, f"walk rig has {len(cams)} cameras, expected 24"
-                existing = reaudit.render_walk(blender, max(blends, key=lambda p: p.stat().st_mtime), cams, dest)
+                existing = reaudit.render_walk(blender, newest_blend.pick(blends), cams, dest)
             except Exception as exc:  # noqa: BLE001
                 return None, f"24-view render failed: {exc}"
         ratio = self._ratio()

@@ -37,6 +37,7 @@ def _building(root, bid="b01"):
 
 def _dump(path, frames, stamp=None, mtime=None):
     doc = dict(frames)
+    doc[metrics_file.DISPLACED] = {"all": {"score": 1.0, "copies": 3.0, "p": 0.01, "n": 50}}
     if stamp is not None:
         doc[metrics_file.STAMP] = stamp
     Path(path).write_text(json.dumps(doc), encoding="utf-8")

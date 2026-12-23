@@ -96,13 +96,23 @@ def shade(faces, cam, extra_lines=(), stripes=()):
 
 
 def cams(tmp):
-    # Three oblique views. A line has to agree in every camera that can see it.
+    # Three oblique views: too few to verify a line (le.MIN_SUPPORT)
     w, h, f = 1000, 700, 1200.0
     return (
         frame("front", look((18, -10, 12), (6, 4, 2.2)), tmp / "front.png", w, h, f),
         frame("side", look((-6, -8, 11), (6, 4, 2.2)), tmp / "side.png", w, h, f),
         frame("rear", look((8, 18, 12), (6, 4, 2.2)), tmp / "rear.png", w, h, f),
     )
+
+
+def ring(n, target=(6, 4, 3), r=30.0, h=16.0, tmp=Path("."), w=1200, ht=900, f=1100.0):
+    """n cameras on a circle around the target: every line is seen from many positions."""
+    out = []
+    for k in range(n):
+        a = 2 * np.pi * k / n
+        loc = (target[0] + r * np.cos(a), target[1] + r * np.sin(a), h)
+        out.append(frame(f"v{k:02d}", look(loc, target), Path(tmp) / f"v{k:02d}.png", w, ht, f))
+    return out
 
 
 def two_blocks():
@@ -157,7 +167,7 @@ def test_rules_shadow_tiles_gutter_pass_and_step_fails():
 def test_images_step_fails_and_distractors_pass():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        cameras = cams(tmp)
+        cameras = ring(12, tmp=tmp)         # the step shows on one side only, and a line needs MIN_SUPPORT cameras
         true = two_blocks()
         photos = [shade(true, c) for c in cameras]
         wrong, logs, _views = run_views(one_box(), photos, cameras)

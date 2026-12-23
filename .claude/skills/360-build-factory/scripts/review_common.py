@@ -18,9 +18,15 @@ import json
 import os
 import secrets
 import struct
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+_STAGED = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts"
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
+from newest_blend import find as newest_blend  # noqa: E402,F401  (planted_defects.py reads it from here)
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 PNG_KEEP = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"pHYs"}
@@ -192,10 +198,3 @@ def review_dirs(bdir):
     """(package dir, key dir) for an object, both outside its own folder."""
     root, bid = scene_root(bdir), Path(bdir).name
     return root / "work" / "review" / bid, root / "work" / "review_keys" / bid
-
-
-def newest_blend(bdir):
-    bdir = Path(bdir)
-    blends = [p for p in list(bdir.glob("*.blend")) + list(bdir.glob("blends/*.blend"))
-              if p.is_file() and p.stat().st_size > 0]
-    return max(blends, key=lambda p: p.stat().st_mtime) if blends else None

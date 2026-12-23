@@ -233,6 +233,9 @@ def test_card_check_on_built_models():
         cp.write_text(json.dumps(other), encoding="utf-8")
         rc, out = check(good)
         assert rc == 1 and "no card checker registered for kit vehicle.car" in out, out
+        cp.write_text("{ cut off", encoding="utf-8")                      # card_check raises, and Blender would exit 0
+        ok, line, _ = ag.run_card_check(tmp, good, BLENDER)
+        assert ok is None and "card_check did not finish" in line and "JSONDecodeError" in line, (ok, line)
 
 
 def test_opposed_sheds_are_flagged():

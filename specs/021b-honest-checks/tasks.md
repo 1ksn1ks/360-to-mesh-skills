@@ -6,15 +6,15 @@
 
 ## Phase 2: Code (US1-US4)
 
-- [ ] T002 [US3] Votes, region, explained length and "not tested" in `line_edges.py`; counts in the stage line
-- [ ] T003 [US2] Displaced-copy test in `pf_fit.py`; the gates require it
-- [ ] T004 [US1] `.ply` clouds, "not run" results, coverage region and stage rule
-- [ ] T005 [US1] .blend against fitted edges
-- [ ] T006 [US4] One newest-.blend helper
-- [ ] T007 Skill text
+- [x] T002 [US3] Votes, region, explained length and "not tested" in `line_edges.py`; counts in the stage line
+- [x] T003 [US2] Displaced-copy test in `pf_fit.py`; the gates require it
+- [x] T004 [US1] `.ply` clouds, "not run" results, coverage region and stage rule
+- [x] T005 [US1] .blend against fitted edges
+- [x] T006 [US4] One newest-.blend helper
+- [x] T007 Skill text
 
 ## Phase 3: Tests and release
 
-- [ ] T008 `tests/test_honest_checks.py`, changed tests, CI steps
-- [ ] T009 Known-bad index rows; settings-log row 135; local checks
-- [ ] T010 Push branch `021b-honest-checks` (no CI wait, no `main` change)
+- [x] T008 `tests/test_honest_checks.py`, changed tests, CI steps
+- [x] T009 Known-bad index rows; settings-log row 135; local checks
+- [x] T010 Push branch `021b-honest-checks` (no CI wait, no `main` change)

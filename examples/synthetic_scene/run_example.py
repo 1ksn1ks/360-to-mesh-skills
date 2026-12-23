@@ -70,7 +70,8 @@ def run(cmd, step, quiet=True):
 
 
 def blender_run(a, blend, script, args, step):
-    cmd = [a.blender, "-b"] + ([blend] if blend else []) + ["--factory-startup", "--python", script, "--"] + args
+    cmd = ([a.blender, "-b"] + ([blend] if blend else [])
+           + ["--factory-startup", "--python-exit-code", "1", "--python", script, "--"] + args)
     return run(cmd, step)
 
 

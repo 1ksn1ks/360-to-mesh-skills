@@ -1366,7 +1366,8 @@ def give_back(cfg, queue, worker, row, lease, attempt):
 
 
 def gate_infra(rep):
-    """infra_error reasons in a gate report: a model did not load (the outline-fit model, or the judge's own).
+    """infra_error reasons in a gate report: a model did not load (the outline-fit model, or the judge's own), or a scene
+    input is missing (no point cloud beside the solved photos, docs/research/honest-checks.md B1).
     Never a verdict on the building (docs/research/model-load-infra-error.md)."""
     return [str(x) for x in ((rep or {}).get("infra_errors") or [])]
 

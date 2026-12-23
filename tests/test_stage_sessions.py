@@ -120,7 +120,14 @@ def test_fit_result_needs_a_fresh_passing_result():
         m.write_text(json.dumps({"f1": {"pass": True}, "f2": {"pass": False}}))
         ok, line = ss.fit_result(b)
         assert not ok and "1/2 frames FAIL" in line and "f2" in line, line
-        m.write_text(json.dumps({"f1": {"pass": True}, "f2": {"pass": True}}))
+        both = {"f1": {"pass": True}, "f2": {"pass": True}}
+        m.write_text(json.dumps(both))                       # every frame passes, but nobody ran the displaced copies
+        ok, line = ss.fit_result(b)
+        assert not ok and "displaced-copy test not run" in line, line
+        m.write_text(json.dumps(dict(both, _displaced={"all": {"score": 3.0, "copies": 3.1, "p": 0.4, "n": 50}})))
+        ok, line = ss.fit_result(b)
+        assert not ok and "p 0.4 > 0.05" in line, line
+        m.write_text(json.dumps(dict(both, _displaced={"all": {"score": 1.0, "copies": 3.0, "p": 0.01, "n": 50}})))
         assert ss.fit_result(b)[0]
         old = time.time() - 3600
         os.utime(m, (old, old))

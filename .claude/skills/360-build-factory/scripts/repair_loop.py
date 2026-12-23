@@ -32,6 +32,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+_STAGED = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts"
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
+import newest_blend  # noqa: E402
+
 NOTE_FILE = "FAILURE.md"
 STATE_FILE = "repair_state.json"
 DEFAULT_MAX_ATTEMPTS = 3
@@ -530,7 +535,7 @@ def snapshot_building(bdir, blender, timeout=180):
         return {}, True
     if not blender:
         return {}, False
-    blend = max(blends, key=lambda p: p.stat().st_mtime)
+    blend = newest_blend.pick(blends)
     out_fd, out_name = tempfile.mkstemp(suffix=".json")
     script_fd, script_name = tempfile.mkstemp(suffix=".py")
     os.close(out_fd)
@@ -538,8 +543,8 @@ def snapshot_building(bdir, blender, timeout=180):
         with os.fdopen(script_fd, "w", encoding="utf-8") as fh:
             fh.write(SNAPSHOT_SRC)
         try:
-            r = subprocess.run([str(blender), "-b", str(blend), "--python", script_name, "--", out_name],
-                               capture_output=True, text=True, timeout=timeout)
+            r = subprocess.run([str(blender), "-b", str(blend), "--python-exit-code", "1", "--python", script_name, "--",
+                                out_name], capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
             return {}, False
         if r.returncode != 0:

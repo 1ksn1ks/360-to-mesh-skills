@@ -33,6 +33,7 @@ Rules:
 - Original uncropped frames are the only source evidence. On the panorama rig path, the 12 views per panorama that COLMAP's `panorama_sfm` rendered, saved and solved count as original frames (owner decision 2026-12-20, [docs/research/pano-downstream.md](docs/research/pano-downstream.md)). Any later crop or re-render is for viewing only.
 - Numbered 1 m wall grid on the original photos **before** any opening is placed.
 - Outline fit passes only at edge error ≤ 4 px **and** silhouette IoU ≥ 0.9 per frame. Every critic view draws red model edges, cyan photo lines and magenta unexplained lines; several volumes are several volumes. No overlay image is a hard fail (`no edge overlay`). `edge_gate_mode` defaults to `warn`.
+- A check that had no input or nothing to look at says `not run` or `not tested`. Never read or report that as a pass ([docs/research/honest-checks.md](docs/research/honest-checks.md)).
 - Structure card first: `structure.json` from `360-outline-fit/scripts/structure_card.py`, reviewed and approved, before any `model.py`. Shell and roof come from it (`roof_kit.from_card`); `card_check.py` fails a model that disagrees. A wrong card goes back to review, never gets edited to fit the model.
 - 6 stages in order: Shell → Infill → Roof → Ends → Attachments → Walk-around.
 - Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. Solid meshes `nm 0` and closed (open cards/planes excepted).

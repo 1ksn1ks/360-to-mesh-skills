@@ -79,7 +79,7 @@ def building_center(walls):
 
 
 def render_command(blender, blend, rig, out_dir):
-    return [blender, "-b", str(blend), "--python", str(RENDER), "--",
+    return [blender, "-b", str(blend), "--python-exit-code", "1", "--python", str(RENDER), "--",
             "--rig", str(rig), "--out-dir", str(out_dir), "--prefix", "audit_", "--res", "640x400",
             "--engine", "workbench"]
 

@@ -98,8 +98,8 @@ def run_blender(blender, job):
     with tempfile.TemporaryDirectory() as d:          # job and result through files: cards are too long for a
         jf, rf = Path(d, "job.json"), Path(d, "result.json")    # command line, and Blender logs to stdout
         jf.write_text(json.dumps(dict(job, result=str(rf))), encoding="utf-8")
-        r = subprocess.run([blender, "-b", "--factory-startup", "--python", str(Path(__file__).resolve()), "--",
-                            str(jf)], capture_output=True, text=True)
+        r = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                            str(Path(__file__).resolve()), "--", str(jf)], capture_output=True, text=True)
         if not rf.is_file():
             raise RuntimeError(f"Blender pass gave no result (exit {r.returncode}): {(r.stderr or r.stdout)[-800:]}")
         return json.loads(rf.read_text(encoding="utf-8"))

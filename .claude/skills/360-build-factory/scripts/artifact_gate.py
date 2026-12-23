@@ -30,6 +30,10 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
   * builder logic: floating parts, gutters at the top edge of a sloped roof, missing (unpacked) image textures.
   * support contact: a gap or an overlap between a part and what holds it up, and roof or wall area in the photos
     that the silhouette misses. --evidence also fails a detail seen in fewer than two photos.
+  * the .blend is not the fitted model: a fitted edge that the photos place is no edge of it (fit_distance.py).
+Solved photos without a readable point cloud are an infra_error: the coverage check did not run, so the gate cannot pass.
+The same for a check script that crashed in Blender: only its own verdict line (mesh_check: PASS) is a pass.
+A check that did not run or could not decide is a NOTE in the warnings (docs/research/honest-checks.md).
 
 Universal method (parts_gate.py, docs/research/gate-checks-universal-method.md), --parts-check off|auto|require
 (auto = when PARTS.md exists, default; without --mesh-check its registry-against-the-model part is a warning, under
@@ -40,7 +44,8 @@ newest .blend). Card checks apply only where the card has roofed volumes (parts)
 (auto) absent card, the PARTS.md check runs instead whatever --parts-check says.
 
 Names are matched case-insensitively as substrings of the file name, searched in qa/ (recursively) and the building
-folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend.
+folder's top level. .blend files: <dir>/*.blend and <dir>/blends/*.blend; the newest = the latest file time, and among
+files within 5 s of it (a clone, a copy) the highest _v<N> (newest_blend.py).
 
 Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 200] [--photos N] [--strict]
                          [--mesh-check [--blender PATH] [--max-tris 15000] [--collection NAME] [--queue FILE]
@@ -64,6 +69,7 @@ It asks for the roof/wall colours of photo and model and an alignment note BEFOR
 failing frame's reason plus a deterministic model-vs-photo colour delta. An unreachable endpoint fails the gate.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -79,10 +85,17 @@ try:
 except Exception:  # pragma: no cover
     Image = None
 
+_STAGED = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts"
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
+import newest_blend  # noqa: E402
+
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 BLEND_MAGIC = (b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd")      # plain, gzip (<= 2.9x), zstd (3.0+)
-MESH_CHECK = Path(__file__).resolve().parents[2] / "360-staged-modelling" / "scripts" / "mesh_check.py"
+MESH_CHECK = _STAGED / "mesh_check.py"
 PASSED_PREFIX = "mesh_check passed objects:"
+CRASH_EXIT = 3                         # Blender's exit code when a check script raises (without the flag: 0)
+KEPT_PREFIXES = ("EXEMPT ", "NOTE ")   # mesh_check lines that are no failure but must reach the report
 CARD_CHECK = MESH_CHECK.with_name("card_check.py")
 CARD_PREFIX = "card_check passed objects:"
 CARD_FILE = "structure.json"
@@ -267,23 +280,42 @@ def support_paths(building_dir):
         "dem": _first_file(roots, ("terrain/dem.npz", "survey/dem.npz")),
         "bases": _first_file(roots, ("terrain/bases.json",)),
         "frames": _first_file(roots, ("raw/frames.json",)),
-        "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz")),
+        "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz",
+                                      "raw/reconstruction/points.ply", "raw/points.ply")),
         "openings": _first_file([bdir], ("scripts/opening_dets.json", "opening_index.json")),
         "index": _first_file(roots, ("raw/photo_index.json",)),
+        "card": _first_file([bdir], (CARD_FILE,)),
+        "fit": _fit_folders(bdir),
     }
 
 
-def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol=None):
-    """argv after the hygiene flags. --support always when support is on; --evidence only when asked."""
+def _fit_folders(bdir):
+    """The folder of every metrics.json that the gate may judge: <scene>/work/planefit/<id>, its <part>/ folders, and the
+    building's own folder."""
+    import stage_sessions
+    return sorted({p.parent for p in stage_sessions.part_metrics_files(Path(bdir).resolve())})
+
+
+def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol=None, early=False, cover=True):
+    """argv after the hygiene flags. --support always when support is on; --evidence only when asked. early: the model
+    is not finished, so coverage and the distance to the fit are notes (docs/research/honest-checks.md B1). cover False:
+    the scene has no usable cloud (cover_input_problem); the caller reports that, not the check of the object."""
     tail = []
     if not support and not evidence:
         return tail
     found = support_paths(building_dir) if building_dir else {}
+    if not cover:
+        found["points"] = None
     if support:
         tail.append("--support")
-        for flag, key in (("--dem", "dem"), ("--bases", "bases"), ("--frames", "frames"), ("--points", "points")):
+        for flag, key in (("--dem", "dem"), ("--bases", "bases"), ("--frames", "frames"), ("--points", "points"),
+                          ("--card", "card")):
             if found.get(key):
                 tail += [flag, str(found[key])]
+        for folder in found.get("fit") or []:
+            tail += ["--fit", str(folder)]
+        if early:
+            tail.append("--early")
     if evidence:
         tail.append("--evidence")
         if found.get("openings"):
@@ -296,9 +328,11 @@ def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol
 
 
 def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, building_id=None, other_ids=(),
-                    outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None):
+                    outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None,
+                    early=False, cover=True):
     exe = blender or os.environ.get("BLENDER") or "blender"
-    cmd = [exe, "-b", str(blend), "--python", str(MESH_CHECK), "--", "--max-tris", str(max_tris)]
+    cmd = [exe, "-b", str(blend), "--python-exit-code", str(CRASH_EXIT), "--python", str(MESH_CHECK), "--",
+           "--max-tris", str(max_tris)]
     if collection:
         cmd += ["--collection", collection]
     if building_id:
@@ -307,16 +341,32 @@ def mesh_check_args(blend, blender=None, max_tris=15000, collection=None, buildi
         cmd += ["--other-ids", ",".join(other_ids)]
     if outlier_m:
         cmd += ["--outlier-m", str(outlier_m)]
-    cmd += mesh_check_tail(building_dir, support=support, evidence=evidence)
+    cmd += mesh_check_tail(building_dir, support=support, evidence=evidence, early=early, cover=cover)
     if json_out:
         cmd += ["--json", str(json_out)]
     return cmd
 
 
+def verdict(name, r):
+    """(ok, why) of a check that ran in Blender. ok is the check's own verdict line, or None when there is none.
+
+    A script that raises prints no verdict, and Blender still ends with exit code 0: that was read as PASS. No verdict
+    is "not run", an infra_error and never a pass (docs/research/honest-checks.md B1). Exit 1 or 2 without a verdict
+    (a .blend that does not open, a wrong option) stays a failure."""
+    lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
+    if r.returncode == 0 and f"{name}: PASS" in lines:
+        return True, ""
+    if r.returncode in (1, 2):
+        return False, f"exit {r.returncode}" + (f": {lines[-1][:300]}" if lines else "")
+    raised = [ln for ln in lines if re.match(r"[\w.]+(Error|Exception|Interrupt)\b", ln)]
+    return None, f"{name} did not finish (exit {r.returncode}): {(raised or lines or ['no output'])[-1][:300]}"
+
+
 def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout=900, building_id=None,
-                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None):
+                   other_ids=(), outlier_m=15.0, building_dir=None, support=True, evidence=False, json_out=None,
+                   early=False, cover=True):
     cmd = mesh_check_args(blend, blender, max_tris, collection, building_id, other_ids, outlier_m,
-                          building_dir, support, evidence, json_out)
+                          building_dir, support, evidence, json_out, early, cover)
     exe = cmd[0]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -329,17 +379,52 @@ def run_mesh_check(blend, blender=None, max_tris=15000, collection=None, timeout
     for ln in out:
         if ln.startswith(PASSED_PREFIX):
             passed = [n.strip() for n in ln[len(PASSED_PREFIX):].split(",") if n.strip()]
-    return r.returncode == 0, mesh_line(out) or f"exit {r.returncode}", passed
+    ok, why = verdict("mesh_check", r)
+    return ok, why if ok is None else mesh_line(out) or why, passed
 
 
 def mesh_line(out):
-    """The gate's mesh_check line: FAIL lines first, then the applied waivers (EXEMPT, kept for the warnings).
+    """The gate's mesh_check line: FAIL lines first, then the applied waivers (EXEMPT) and the notes (NOTE: a check that
+    did not run or could not decide), both kept for the warnings.
 
     Waivers used to come first, so a long waiver reason pushed the real FAIL out of the cut stage log and a worker
     read "FAIL mesh: EXEMPT ..." as a rejected waiver (docs/research/shell-fit-and-infill-support.md, B1)."""
     lines = [ln for ln in out if ln.startswith(("mesh_check", "FAIL")) and not ln.startswith(PASSED_PREFIX)]
-    exempt = [ln for ln in out if ln.startswith("EXEMPT ")]
-    return " | ".join(lines[-12:] + exempt)
+    kept = [ln for ln in out if ln.startswith(KEPT_PREFIXES)]
+    return " | ".join(lines[-12:] + kept)
+
+
+def mesh_notes(line):
+    """The waivers and notes of a mesh_line, for the warnings: shown, never silent."""
+    return [x for x in (line or "").split(" | ") if x.startswith(KEPT_PREFIXES)]
+
+
+def cover_input_problem(building_dir):
+    """Why photo coverage cannot run although the scene has solved photos, else None. Every solved scene has a cloud
+    (sparse_to_frames.py writes points.ply): without one the scene is broken, not the object, so the caller reports an
+    infra_error and no repair session starts (docs/research/honest-checks.md B1)."""
+    found = support_paths(building_dir)
+    if not found["frames"]:
+        return None
+    want = "raw/reconstruction/points.ply or points.npz"
+    if not found["points"]:
+        return f"photo coverage not run: raw/frames.json is there but no point cloud ({want})"
+    try:
+        st = os.stat(found["points"])
+    except OSError as exc:
+        return f"photo coverage not run: {found['points']} cannot be read ({exc})"
+    return _cloud_problem(str(found["points"]), st.st_mtime_ns, st.st_size)
+
+
+@functools.lru_cache(maxsize=8)
+def _cloud_problem(path, _mtime, _size):
+    """Why this cloud cannot be used, else None: it is read once, and again when the file changes."""
+    import support
+    try:
+        n = len(support.load_points(path))
+    except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
+        return f"photo coverage not run: {path} cannot be read ({exc.__class__.__name__}: {str(exc)[:200]})"
+    return None if n else f"photo coverage not run: {path} has no points"
 
 
 def run_card_check(bdir, newest, blender=None, collection=None, stage="all", timeout=900):
@@ -348,7 +433,8 @@ def run_card_check(bdir, newest, blender=None, collection=None, stage="all", tim
     if newest is None:
         return False, "card_check: no valid .blend to check", []
     exe = blender or os.environ.get("BLENDER") or "blender"
-    cmd = [exe, "-b", str(newest), "--python", str(CARD_CHECK), "--", "--card", str(card), "--stage", stage]
+    cmd = [exe, "-b", str(newest), "--python-exit-code", str(CRASH_EXIT), "--python", str(CARD_CHECK), "--",
+           "--card", str(card), "--stage", stage]
     if collection:
         cmd += ["--collection", collection]
     try:
@@ -363,7 +449,8 @@ def run_card_check(bdir, newest, blender=None, collection=None, stage="all", tim
         if ln.startswith(CARD_PREFIX):
             passed = [n.strip() for n in ln[len(CARD_PREFIX):].split(",") if n.strip()]
     lines = [ln for ln in out if ln.startswith(("FAIL", "NOTE", "card_check")) and not ln.startswith(CARD_PREFIX)]
-    return r.returncode == 0, " | ".join(lines[-12:]) or f"exit {r.returncode}", passed
+    ok, why = verdict("card_check", r)
+    return ok, why if ok is None else " | ".join(lines[-12:]) or why, passed
 
 
 def read_objects(path):
@@ -432,7 +519,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     distinct_blends = len(blend_hashes)
     if distinct_blends < len(blends):
         warnings.append(f"{len(blends) - distinct_blends} .blend file(s) are byte-identical copies of another version (not counted)")
-    newest = max(blends, key=lambda q: q.stat().st_mtime) if blends else None
+    newest = newest_blend.pick(blends, fresh_slack)
 
     imgs, img_hashes = [], {}
     for p in sorted(set(qa_files + top_files)):
@@ -516,6 +603,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         (missing if strict else warnings).append(msg)
 
     checks["mesh_check"] = None
+    infra = []                                              # a broken scene input: not a verdict on the object
     mesh_report = None
     passed_objects = {}
     objects = None                                          # mesh_check's object list, for the PARTS.md registry
@@ -524,18 +612,27 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
             missing.append("mesh_check: no valid .blend to check")
             checks["mesh_check"] = False
         else:
+            no_cloud = cover_input_problem(bdir)
             with tempfile.TemporaryDirectory() as td:
                 jpath = Path(td) / "mesh_check.json"
-                ok, mesh_report, passed = run_mesh_check(newest, blender, max_tris, collection, building_id=bdir.name,
-                                                         other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m,
-                                                         building_dir=bdir, support=True,
-                                                         evidence=bool(support_evidence), json_out=jpath)
+                mesh_ok, mesh_report, passed = run_mesh_check(
+                    newest, blender, max_tris, collection, building_id=bdir.name,
+                    other_ids=known_building_ids(bdir, queue), outlier_m=outlier_m, building_dir=bdir, support=True,
+                    evidence=bool(support_evidence), json_out=jpath, cover=not no_cloud)
                 objects = read_objects(jpath)
             for name in passed:
                 passed_objects.setdefault(name, []).append("mesh_check")
-            warnings += [x for x in (mesh_report or "").split(" | ") if x.startswith("EXEMPT ")]   # shown, never silent
+            ok = mesh_ok
+            if mesh_ok is None:                             # the check crashed: no verdict, so no pass
+                infra.append(mesh_report)
+                missing.append("infra_error: " + mesh_report)
+            warnings += mesh_notes(mesh_report)
+            if no_cloud:
+                ok = False if mesh_ok is False else None    # not run is not a pass
+                infra.append(no_cloud)
+                missing.append("infra_error: " + no_cloud)
             checks["mesh_check"] = ok
-            if not ok:
+            if mesh_ok is False:
                 missing.append(f"mesh_check failed on {newest.name}: {mesh_report}")
     import parts_gate
     has_card = (bdir / CARD_FILE).is_file()
@@ -544,9 +641,11 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     has_parts = (bdir / parts_gate.PARTS_FILE).is_file()
     run_parts = parts_check == "require" or no_roof or (parts_check == "auto" and has_parts)
     checks["fit_pass"] = None
+    parts_only = False
     if require_fit_pass:                                    # the critic RESULT, not only a critic image
         import stage_sessions
-        if run_parts and has_parts and stage_sessions.metrics_choice(bdir)[0] is None:
+        parts_only = run_parts and has_parts and stage_sessions.metrics_choice(bdir)[0] is None
+        if parts_only:
             warnings.append("fit_pass: no whole-model metrics.json; the per-part fits (parts check) are the verdict")
         else:
             ok, line = stage_sessions.fit_result(bdir)
@@ -561,6 +660,11 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         checks["parts"] = ok
         missing.extend(lines)
         warnings.extend(parts_info.get("warnings") or [])
+        if parts_only and not parts_info.get("position_shown"):
+            checks["fit_pass"] = False
+            missing.append("fit_pass: no whole-model metrics.json, and the photo lines do not show the position of the "
+                           "fitted parts taken together (displaced-copy test: too few parts pass it). Correct the parts "
+                           "named in the warnings, or score the whole model with pf_fit.py --eval-only")
         if no_roof:
             warnings.append("card: no roofed volumes" + (" (empty card)" if has_card else " (no card)") +
                             ": card_check skipped, the PARTS.md inventory is checked instead")
@@ -577,7 +681,10 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         for name in passed:
             passed_objects.setdefault(name, []).append("card_check")
         checks["card_check"] = ok
-        if not ok:
+        if ok is None:
+            infra.append(card_report)
+            missing.append("infra_error: " + card_report)
+        elif not ok:
             missing.append(f"card_check failed on {newest.name if newest else '-'}: {card_report}")
     checks["colour_check"] = None
     colour = None
@@ -591,7 +698,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         w = detail_levels.triangle_warning(mesh_report, DETAIL["warn_below_tris"])
         if w:
             warnings.append(w)
-    return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings,
+    return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings, "infra_errors": infra,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
             "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report, "parts": parts_info}
 
@@ -771,7 +878,7 @@ def main(argv=None):
             print("  warn:", m)
         for m in rep.get("infra_errors") or []:
             print("  INFRA_ERROR:", m)
-        print("result:", "PASS" if rep["ok"] else ("INFRA_ERROR (a model did not load; not a building failure, "
+        print("result:", "PASS" if rep["ok"] else ("INFRA_ERROR (a check did not run; not a building failure, "
                                                     "status unchanged, retry next run)"
                                                     if rep.get("infra_errors") else "FAIL"))
     return 0 if rep["ok"] else 1

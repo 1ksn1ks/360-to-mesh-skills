@@ -107,8 +107,10 @@ def pick_blend(bdir, bid, prefer_handoff=False):
     warn = (f"{bid}: HANDOFF.md field 1 names {named[-1]}, which is not on disk" if named else None)
     if highest is not None:
         return highest, "highest version", warn
-    blends = sorted(cands, key=lambda p: p.stat().st_mtime)
-    return (blends[-1], "newest file", warn) if blends else (None, "no .blend", warn)
+    sys.path.insert(0, str(SKILLS / "360-staged-modelling" / "scripts"))
+    import newest_blend
+    newest = newest_blend.pick(cands)
+    return (newest, "newest file", warn) if newest else (None, "no .blend", warn)
 
 
 def next_out(out_dir, name):

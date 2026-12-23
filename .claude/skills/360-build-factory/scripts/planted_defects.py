@@ -157,7 +157,7 @@ def frames_for(rows, defects, names, per_row=2):
 
 # ----------------------------------------------------------------------------- Blender (default; tests inject)
 def _blender(exe, blend, args, timeout=900):
-    cmd = [str(exe), "-b", str(blend), "--python", str(PLANT), "--"] + [str(a) for a in args]
+    cmd = [str(exe), "-b", str(blend), "--python-exit-code", "1", "--python", str(PLANT), "--"] + [str(a) for a in args]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:

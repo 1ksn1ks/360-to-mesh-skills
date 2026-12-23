@@ -49,7 +49,10 @@ def read_ply(path):
             raise ValueError(f"{path}: not a PLY file")
         fmt, n, props, in_vertex = None, 0, [], False
         while True:
-            ln = fh.readline().decode("ascii", "replace").strip()
+            ln = fh.readline().decode("ascii", "replace")
+            if not ln:
+                raise ValueError(f"{path}: the file ends inside the PLY header")
+            ln = ln.strip()
             if ln.startswith("format"):
                 fmt = ln.split()[1]
             elif ln.startswith("element"):

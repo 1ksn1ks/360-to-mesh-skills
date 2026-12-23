@@ -123,7 +123,7 @@ def main(argv=None):
     if missing or not names:
         print(f"pf_critic: unknown or no frames: {missing or 'none given'}"); return 2
     faces, edges, R, T = line_edges.world_faces_edges(M, P)
-    ground = float(line_edges.building_bounds(faces)[0][2]) if faces else 0.0
+    ground = line_edges.find_ground(a.model, faces)
     pending, missing = [], []
     for n in dict.fromkeys(names):
         f = FR[n]
@@ -131,8 +131,8 @@ def main(argv=None):
         if im is None or not line_edges._camera_ok(f):
             missing.append(n)
             continue
-        pending.append({"frame": n, "overlay": "pending", "cam": f, "image": im})
-        edges = edges + line_edges._view_edges(M, P, f, R, T)
+        pending.append({"frame": n, "overlay": "pending", "cam": f, "image": im,
+                        "edges": line_edges._view_edges(M, P, f, R, T)})
     layers = {}
     if pending:
         line_edges.analyze(pending, faces, edges, ground, None)

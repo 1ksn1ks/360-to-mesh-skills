@@ -4,7 +4,7 @@
     python tests/test_view_budget.py
 
 Known-good: a small view list is unchanged; 300 views give the same 24 every time, spread over every sector;
-the vectorised epipolar cost, point-to-segment distance and raster equal the old per-element code.
+the vectorised votes, point-to-segment distance and raster equal the plain per-element code.
 Known-bad (docs/research/line-edges-view-budget.md, section 4): 300 views of one building through
 audit_building must audit at most 24 and finish in seconds; a zero-baseline pair must not be triangulated;
 a cached 90-frame frames_used.json must not keep 90 frames.
@@ -126,30 +126,37 @@ def test_pf_fit_small_list_matches_old_selection_and_cache_is_capped():
     _must(pf_fit.budget_frames(ranked, FR, 90) == ranked, "an explicit --max-frames must still win")
 
 
-# ----------------------------------------------------------------------------- vectorised = old rule
-def _old_epi(F, sa, sb):
-    out = np.zeros((len(sa), len(sb)))
-    flip = np.zeros((len(sa), len(sb)), bool)
-    for i, s in enumerate(sa):
-        for k, t in enumerate(sb):
-            e = (le._epi_dist(s[:2], F, t[:2]) + le._epi_dist(s[2:], F, t[2:])
-                 + le._epi_dist(t[:2], F.T, s[:2]) + le._epi_dist(t[2:], F.T, s[2:])) / 4.0
-            e2 = (le._epi_dist(s[:2], F, t[2:]) + le._epi_dist(s[2:], F, t[:2])
-                  + le._epi_dist(t[2:], F.T, s[:2]) + le._epi_dist(t[:2], F.T, s[2:])) / 4.0
-            flip[i, k] = e2 < e
-            out[i, k] = min(e, e2)
-    return out, flip
+# ----------------------------------------------------------------------------- vectorised = the plain rule
+def _plain_along(a, b, segs):
+    """line_edges' vote written out for one image line: the nearest photo line within PARALLEL_DEG and ON_PX that
+    runs along at least half of it, or -1."""
+    L = np.linalg.norm(b - a)
+    d = (b - a) / L
+    n = np.array([-d[1], d[0]])
+    best, hit = np.inf, -1
+    for i, s in enumerate(segs):
+        (t1, o1), (t2, o2) = [((p - a) @ d, (p - a) @ n) for p in (s[:2], s[2:])]
+        if abs(t2 - t1) < math.cos(math.radians(le.PARALLEL_DEG)) * np.linalg.norm(s[2:] - s[:2]):
+            continue
+        lo, hi = max(min(t1, t2), 0.0), min(max(t1, t2), L)
+        if hi - lo < 0.5 * L:
+            continue
+        off = max(abs(o1 + (o2 - o1) * (t - t1) / (t2 - t1)) for t in (lo, hi))
+        if off <= le.ON_PX and off < best:
+            best, hit = off, i
+    return hit
 
 
-def test_vectorised_matches_the_old_per_element_rules():
+def test_vectorised_matches_the_plain_rules():
     rng = np.random.default_rng(7)
-    f1 = frame("a", look((18, -10, 12), (6, 4, 2)), "a.png", 800, 600, 900.0)
-    f2 = frame("b", look((-6, -8, 11), (6, 4, 2)), "b.png", 800, 600, 900.0)
-    F = le._fundamental(f1, f2)
-    sa, sb = rng.uniform(0, 600, (17, 4)), rng.uniform(0, 600, (13, 4))
-    cost, flip = le._pair_cost(F, sa, sb)
-    ref, rflip = _old_epi(F, sa, sb)
-    _must(np.allclose(cost, ref, rtol=1e-9, atol=1e-9) and (flip == rflip).all(), "epipolar cost changed")
+    A = rng.uniform(0, 300, (150, 2))
+    B = A + rng.normal(0, 40, (150, 2))
+    near = np.hstack([A[:100], B[:100]]) + rng.normal(0, 1.0, (100, 4))      # along the lines, half of them reversed
+    near[50:] = near[50:][:, [2, 3, 0, 1]]
+    segs = np.vstack([near, rng.uniform(0, 300, (100, 4))])
+    got = le._along_segment(A, B, segs)
+    _must((got == [_plain_along(a, b, segs) for a, b in zip(A, B)]).all() and (got >= 0).sum() > 30, got)
+    _must((le._along_segment(A, B, np.zeros((0, 4))) == -1).all(), "no photo line must give no vote")
     P, S = rng.uniform(0, 100, (5, 2)), np.vstack([rng.uniform(0, 100, (6, 4)), [[3, 3, 3, 3]]])
     D = le._pts_seg_dist(P, S)
     for i in range(len(P)):
@@ -195,21 +202,27 @@ def test_raster_equals_the_full_crop_fill():
 # ----------------------------------------------------------------------------- known-bad: the hang
 def test_zero_baseline_pair_is_not_triangulated():
     faces = box("one", 0, 0, 0, 12, 8, 4)
-    centre = (20.0, -12.0, 9.0)
     views = []
-    for name, target in (("r0", (6, 4, 2)), ("r1", (4, 2, 3))):            # one centre, two directions
-        cam = frame(name, look(centre, target), f"{name}.png", 640, 480, 700.0)
-        gray = cv2.cvtColor(shade(faces, cam), cv2.COLOR_BGR2GRAY)
-        views.append({"name": name, "frame": cam, "segs": le.detect_segments(gray)[1]})
+    for k in range(5):                                                       # 5 rig positions, two directions each
+        ang = 2 * math.pi * k / 5
+        centre = (6 + 24 * math.cos(ang), 4 + 24 * math.sin(ang), 10.0)
+        for j, target in enumerate(((6, 4, 2), (4, 2, 3))):
+            cam = frame(f"r{k}{j}", look(centre, target), f"r{k}{j}.png", 640, 480, 700.0)
+            gray = cv2.cvtColor(shade(faces, cam), cv2.COLOR_BGR2GRAY)
+            views.append({"name": cam["name"], "frame": cam, "segs": le.detect_segments(gray)[1]})
     _must(all(len(v["segs"]) for v in views), "the detector found nothing to match")
-    calls = []
-    real = le._fundamental
-    le._fundamental = lambda a, b: calls.append(1) or real(a, b)
+    lo, hi = np.array([-12.0, -8.0, -1.0]), np.array([24.0, 16.0, 8.0])
+    base = []
+    real = le._pair_lines
+    le._pair_lines = lambda a, b, *rest: base.append(float(np.linalg.norm(a[0] - b[0]))) or real(a, b, *rest)
     try:
-        lines = le.triangulate_matches(views)
+        few = [le.triangulate_matches(views[:n], lo, hi) for n in (2, 6)]    # 1 and 3 positions: nothing to verify with
+        _must(few == [[], []] and not base, f"{len(base)} pairs, {[len(f) for f in few]} lines")
+        lines = le.triangulate_matches(views, lo, hi)
     finally:
-        le._fundamental = real
-    _must(not calls and lines == [], f"a zero-baseline pair was matched ({len(calls)} F, {len(lines)} lines)")
+        le._pair_lines = real
+    _must(base and min(base) > vb.SAME_CENTRE_M, "a zero-baseline pair was matched")
+    _must(all(len({f[:2] for f in ln["frames"]}) >= le.MIN_SUPPORT for ln in lines), "two views of one centre are one vote")
 
 
 def _dense_scene(root, n_views, with_metrics):

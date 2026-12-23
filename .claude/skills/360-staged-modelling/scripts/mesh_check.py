@@ -7,6 +7,7 @@
                                                      [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
                                                      [--helper-pattern '(^|_)qa(_|$)']
                                                      [--support [--dem PATH] [--bases PATH] [--frames PATH] [--points PATH]
+                                                      [--card structure.json] [--fit work/planefit/b01] [--early]
                                                       [--evidence [--openings PATH] [--index PATH]] [--support-tol 0.05]]
                                                      [--ridge-m 0.02 --pitch-deg 1.5 --level-deg 1.0 --overhang-m 0.05
                                                       --peak-m 0.05 --gap-m 0.05 --stretch-m 1.5 --overlap-m 0.05
@@ -40,7 +41,11 @@ Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real mod
     anything that reaches the ground
   * support contact (--support, support.py): a gap or an overlap larger than --support-tol (0.05 m) between a part
     and what holds it up; roof or wall structure in the photos that the silhouette misses; with --evidence, a detail
-    seen in fewer than two photos. Base contact runs only when --dem or --bases is passed.
+    seen in fewer than two photos. Base contact runs only when --dem or --bases is passed, photo cover only with
+    --frames and --points (.ply or .npz); what did not run is a NOTE line, and the artifact gate reports it.
+    Cover fails only when --card or --bases says which points are the object's; else it is a NOTE.
+  * .blend against fit (--fit, fit_distance.py): the fitted edges that the photos place must be edges of the .blend.
+    --early (a later stage still adds geometry): cover and this rule are NOTE lines.
   * gutters on the wrong edge: an object named *gutter* must hang at the LOW edge (eave) of the sloped roof face
     nearest to it (objects named *roof* or using a *roof* material; faces up to 60 deg steep), not at its top edge
     or ridge. Flat roofs (< 0.3 m rise over the face) are skipped.
@@ -70,7 +75,8 @@ def parse(argv):
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
             "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {},
             "support": False, "dem": None, "bases": None, "frames": None, "points": None,
-            "openings": None, "index": None, "evidence": False, "support_tol": None}
+            "openings": None, "index": None, "evidence": False, "support_tol": None, "card": None, "fit": [],
+            "early": False}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -111,6 +117,12 @@ def parse(argv):
                 args["frames"] = val; i += 2
             elif key == "--points":
                 args["points"] = val; i += 2
+            elif key == "--card":
+                args["card"] = val; i += 2
+            elif key == "--fit":
+                args["fit"].append(val); i += 2
+            elif key == "--early":
+                args["early"] = True; i += 1
             elif key == "--openings":
                 args["openings"] = val; i += 2
             elif key == "--index":
@@ -482,14 +494,24 @@ def main():
                       for n, v, p, _m, pr in parts if n in in_scope]
             terrain = support.load_terrain(args["dem"], args["bases"]) if (args["dem"] or args["bases"]) else None
             frames = support.load_frames(args["frames"]) if args["frames"] else None
-            points = support.load_points(args["points"]) if args["points"] else None
+            points = None
+            if args["points"]:
+                try:
+                    points = support.load_points(args["points"])
+                except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
+                    failures.append(f"{support.COVER_NOT_RUN}: {args['points']} cannot be read ({exc})")
+            region = support.card_region(args["card"]) if args["card"] else None
+            footprint = support.footprint_box(terrain, args["building_id"])
             openings = support.load_openings(args["openings"]) if args["openings"] else None
             photo_index = support.load_index(args["index"]) if args["index"] else None
             kw = {"tol": args["support_tol"]} if args["support_tol"] is not None else {}
             fails, exempted, notes = support.check_mesh(
                 sparts, terrain=terrain, frames=frames, points=points, openings=openings,
                 photo_index=photo_index, building_id=args["building_id"], evidence=bool(args["evidence"]),
-                footprint=support.footprint_box(terrain, args["building_id"]), **kw)
+                footprint=footprint, region=region,
+                cover_note=("the model is not finished" if args["early"] else
+                            "not decided: no structure.json or terrain/bases.json says which points are the object's"
+                            if region is None and footprint is None else None), **kw)
             logic["support"] = fails
             for e in exempted:
                 print("EXEMPT support {}: {} (applied, not a failure: contact test skipped; cover and evidence "
@@ -497,6 +519,12 @@ def main():
             for note in notes:
                 print("NOTE " + note)
             failures.extend(fails)
+            import fit_distance
+            meshes = {g.name: support.np.array(g.verts, float)[support.np.array(g.tris, int)] for g in geos}
+            off, lines = fit_distance.report(args["fit"], meshes, args["early"])
+            logic["fit_distance"] = off
+            failures.extend(off)
+            print("\n".join(lines))
     for name, raw in missing_images(bpy):
         logic["missing_images"].append({"image": name, "filepath": raw})
         failures.append(f"missing texture: image '{name}' is not packed and not on disk ({raw})")

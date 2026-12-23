@@ -37,6 +37,7 @@ ROWS = {
 }
 OBJECTS = {"x01_body": {"instances": 1}, "x01_post": {"instances": 4}, "x01_arm_L": {"instances": 1},
            "x01_arm_R": {"instances": 1}, "x01_cap": {"instances": 2}}
+TESTED = {"score": 1.0, "copies": 3.0, "p": 0.01, "n": 50}   # the displaced-copy test of a right model
 FITS = {"body": {"f01": [2.1, 40, 0.9], "f05": [3.2, 33, 0.8]},
         "post": {"f01": [3.0, 25, 0.8], "f05": [2.4, 19, 0.9], "f09": [3.9, 12, 0.7]}}
 HELD = {"body": {"f11": [2.6, 30, 0.9]}, "post": {"f12": [3.1, 21, 0.8]}}   # spec 019: frames the fit did not use
@@ -54,13 +55,13 @@ def scene(rows=None, fits=None, handoff="body: PASS, no gap in f01\npost: nothin
         d = root / "work" / "planefit" / "x01" / part
         d.mkdir(parents=True)
         doc = {f: {"pass": False, "parts": {part: v}} for f, v in frames.items()}   # a part's own model: IoU fails
-        metrics_file.write_metrics(d / "metrics.json", doc)
+        metrics_file.write_metrics(d / "metrics.json", doc, {part: TESTED})
         held = HELD.get(part, {})
         split = {"schema": "frame-split/1", "part": part, "proof": sorted(frames), "held_out": sorted(held),
                  "status": "ok", "centre": [0.0, 0.0, 0.0]}
         (d / "split.json").write_text(json.dumps(split), encoding="utf-8")
         metrics_file.write_metrics(d / "metrics_heldout.json",
-                                   {f: {"pass": False, "parts": {part: v}} for f, v in held.items()})
+                                   {f: {"pass": False, "parts": {part: v}} for f, v in held.items()}, {part: TESTED})
     for rel, text in (extra or {}).items():
         (b / rel).parent.mkdir(parents=True, exist_ok=True)
         (b / rel).write_text(text, encoding="utf-8")
@@ -82,7 +83,7 @@ def test_known_good_object_passes():
     b = scene()
     ok, lines, info = run(b, newest=time.time() - 120)
     assert ok, lines
-    assert info == {"rows": 4, "objects": 5, "pass_rows": 4, "warnings": [], "frames": None}, info
+    assert info == {"rows": 4, "objects": 5, "pass_rows": 4, "warnings": [], "position_shown": True, "frames": None}, info
 
 
 def test_instance_count():

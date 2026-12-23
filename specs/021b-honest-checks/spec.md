@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: In progress
+**Status**: Implemented, waiting for the Ubuntu run
 
 **Input**: Red-team findings B1, B2, B3 and the newest-.blend tie. Before spec 022 (parts list and object region).
 `edge_gate_mode` stays `warn`.
@@ -13,23 +13,29 @@ Research note: [docs/research/honest-checks.md](../../docs/research/honest-check
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - A check without its input never passes (Priority: P1)
+### User Story 1 - A check that did not run never passes (Priority: P1)
 
 1. **Given** a `.ply` cloud, **Then** photo coverage runs.
-2. **Given** photos and no readable cloud, **Then** the gate reports "not run" and fails.
-3. **Given** a .blend part away from its fitted edges, **Then** the gate names the part and the distance.
+2. **Given** solved photos and no readable cloud, **Then** the gate reports an `infra_error`: no PASS, and no repair session.
+3. **Given** another input that is missing, **Then** a warning names the check that did not run.
+4. **Given** a check that crashes in Blender, **Then** the gate reports an `infra_error`, not PASS.
+5. **Given** a .blend part that is moved, too long, too short or missing, **Then** the gate names the part and the edges.
+6. **Given** a fitted edge that the photos do not place, **Then** it is not compared, and a warning names a part without any.
+7. **Given** several fits of one part, **Then** the newest score decides. **Given** none, **Then** a line says "not run".
 
 ### User Story 2 - An edge score beats its own displaced copies (Priority: P1)
 
-1. **Given** a correct model on textured photos, **Then** p <= 0.05 for its parts.
-2. **Given** cameras moved 1 m, **Then** a part does not pass on texture.
-3. **Given** a score file without the test, **Then** it is "not run", not PASS.
+1. **Given** a correct model on textured photos, **Then** p <= 0.05 for the whole model.
+2. **Given** cameras moved 1 m, **Then** the fit fails, although every frame is within 4 px.
+3. **Given** a part that its copies match, **Then** a warning names it.
+4. **Given** parts without a whole-model score, **Then** they must show the position together.
+5. **Given** a score file without the test, **Then** it is "not run", not PASS.
 
 ### User Story 3 - The line check sees missing parts and says when it is blind (Priority: P1)
 
 1. **Given** a missing volume or cameras moved 1 m, at 8 and 24 views, **Then** unexplained lines are reported.
 2. **Given** a correct model or a separate neighbour, **Then** none are.
-3. **Given** no verified photo line, **Then** the result is "not tested".
+3. **Given** photo lines along fewer than 45 % of the model's own edges, **Then** the result is "not tested".
 
 ### User Story 4 - The highest version wins a time tie (Priority: P2)
 
@@ -37,7 +43,7 @@ Research note: [docs/research/honest-checks.md](../../docs/research/honest-check
 
 ## Requirements *(mandatory)*
 
-- **FR-001**: No check may turn a missing input into PASS.
+- **FR-001**: No check may turn a missing input or a crash into PASS.
 - **FR-002**: Limits come from the research note; none is tuned to pass a scene.
 - **FR-003**: Existing CLI flags and `metrics.json` keys stay; keys are only added.
 - **FR-004**: Works for any object; no names, places or per-object exceptions.

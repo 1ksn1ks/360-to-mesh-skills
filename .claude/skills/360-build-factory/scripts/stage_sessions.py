@@ -39,8 +39,12 @@ SKILLS = Path(__file__).resolve().parents[2]
 _OUTLINE = SKILLS / "360-outline-fit" / "scripts"
 if str(_OUTLINE) not in sys.path:
     sys.path.insert(0, str(_OUTLINE))
+_STAGED = SKILLS / "360-staged-modelling" / "scripts"
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
 import metrics_file  # noqa: E402
 import fit_diag  # noqa: E402
+import newest_blend  # noqa: E402
 STATE_FILE = "stage_state.json"
 CARRY = ("HANDOFF.md", "structure.json")
 
@@ -235,15 +239,18 @@ def fit_check(bdir, since=None, newest_mtime=None, fresh_slack=5.0):
     if rows is None:
         return fit_result(bdir, since)
     done = {r["id"] for r in rows if parts_gate.row_pass(r) and parts_gate.row_size(r) == "fit"}
-    fails = parts_gate.part_fits(bdir, rows, done, newest_mtime, fresh_slack)
+    good = []
+    fails = parts_gate.part_fits(bdir, rows, done, newest_mtime, fresh_slack, good)
+    notes = [g for g in good if parts_gate.NOT_SHOWN in g]
     whole = metrics_choice(bdir)[0] is not None or _attempt_file(bdir, since or 0) is not None
     if whole:
         ok, line = fit_result(bdir, since)
-        return ok and not fails, " | ".join(([] if ok else [line]) + fails) or line
+        return ok and not fails, " | ".join(([] if ok else [line]) + fails) or " | ".join([line, *notes])
     if not done:
         return False, (f"fit: no whole-model metrics.json and no PASS `fit` row with a per-part fit in PARTS.md "
                        f"(looked in {searched_places(bdir)} and its <part>/ folders)")
-    return not fails, " | ".join(fails) or f"fit: {len(done)} PASS part(s), every per-part fit <= 4 px"
+    return not fails, " | ".join(fails) or " | ".join([f"fit: {len(done)} PASS part(s), every per-part fit <= 4 px",
+                                                       *notes])
 
 
 def _work_dirs(bdir):
@@ -276,7 +283,7 @@ def _frame_map(obj):
     return metrics_file.frames_of(obj)
 
 
-def _score_frames(path, frames):
+def _score_frames(path, frames, doc):
     if not frames:
         return False, f"fit: {path} has no scored frames"
     bad = sorted(k for k, v in frames.items() if not v["pass"])
@@ -284,7 +291,10 @@ def _score_frames(path, frames):
         head = f"fit: {len(bad)}/{len(frames)} frames FAIL in {Path(path).name}: " + ", ".join(bad[:8])
         why = fit_diag.summary(frames)
         return False, " | ".join([head] + why + [fit_diag.FIT_SCOPE_NOTE])
-    return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
+    good, why = metrics_file.displaced_ok(doc)
+    if not good:
+        return False, f"fit: {why} ({path})"
+    return True, f"fit: {len(frames)}/{len(frames)} frames PASS, {why} ({path})"
 
 
 def _outline_newer(bdir, metrics, stamp):
@@ -348,10 +358,10 @@ def _attempt_file(bdir, since):
             continue
         frames = _frame_map(obj)
         if best is None or stamp >= best[0]:
-            best = (stamp, path, frames)
+            best = (stamp, path, frames, obj)
     if best is None:
         return None
-    return best[1], best[2]
+    return best[1], best[2], best[3]
 
 
 def fit_result(bdir, since=None):
@@ -367,26 +377,25 @@ def fit_result(bdir, since=None):
     if since is not None:
         fresh = _attempt_file(bdir, since)
         if fresh is not None:
-            path, frames = fresh
-            return _score_frames(path, frames)
+            return _score_frames(*fresh)
     choice, err = metrics_choice(bdir)
     if choice is None:
         if err is not None:
             path, exc = err
             return False, f"fit: {path} unreadable ({exc})"
         return False, f"fit: no outline-fit metrics.json (pf_fit.py) for this building (looked in {searched_places(bdir)})"
-    path, _obj, stamp, when, frames = choice
+    path, obj, stamp, when, frames = choice
     if since is not None and stamp is not None and stamp >= since:
-        return _score_frames(path, frames)
+        return _score_frames(path, frames, obj)
     passed = all(v["pass"] for v in frames.values())
     if passed and not _outline_newer(bdir, path, when):
-        return True, f"fit: {len(frames)}/{len(frames)} frames PASS ({path})"
+        return _score_frames(path, frames, obj)
     if since is not None:
         return False, (f"fit: no metrics written this attempt (looked in {searched_places(bdir)}; pf_fit "
                        "--eval-only without --tag or a full fit writes metrics.json there, --init and --tag do not)")
     if passed:
         return False, "fit: metrics.json is older than model.py or params.json: re-run pf_fit.py"
-    return _score_frames(path, frames)
+    return _score_frames(path, frames, obj)
 
 
 # Measured on one low-detail per-stage run, three buildings (docs/research/stage-budget-hygiene.md).
@@ -511,7 +520,7 @@ def run_building(bdir, stages, start_session, run_check, max_attempts, log=print
     attempt: the checks run, and a failure is repaired with STAGE_CAP_LINE added. Only "timeout" (the building
     clock) ends the building; run_check(kind, stage, since) -> (ok, line); hold() -> reason or None (asked after
     the card stage). Returns {"status": done|held|failed|timeout|llm_down|infra_error, "stage", "failures",
-    "attempts"}. A check that returns ok None is an infra_error (a model did not load): the stage stops at once,
+    "attempts"}. A check that returns ok None is an infra_error (it did not run): the stage stops at once,
     with no repair session and no attempt counted against the building (docs/research/model-load-infra-error.md)."""
     state = load_state(bdir)
     st = state.setdefault("stages", {})
@@ -581,9 +590,19 @@ def check_card_file(bdir):
     return True, f"card: {len(c.get('parts') or [])} part(s), {len(c.get('needs_review') or [])} review flag(s)"
 
 
+def later_mesh(stage, stages):
+    """True when a later stage still adds geometry and has its own mesh check. Until the last one, photo coverage and the
+    distance to the fit are notes: an unfinished model cannot cover the photos (docs/research/honest-checks.md B1)."""
+    names = [s.get("name") for s in stages]
+    if stage.get("name") not in names:
+        return False
+    return any("mesh" in (s.get("checks") or []) for s in stages[names.index(stage["name"]) + 1:])
+
+
 def make_checker(bdir, gate, cfg):
     """kind -> (ok, line) using the artifact gate's own runners. gate = the imported artifact_gate module.
-    ok is None when a model did not load (the report's infra_errors): an infra_error, not a failure."""
+    ok is None when a check did not run (a model did not load, a scene input is missing, the check crashed): an
+    infra_error, not a failure."""
     g = cfg.get("gate") or {}
     blender = g.get("blender")
     coll = g.get("collection")
@@ -602,12 +621,20 @@ def make_checker(bdir, gate, cfg):
             b = blend()
             if b is None:
                 return False, "mesh: no valid .blend saved"
+            early, no_cloud = later_mesh(stage, stages_of(cfg)), gate.cover_input_problem(bdir)
             ok, line, _p = gate.run_mesh_check(b, blender, g.get("max_tris") or 15000, coll, building_id=Path(bdir).name,
                                                building_dir=bdir, support=True,
-                                               evidence=bool(g.get("support_evidence", True)))
-            return ok, line if not ok else "mesh: PASS"
+                                               evidence=bool(g.get("support_evidence", True)), early=early,
+                                               cover=not no_cloud)
+            if ok is None:
+                return None, "infra_error: " + line
+            if no_cloud and ok:
+                return None, "infra_error: " + no_cloud
+            return ok, line if not ok else " | ".join(["mesh: PASS"] + gate.mesh_notes(line))
         if kind.startswith("card:"):
             ok, line, _p = gate.run_card_check(bdir, blend(), blender, coll, kind.split(":", 1)[1])
+            if ok is None:
+                return None, "infra_error: " + line
             return ok, line if not ok else f"{kind}: PASS"
         if kind == "edges":
             import sys
@@ -618,7 +645,7 @@ def make_checker(bdir, gate, cfg):
             line_edges.apply_to_report(rep, Path(bdir), mode, log=lambda *a: None)
             if rep.get("infra_errors"):
                 return None, "infra_error: " + "; ".join(rep["infra_errors"])
-            return bool(rep["ok"]), "; ".join(rep["missing"]) or "edges: overlay drawn"
+            return bool(rep["ok"]), "; ".join(rep["missing"]) or line_edges.summary(rep["line_edges"])
         if kind == "gate":
             rep = cfg["_gate_check"](Path(bdir))
             if rep.get("infra_errors"):
@@ -631,4 +658,4 @@ def make_checker(bdir, gate, cfg):
 def gate_newest_blend(bdir, gate):
     bdir = Path(bdir)
     blends = [p for p in set(bdir.glob("*.blend")) | set(bdir.glob("blends/*.blend")) if not gate.blend_problem(p)]
-    return max(blends, key=lambda p: p.stat().st_mtime) if blends else None
+    return newest_blend.pick(blends)
