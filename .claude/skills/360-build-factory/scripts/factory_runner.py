@@ -24,9 +24,6 @@ What it does
      is down. While an agent runs, the endpoint is polled; down for llm_down_grace_sec stops the agent, and the row
      goes back to the status it had before the claim instead of being marked failed. llm_breaker_trips such stops
      in a row stop the worker. A dead server never burns through the queue.
-     "learn" in the config (default on) stores a cleared judge miss in wiki/lessons.jsonl, copies a part that
-     passed into the local wiki/parts_lib, and appends an accepted step to wiki/training_examples.jsonl.
-     Those are prompt text only. They do not change the gate. --export on parts_library.py does not upload.
   --pass2 upgrades already-started buildings that fail the gate instead of taking new ones. A NEEDS_REVIEW reaudit
   row is resent only when factory_logs/reaudit_report.json holds a judge FAIL for it. Before every run (queue or
   --pass2) the runner sets NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE, except rows that
@@ -67,7 +64,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
 import repair_loop  # noqa: E402
 import visual_judge  # noqa: E402
-import learn  # noqa: E402  lessons, local parts library, training-example log (never a gate input)
 import stage_sessions  # noqa: E402  one fresh agent session per build stage
 
 try:
@@ -1201,7 +1197,7 @@ PIPELINE (hard thresholds):
    Unlock explicitly with: python3 factory_runner.py --unlock {wiki}/{low} [--part OBJECT].
 {repair_loop.for_prompt(cfg['_wiki'] / low).replace('{', '{{').replace('}', '}}')}
 """
-    return text + learn.prompt_block(cfg, row, repair=False)
+    return text
 
 
 def build_repair_prompt(cfg, worker, row, missing):
@@ -1230,7 +1226,7 @@ Fix it inside the FENCE:
 4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields). Leave FAILURE.md and repair_state.json to the factory.
 5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
 """
-    return text + learn.prompt_block(cfg, row, repair=True)
+    return text
 
 
 # ----------------------------------------------------------------------------- report
@@ -1408,7 +1404,6 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     wid, bid = worker["id"], row["id"]
     import detail_levels                                    # this building's detail level: limits, gate, prompt, time
     cfg = detail_levels.row_config(cfg, row)
-    cfg["_credit_learn"] = True
     timeout_sec = detail_levels.timeout(cfg, timeout_sec)
     log(f"[W{wid}] {bid}: detail level {cfg['_detail_level']} (<= {detail_levels.max_tris(cfg)} tris, "
         f"timeout {timeout_sec // 60} min){' - ' + cfg['_detail_note'] if cfg['_detail_note'] else ''}")
@@ -1503,14 +1498,6 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
                                       snapshot=observed.get("snapshot") or None,
                                       lock_checks=tuple((cfg.get("repair") or {}).get("lock_checks")
                                                         or repair_loop.DEFAULT_LOCK_CHECKS))
-        gate_ok = bool(gate.get("ok"))
-        try:
-            learn.after_attempt(cfg, row, bdir, prompt, gate, decision, observed)
-        except Exception as exc:
-            log(f"[W{wid}] {bid} learn step failed; the gate result is unchanged: {exc}")
-        if bool(gate.get("ok")) != gate_ok:
-            gate["ok"] = gate_ok
-            log(f"[W{wid}] {bid} learn step tried to change the gate result; restored")
         if gate["ok"]:
             break
         if decision.get("stop"):
@@ -1673,8 +1660,6 @@ def main(argv=None):
         log("ERROR: workers would start without the Step-0 toolkit (grid/sbs/views/pick_sides) -> refusing to run")
         return 1
     log(f"toolkit: {cfg['_toolkit']} ({len(cfg['toolkit_files'])} files OK)")
-    lc = learn.settings(cfg)
-    log("learn: lessons=%s parts_library=%s training_log=%s" % (lc["lessons"], lc["parts_library"], lc["training_log"]))
     warn_unattended(workers)
 
     if a.dry_run:

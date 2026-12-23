@@ -97,18 +97,6 @@
     "frames_path": "raw/frames.json",
     "photo_index_path": "raw/photo_index.json"
   },
-  "_learn": "Plain-text memory for any agent. lessons: a judge miss that a later attempt clears, deduped, retired when shown often and never helpful. parts_library: local only; parts_library.py --export strips site strings and image metadata and does not upload. training_log: accepted steps as JSONL for a later LoRA; nothing is trained. A judge FAIL still fails.",
-  "learn": {
-    "lessons": true,
-    "parts_library": true,
-    "training_log": true,
-    "lesson_budget_tokens": 400,
-    "library_budget_tokens": 500,
-    "retire_after_shown": 4,
-    "lessons_file": "wiki/lessons.jsonl",
-    "parts_lib_dir": "wiki/parts_lib",
-    "training_log_file": "wiki/training_examples.jsonl"
-  },
   "command": [
     "claude",
     "-p",

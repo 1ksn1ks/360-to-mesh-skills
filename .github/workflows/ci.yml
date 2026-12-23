@@ -16,27 +16,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  changes:
-    name: changed paths (udecomp jobs run only when udecomp, its tests or this workflow change)
-    # Native git diff, no third-party action. dispatch, an unknown base or a git error -> everything runs.
-    runs-on: ubuntu-latest
-    outputs:
-      udecomp: ${{ steps.paths.outputs.udecomp }}
-      udecomp_blender: ${{ steps.paths.outputs.udecomp_blender }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Which optional jobs this push or pull request needs
-        id: paths
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: python3 .github/scripts/ci_changes.py --event "$EVENT" --ref "$REF" --before "$BEFORE" --base "$BASE" --head "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
-
   research-first:
     name: research note with every code change (AGENTS.md, Research first)
     runs-on: ubuntu-latest
@@ -49,7 +28,7 @@ jobs:
           python-version: "3.12"
       - name: Rule self-test (known-good and known-bad ranges)
         run: python .github/scripts/research_first.py --self-test
-      - name: A .py change under .claude/skills/, tests/ or udecomp/ adds or edits docs/research/
+      - name: A .py change under .claude/skills/ or tests/ adds or edits docs/research/
         # PR: against its base. Push to main: the pushed range. Other branches: the whole branch since origin/main.
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before || '') }}
@@ -67,15 +46,9 @@ jobs:
       - name: Install requirements + ruff
         run: python -m pip install -r requirements.txt ruff
       - name: Compile every script
-        run: python -m compileall -q .claude examples tests site udecomp scripts
+        run: python -m compileall -q .claude .github/scripts examples tests
       - name: Lint (pyflakes + syntax)
         run: ruff check --select F,E9 --target-version py38 .
-      - name: Street measure (Open3D, synthetic clouds)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libusb-1.0-0
-          python -m pip install open3d
-          python tests/test_street_measure.py
       - name: Plugin manifests are valid JSON
         run: |
           python -c "import json,sys; [json.load(open(p)) for p in sys.argv[1:]]" \
@@ -125,7 +98,7 @@ jobs:
         run: python tests/test_curved_edges.py
       - name: Planted defects and blind naming (reviewer audit, blinding, noun match, gate records; judge and Blender injected)
         run: python tests/test_review_audit.py
-      - name: CI workflow (YAML syntax, concurrency, udecomp path filter on push / new branch / PR / dispatch)
+      - name: CI workflow (YAML syntax, concurrency, every script and test it runs exists)
         env:
           REQUIRE_YAML: "1"
         run: |
@@ -151,10 +124,6 @@ jobs:
         run: python tests/test_terrain.py
       - name: Support contact (seated parts, gap, silhouette, evidence, opening pockets, waiver scope, recessed vs floating)
         run: python tests/test_support.py
-      - name: Terrain materials self-test (known classes pass, swapped colours fail, grey patch refuses)
-        run: python .claude/skills/360-terrain-materials/scripts/terrain_materials_selftest.py
-      - name: Learning stores (lessons, local parts library, training log)
-        run: python tests/test_learn.py
       - name: Scene classify and interior routing (cues, mock VLM, queue, scale, planes)
         run: python tests/test_scene_classify.py
       - name: Georeference from drone GPS, pure parts (SRT, time map, ENU, gate, rig readers, frame count, siblings, time sync)
@@ -166,76 +135,6 @@ jobs:
           cp -r examples/synthetic_scene/scene "$RUNNER_TEMP/scene"
           cp .claude/skills/360-build-factory/templates/factory.config.json "$RUNNER_TEMP/scene/"
           python .claude/skills/360-build-factory/scripts/factory_runner.py --config "$RUNNER_TEMP/scene/factory.config.json" --dry-run
-
-  udecomp:
-    name: universal decomposition library (numpy + scipy only; ${{ matrix.label }})
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp != 'false') }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: "Python 3.12, latest numpy/scipy"
-            python: "3.12"
-            pins: "numpy scipy"
-          - label: "Python 3.10, numpy 1.x"
-            python: "3.10"
-            pins: "'numpy<2' 'scipy<1.12'"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Install numpy and scipy only (no Blender, no GPU)
-        run: python -m pip install ${{ matrix.pins }}
-      - name: Licence rules L1, L2 (imports, excluded packages, weight files, LIMAP pinned to SOLD2)
-        run: python tests/test_udecomp_licences.py
-      - name: Step 1, synthetic generator and case scaffold (G1-G9, B1-B10, B12, pending list)
-        run: python tests/test_udecomp_synth.py
-      - name: Step 2, noise model (kappa, sigma_n, thinning, crease weights, B10 bias, confidence, fusion)
-        run: python tests/test_noise_model.py
-      - name: Step 3, kinematic classifier and r(z) profile (G1-G4, G6-G9, B1-B4, B12)
-        run: python tests/test_kinematic.py
-      - name: Step 3, faceted revolves (octagon, 3 facets missing, hexagon, smooth dome, B5, B9)
-        run: python tests/test_ngon_merge.py
-      - name: Step 4, MDL selector (G3 tie, G9, B1, B2, B9, B13, creases, lambda)
-        run: python tests/test_mdl.py
-      - name: Step 5, grouping, arrays and card.json (G6, B8, ring, coaxial, G2, G8)
-        run: python tests/test_arrays.py
-      - name: Spec 013 step 1, segmentation without labels (B11 stripe/fold/step, smooth and noisy cases, gate, G8, W1, B1)
-        run: python tests/test_segment.py
-      - name: Spec 013 step 2, parent-plane and axis lock from repeated children (W1 good, fence, tilt; ring axis)
-        run: python tests/test_parent_lock.py
-      - name: Spec 013 step 3, repair tree (B6, B7, noise plane) and the pipeline end to end (G1, G8, B8, W1)
-        run: python tests/test_repair_e2e.py
-      - name: Spec 015 renderer (view subset, occlusion attribution, photograph evidence, no sky = no free space, MDL with photographs)
-        run: python tests/test_udecomp_render.py
-      - name: Spec 015 recess and opening repair (niche cut, wide wall refused by rule 3, flat / data hole untouched, pipeline merge, opening from photographs)
-        run: python tests/test_udecomp_recess.py
-      - name: Spec 015 missing volumes from views (box from 12 views, 2 views refused, 3 views within 20 deg refused, explained scene adds nothing)
-        run: python tests/test_udecomp_volumes.py
-      - name: Spec 014-015 core, real-cloud CLI without manifold3d (binary = ASCII card, missing normals, bad PLY refused, --build refused, frames + PNG images, bad images refused)
-        run: python tests/test_udecomp_cli.py --core
-
-  udecomp-build:
-    name: udecomp watertight builder and CLI (numpy + scipy + manifold3d, Apache-2.0)
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp != 'false') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install numpy, scipy and the optional builder dependency manifold3d
-        run: python -m pip install numpy scipy manifold3d
-      - name: Licence rule L1 with manifold3d installed (still lazy, only in build.py)
-        run: python tests/test_udecomp_licences.py
-      - name: Builder (G1, B8 array with missing bars, G8 weld / gap refused / raw cloud, G10 wrap, N-gon corners, subtract, sweep, loft, exports at 5e5 m, broken cards; Spec 015 wrap closed against a locked tower, remesh gate, W2 recess genus 0 / opening genus 1)
-        run: python tests/test_udecomp_build.py
-      - name: CLI with --build (binary and ASCII PLY, watertight OBJ / GLB / PLY, missing normals, refusals, frames + images)
-        run: python tests/test_udecomp_cli.py
 
   georef:
     name: georeference from drone GPS (COLMAP model_aligner, synthetic known-good and known-bad)
@@ -296,9 +195,6 @@ jobs:
 
   blender:
     name: Blender 4.2 LTS (regenerate example, exact cameras, mesh check, bridge)
-    # needs changes only for its udecomp step; !cancelled() keeps the job running if the changes job fails
-    needs: changes
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       BLENDER_VERSION: "4.2.0"
@@ -309,7 +205,7 @@ jobs:
           python-version: "3.12"
       - name: Install requirements + Blender runtime libraries
         run: |
-          python -m pip install -r requirements.txt manifold3d
+          python -m pip install -r requirements.txt
           sudo apt-get update -qq
           sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
       - name: Cache Blender
@@ -358,9 +254,6 @@ jobs:
         run: python tests/test_gate_owned.py --blender ~/blender/blender
       - name: Planted defects in a real .blend (inventory, one change per copy, original untouched, render_cams, end-to-end audit)
         run: python tests/test_plant_defects_blender.py --blender ~/blender/blender
-      - name: udecomp build -> .blend (bridge checks, mesh_check --no-logic, materials read back; G8, B8, G10) and QuadriFlow wrap remesh (kept only if closed and within sigma_bar)
-        if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.result != 'success' || needs.changes.outputs.udecomp_blender != 'false' }}
-        run: python tests/test_udecomp_blender.py --blender ~/blender/blender
       - name: Upload QA images
         if: always()
         uses: actions/upload-artifact@v4

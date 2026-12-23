@@ -295,7 +295,7 @@ def test_stale_parts_lib_must_not_leak():
     """Known-bad: a parts_lib already in sys.modules from another wiki/<id>/scripts must not be the next import.
     docs/research/stage-budget-hygiene.md."""
     saved_path = list(sys.path)
-    planted = ("parts_lib", "scene_part", "parts_library", "mesh_check")
+    planted = ("parts_lib", "scene_part", "parts_lib_other", "mesh_check")
     try:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -313,14 +313,14 @@ def test_stale_parts_lib_must_not_leak():
             assert "scene_part" not in sys.modules
             assert str(a1) not in sys.path
             assert sys.modules["json"].__name__ == "json"
-            lib = types.ModuleType("parts_library")
-            lib.__file__ = str(root / "wiki" / "parts_library.py")
+            lib = types.ModuleType("parts_lib_other")
+            lib.__file__ = str(root / "wiki" / "parts_lib_other.py")
             skill = types.ModuleType("mesh_check")
             skill.__file__ = str(root / ".claude" / "skills" / "mesh_check.py")
-            sys.modules["parts_library"] = lib
+            sys.modules["parts_lib_other"] = lib
             sys.modules["mesh_check"] = skill
             scene_modules.purge_scene_modules()
-            assert sys.modules.get("parts_library") is lib
+            assert sys.modules.get("parts_lib_other") is lib
             assert sys.modules.get("mesh_check") is skill
             sys.path.insert(0, str(a2))
             importlib.invalidate_caches()

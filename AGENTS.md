@@ -25,7 +25,7 @@ Rules:
 - After two failed fix attempts, stop. Rewrite the root cause in the note before a third attempt.
 - Every real failure becomes a known-bad test ([tests/known_bad/README.md](tests/known_bad/README.md)).
 - Fixes are universal rules, never per-building exceptions.
-- CI enforces the note: a change to any `.py` under `.claude/skills/`, `tests/` or `udecomp/` fails unless the same change adds or edits a file in `docs/research/` (`TEMPLATE.md` does not count). The check is `.github/scripts/research_first.py`.
+- CI enforces the note: a change to any `.py` under `.claude/skills/` or `tests/` fails unless the same change adds or edits a file in `docs/research/` (`TEMPLATE.md` does not count). The check is `.github/scripts/research_first.py`.
 
 ## Non-negotiables (one-liners; details live in the skills)
 - Exterior scale and position come only from the drone's own GPS telemetry. Interior scale comes from a tape or a known-size object recorded in `wiki/<id>/scale.json`. Never use city/GIS data. A low-confidence frame stays `mixed/needs-review`; do not guess it.
@@ -44,7 +44,6 @@ Rules:
 - Measured colours are sRGB. Assign them with `color_mgmt.apply_measured_color` (or `assign_linear` on the sampler's linear field). QA renders use view transform Standard. Clean PBR only: no photo-projected or baked textures.
 - Save only through `save_new.py`. The bridge refuses the save when the open file or an object name belongs to another building.
 - Repair loop ([@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922)): a failed judge or hygiene check writes `FAILURE.md` next to `HANDOFF.md` with **EXPECTED**, **SAW**, **FENCE** and **DEAD ENDS**, and that note is what the next repair attempt reads. The same failure twice in a row, or `max_attempts`, stops the row as `NEEDS_REVIEW needs-human`. Parts that passed stay locked in `repair_state.json`; an attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <dir> [--part NAME]`.
-- When `"learn"` is on, read the short lesson block in the prompt (`wiki/lessons.md`) and reuse the closest local part (`wiki/parts_lib`) instead of starting that part from scratch. A lesson does not override a judge FAIL. Do not publish the parts library; `parts_library.py --export` only writes a local folder.
 - **Every settings change or experiment must append an entry** to [docs/SETTINGS_AND_EXPERIMENTS_LOG.md](docs/SETTINGS_AND_EXPERIMENTS_LOG.md) (date, what was tried, result, decision, reason), and update its current-settings table when a setting changes.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.

@@ -6,8 +6,8 @@ script in a fresh globals dict, which does not clear that cache, so a later
 building's `import parts_lib` can bind the previous building's file. Call
 purge_scene_modules before every script and on reset.
 
-Does not drop bpy, the standard library, or parts_library (the factory library;
-a different name, and not under wiki/<id>/scripts). Stdlib only.
+Does not drop bpy, the standard library, or a module whose name only starts
+like parts_lib and that is not under wiki/<id>/scripts. Stdlib only.
 
 Imports live inside purge_scene_modules so RESET_CODE can paste that function
 and run it without this module.

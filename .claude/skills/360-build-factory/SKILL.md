@@ -13,9 +13,6 @@ Thin deterministic glue (0 LLM tokens, 0 VRAM) around your agent. It never model
 | [`scripts/artifact_gate.py`](scripts/artifact_gate.py) | the only thing allowed to say "done": exit 0 = pass, 1 = fail (JSON/text report) |
 | [`scripts/factory_runner.py`](scripts/factory_runner.py) | claims buildings from the queue, runs your agent command per worker, gates, repairs, reports |
 | [`scripts/repair_loop.py`](scripts/repair_loop.py) | failure note, attempt budget, part locks (the repair loop's memory) |
-| [`scripts/lessons.py`](scripts/lessons.py) | plain-text lessons from a judge miss that a later attempt clears |
-| [`scripts/parts_library.py`](scripts/parts_library.py) | local parts library; `--export` writes a scrubbed copy and does not upload |
-| [`scripts/training_log.py`](scripts/training_log.py) | JSONL of accepted steps for a later LoRA; it does not train |
 | [`templates/factory.config.json`](templates/factory.config.json) | workers: `command`, `llm_endpoint`, `blender_port`, `render_gpu`, `timeout_sec`, `qualities` |
 | [`references/execution-modes.md`](references/execution-modes.md) | solo cloud / local multi-GPU / swarm recipes |
 
@@ -126,30 +123,6 @@ The queue `scene_type` cell (empty = exterior) is printed on `--dry-run` and wri
 - Per-building timeout (default 90 min) kills the whole process group.
 - Server context size must match the agent CLI's configured context window so auto-compaction triggers instead of an HTTP 400.
 - High/xhigh reasoning for judgement and QA; no photo-read cap on local agents.
-
-## Learning (any model, no training)
-
-Three flags live under `"learn"` in [templates/factory.config.json](templates/factory.config.json). Each defaults to on. Set one to `false` to stop that store. None of them is an input to the gate: a judge FAIL still fails, and a learn-step error does not change the gate result.
-
-What was reused, and what was not copied:
-
-- **Lessons** follow Reflexion (Shinn et al. 2023, [arXiv 2303.11366](https://arxiv.org/abs/2303.11366), MIT code at [noahshinn/reflexion](https://github.com/noahshinn/reflexion)): a verbal lesson from a failed trial is stored and put back into the next prompt. Their memory is a per-task list plus an LLM that writes the reflection. This factory does not call a model to write the lesson. The defect is the judge's own words, the fix is a short generic sentence plus a mesh diff (moved, remeshed, rescaled — no coordinates), and retrieval is token overlap. The same part and defect are merged. `helped` counts attempts that passed after the lesson was shown. A lesson shown `retire_after_shown` times (default 4) with helped 0 is retired and is not injected again. The prompt gets only the top matches for the part, inside `lesson_budget_tokens` (default 400). Files: `wiki/lessons.jsonl` and `wiki/lessons.md`.
-- **Parts library** follows Voyager's skill library (Wang et al. 2023, [arXiv 2305.16291](https://arxiv.org/abs/2305.16291), MIT code at [MineDojo/Voyager](https://github.com/MineDojo/Voyager)): a part that passes is stored as executable code plus a description and retrieved for the next build. Their SkillManager embeds the description with OpenAI and Chroma. This library does not. An entry is the builder function when `scripts/parts_lib.py` has one, measured proportions, roughness, metallic and median colour, a small thumbnail, and a pass count. Search is token overlap. A function that references an image texture or a bake is skipped. Two functions of one type are a warning; only the first is stored, because identical siblings must call one function. Files: `wiki/parts_lib/`.
-- Considered and not vendored, because each needs an LLM pass or a framework this runner does not have: [Experia](https://github.com/irzix/experia) (MIT, LangChain distillation), [self-learning-skills](https://github.com/scottfalconer/self-learning-skills) (MIT, the agent writes its own cards), [Acontext](https://github.com/memodb-io/Acontext) (skill files via a distillation pass), [MemSkill](https://github.com/ViktorAxelsen/MemSkill) (Apache-2.0, trains the memory policy). MemSkill is the opposite of this level: it trains. We do not.
-
-Publishing a part is manual. This command writes a local folder, strips paths, site names, host names and image metadata (EXIF and PNG text chunks), and does not upload:
-
-```bash
-python3 .claude/skills/360-build-factory/scripts/parts_library.py --export /path/to/export --lib wiki/parts_lib
-python3 .claude/skills/360-build-factory/scripts/parts_library.py --search roof --lib wiki/parts_lib
-python3 .claude/skills/360-build-factory/scripts/parts_library.py --lint wiki/b01/scripts/parts_lib.py
-```
-
-Promotion to `github.com/1ksn1ks/realworld-parts` is a separate step a person does with that folder. The factory never pushes it.
-
-**Training log.** Each accepted step (the whole gate passed, or a part the judge passed while another part is still open) appends one JSON object to `wiki/training_examples.jsonl`: `prompt`, `photos` (frame paths, not pixels), `action` (function source and measured params), `verdict`. There is no trainer in this repo.
-
-Workers see the lesson block and the closest library entries in the attempt prompt. On a repair the block is limited to the FENCE. Before adding a repeated part, search the library and adapt the closest entry; write new builders in `scripts/parts_lib.py` and measured numbers in `scripts/part_params.json`.
 
 ## Lessons baked in
 - A building is not done because a `.blend` and a HANDOFF exist; the first overnight batch of this pipeline produced bare clay shells that way. The gate checks artifacts, not claims.

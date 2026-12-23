@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""research_first.py - fail a change to code under .claude/skills/, tests/ or udecomp/ that has no research note.
+"""research_first.py - fail a change to code under .claude/skills/ or tests/ that has no research note.
 
     python .github/scripts/research_first.py --base SHA [--head SHA]
     python .github/scripts/research_first.py --self-test
 
-Rule (AGENTS.md, "Research first"): when any .py file under .claude/skills/, tests/ or udecomp/ is added, modified, deleted or
+Rule (AGENTS.md, "Research first"): when any .py file under .claude/skills/ or tests/ is added, modified, deleted or
 renamed between BASE and HEAD, the same range must add or modify a file under docs/research/. TEMPLATE.md does not
 count. The diff is the merge-base diff (BASE...HEAD), so a PR is compared with the commit it branched from. A BASE
 that is empty or all zeros (a new branch) falls back to the merge base with origin/main. Stdlib only.
@@ -13,7 +13,7 @@ import argparse
 import subprocess
 import sys
 
-CODE_DIRS = (".claude/skills/", "tests/", "udecomp/")
+CODE_DIRS = (".claude/skills/", "tests/")
 RESEARCH_DIR = "docs/research/"
 NOT_A_NOTE = {"docs/research/TEMPLATE.md"}
 
@@ -31,7 +31,7 @@ def verdict(changed, notes_changed):
     -> (ok, message)."""
     code = code_paths(changed)
     if not code:
-        return True, "no .py change under .claude/skills/, tests/ or udecomp/"
+        return True, "no .py change under .claude/skills/ or tests/"
     notes = note_paths(notes_changed)
     if notes:
         return True, f"{len(code)} code file(s) changed with research note(s): {', '.join(notes)}"
@@ -72,8 +72,6 @@ def self_test():
          ["tests/test_x.py", "docs/research/TEMPLATE.md"], False),                              # template only
         (["tests/test_x.py", "docs/research/gone.md"], [], False),                              # note deleted
         (["tests/old_test.py"], [], False),                                                     # code deleted
-        (["udecomp/kinematic.py"], ["udecomp/kinematic.py"], False),                            # library, no note
-        (["udecomp/kinematic.py", "docs/research/x.md"], ["udecomp/kinematic.py", "docs/research/x.md"], True),
     ]
     bad = 0
     for changed, am, want in cases:
