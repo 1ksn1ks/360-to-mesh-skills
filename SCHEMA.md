@@ -35,7 +35,7 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Page formats
 
-- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `detail` column (`low` = default game-ready building, `high` = hero / close-up building; empty = the factory's default, see `360-staged-modelling`) and an optional `scene_type` column (`exterior`, `interior`, `mixed`, `mixed/needs-review`; empty = exterior). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. A repair that repeats the same failure, or spends `max_attempts`, uses the reason `needs-human` (`NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`). Rows with `photos` = 0 can never be DONE and are skipped by the factory. An interior or mixed row that has left `todo` needs `wiki/<id>/scale.json` (a recorded tape or known size, not GPS).
+- **index.md** — one markdown table. Columns: `| # | id | name | kind | quality | photos | status |`, plus an optional `scene_type` column (`exterior`, `interior`, `mixed`, `mixed/needs-review`; empty = exterior). Status values: `todo`, `IN PROGRESS`, `RUNNING (W0 <ISO time>)`, `PASS2 (...)`, `DONE`, `NEEDS_REVIEW <reason>`, `SKIP <reason>`. A repair that repeats the same failure, or spends `max_attempts`, uses the reason `needs-human` (`NEEDS_REVIEW needs-human repeat …` or `NEEDS_REVIEW needs-human budget …`). Rows with `photos` = 0 can never be DONE and are skipped by the factory. An interior or mixed row that has left `todo` needs `wiki/<id>/scale.json` (a recorded tape or known size, not GPS).
 - **log.md** — append-only. Each entry starts `## [YYYY-MM-DD] <op> | <id> | <title>` so `grep "^## \[" log.md | tail -5` gives the recent history.
 - **materials.md** — one table: material, measured RGB/hex, how measured (median of whole-area averages over the 5 best-aligned close photos), metallic, roughness, owner-confirmed? (owner-confirmed colours override measurements).
 - **neighbors.md** — every structure on site with id, rough position, height, and which others it touches. Check it before treating a lower adjacent roof as an extension.
@@ -77,20 +77,6 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 | `visual_judge_min_frames` | `3` | fewer aligned frames than this fails before any request |
 | `visual_judge_seed` | `0` | sent with temperature 0; a server that rejects `seed` is retried once without it |
 | `max_attempts` | `3` | build + repair attempts per building (top-level config, not under `gate`). The same part + SAW twice in a row stops earlier. Both stops are `needs-human` |
-
-The same endpoint can stay busy between gate calls. Top-level `"judge_gpu"` (off unless `"enabled": true`):
-
-| Field | Default | Meaning |
-|---|---|---|
-| `enabled` | `false` | run the judge-card loop (scout, photo tag, re-audit) while the factory runs |
-| `scout` / `photo_tag` / `reaudit` | `true` | turn one tier off without stopping the others |
-| `url` | `""` | vision endpoint; empty uses `gate.visual_judge_url` |
-| `model` / `timeout` | gate's model / `120` | sent with the scout, photo and re-audit prompts |
-| `slot_dir` | `factory_logs/vlm_slot` | cross-process queue; the gate is priority 0 |
-| `frames_path` | `raw/frames.json` | original cameras and frames (read only) |
-| `photo_index_path` | `raw/photo_index.json` | read only, to know which original frame shows which building |
-
-Scout and photo-tag walk the queue in the order workers claim buildings (nearest next first). Re-audit walks saved buildings oldest `.blend` first. Derived files go under `wiki/<id>/` (`opening_dets.json`, `opening_index.json`, `openings.json`, `facade.json`, `photo_index.json`, `best_frames.json`). `raw/` is not modified. Re-audit failures are `wiki/reaudit_queue.md` and a `NEEDS_REVIEW reaudit` cell.
 
 The repair note and the part locks are the loop from [@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922). `FAILURE.md` is rewritten on every miss and removed when the gate passes. `repair_state.json` keeps the history and the locked fingerprints. The gate report's `passed_objects` (`{object: [check, ...]}`) is the only source of locks: an object is frozen when a check in `repair.lock_checks` names it and no blocking failure implicates it; `advisory_checks` lists checks whose results never touch locks. Unlock a passed part with `factory_runner.py --unlock <building dir> [--part OBJECT]`.
 

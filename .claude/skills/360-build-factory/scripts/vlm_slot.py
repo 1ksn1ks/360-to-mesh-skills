@@ -1,22 +1,12 @@
 #!/usr/bin/env python3
-"""vlm_slot.py - one in-flight request to the shared vision endpoint, highest priority first.
+"""vlm_slot.py - one in-flight request to a shared vision endpoint, lowest priority number first.
 
-The factory's small judge card serves several jobs and only one generation at a time.
-Priorities (lower number runs first):
+Used by the gate's --vlm-slot-dir, for gates that share one judge card at the same time. The gate asks at priority 0.
+A caller with a higher number writes its ticket, then takes the holder only when no better ticket exists. When a better
+ticket appears during its request, the client shuts the socket down, so a server that cancels on disconnect (llama.cpp's
+server) can free the card. This does not change what the judge asks or how a verdict is scored.
 
-    0  judge     the artifact gate (always)
-    1  scout     facade openings on original frames
-    2  photo     which parts each original frame shows
-    3  reaudit   rolling re-judge of saved buildings
-
-A lower tier writes its ticket, then takes the holder only when no better ticket exists.
-When a better ticket appears during a request, the client shuts the socket down so a server
-that cancels on disconnect (llama.cpp's server drops the slot when the HTTP connection
-closes) can free the card. The judge then sends. This does not change what the judge asks
-or how a verdict is scored.
-
-Cross-process: tickets and the holder are files, so a worker's artifact_gate.py and the
-runner's scout thread share one queue. Python 3.8+, stdlib only.
+Cross-process: tickets and the holder are files. Python 3.8+, stdlib only.
 """
 import contextlib
 import json
@@ -28,7 +18,6 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-JUDGE, SCOUT, PHOTO, REAUDIT = 0, 1, 2, 3
 STALE_SEC = 300.0
 
 
@@ -215,13 +204,6 @@ def hold(directory, priority):
         yield Hold(slot, token, priority)
     finally:
         slot.leave(token)
-
-
-def higher_waiting(directory, priority):
-    """True when a better-priority ticket is already waiting. Does not take the holder."""
-    slot = Slot(directory)
-    slot.reap()
-    return slot.better(priority)
 
 
 def call(directory, priority, fn):

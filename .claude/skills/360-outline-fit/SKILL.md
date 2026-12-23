@@ -19,7 +19,7 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 |---|---|---|
 | [`ground.py`](scripts/ground.py) | local ground plane from the **densest** height per cell (robust plane) → `ground.json` | numpy |
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
-| [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
+| [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
 | [`thin_width.py`](scripts/thin_width.py) | metric width of a thin part from photo profiles, with `pin_width` (section 4b) | numpy, scipy, opencv |
 | [`curves.py`](scripts/curves.py) | circles, arches and outlines of turned shapes for a model's curved edges (section 4b) | numpy |
@@ -88,7 +88,7 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
   - `--sil-legacy --tag X --eval-only` re-scores with the pre-009 silhouette, for comparison only.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
-- **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`view_budget.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget. `line_edges.py` audits the same budget and records `views_total` ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
+- **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`view_budget.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
 - **Pass threshold, per frame: edge error ≤ 4 px AND silhouette IoU ≥ 0.9.**
 - **Whole model: the photo lines must prefer this position.** On tiles, planks or leaves some photo edge is always within 4 px, so a
   small distance alone proves nothing. `pf_fit.py` also scores copies of the model moved 8–24 px aside along its own edge
@@ -117,7 +117,7 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - Fit only this part, on the proof frames:
   `pf_fit.py --model <part>.py --frames raw/frames.json --points raw/reconstruction/points.ply --ground ground.json
    --out-dir work/planefit/<id>/<part> --only-frames <proof frames> --parts <part> --active <part params>
-   --radii 20,12,7,5,4 --push-blender`
+   --radii 20,12,7,5,4`
 - Then score on frames the fit did NOT use (held-out), with the tag, so `metrics.json` keeps the proof result:
   `pf_fit.py ... --out-dir work/planefit/<id>/<part> --eval-only --tag heldout --only-frames <held_out frames>`
   writes `metrics_heldout.json`. Re-score both after every refit and every `.blend` save.
@@ -163,7 +163,7 @@ def view_edges(P, C, f):                               # the outline of a round 
 ## 5. Critic pass (after the numbers pass)
 Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.
 
-Every photo-matched view draws an edge overlay on the right panel: the filled silhouette stays, **red** is model edges (boundary and creases, hidden lines removed), **cyan** is photo lines, **magenta** is unexplained. The log line for each view says whether the overlay was drawn and the three counts. Photo lines are LIMAP 3D tracks seen in at least two views when `raw/reconstruction/limap_lines.json` (or `.txt`) exists; otherwise straight photo lines (OpenCV's LineSegmentDetector at 0.10 m per pixel, broken pieces joined) that at least 4 camera positions show at the same place in 3D. They are looked for in and around the model, so a missing wing, tower or storey shows up; a neighbour that stands apart does not count. Lines on the ground (paths, the object's own shadow), on a model face (tile courses, siding, a shadow on a wall) or within 0.3 m of a parallel edge (a gutter) are not magenta. A line counts only when it is at least `max(1 m, 10% of the longest side)` and at least `max(0.3 m, 2·GSD)` from the model, and not a 4 px misalignment. **`line check not tested`** = the photos show too few lines (under 45 % of the model's own edges, or fewer than 4 camera positions): a missing part could stay unseen. That is not a pass; look at the critic sheets yourself. No camera, no photo or no overlay image is a hard fail: `no edge overlay`. `edge_gate_mode` `warn` (the factory default) records magenta lines; `block` fails the gate. A building made of several volumes is modelled as several volumes.
+The right panel shows the filled silhouette with the model's visible edges in **red**; an edge behind a face of the model is not drawn. No check compares the photo's lines with the model, so look for them yourself: a long photo edge without a red line beside it is a missing part (a wing, a storey, a step in the roof) unless it is a shadow, a stain or another object. A frame whose photo cannot be read, or that does not show the model, is named and the tool exits 1. An object made of several volumes is modelled as several volumes.
 
 ## 6. Hand off
 Update `HANDOFF.md`: locked parameters and why, current outline file, exact next step (`360-metric-grid`). Save sections, fit and critic images in `qa/`.

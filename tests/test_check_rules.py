@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Inside-out faces, check disagreement, exemptions.
+"""Inside-out faces, unseen walls, exemptions.
 
     python tests/test_check_rules.py [--blender /path/to/blender]
 
 No Blender: splat_check fails a wall whose real cloud lies 2 m in front of it (cloud on its normal line) but lists
-a wall the capture never saw (cloud only on the roof and the ground) as unconfirmed, not failed; check_agreement
-lists every building where the form rules and splat_check disagree, names the wrong check for a known-good building,
-and the check that caught a known-bad one; exit 1 when any disagree. With --blender: mesh_check names a closed mesh
-with inward faces (inside_out) and passes it once save_new has saved it (normals turned outward); exempt.py writes a
-logic_exempt property into a new version, mesh_check prints it as EXEMPT and the gate lists it as a warning.
+a wall the capture never saw (cloud only on the roof and the ground) as unconfirmed, not failed. With --blender:
+mesh_check names a closed mesh with inward faces (inside_out) and passes it once save_new has saved it (normals turned
+outward); exempt.py writes a logic_exempt property into a new version, mesh_check prints it as EXEMPT and the gate lists
+it as a warning.
 """
-import json
 import subprocess
 import sys
 import tempfile
@@ -23,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SK = ROOT / ".claude" / "skills"
 sys.path.insert(0, str(SK / "360-scene-merge" / "scripts"))
 sys.path.insert(0, str(SK / "360-build-factory" / "scripts"))
-import check_agreement as ca  # noqa: E402
 import splat_check as sc  # noqa: E402
 
 BLENDER = None
@@ -52,44 +49,6 @@ def test_splat_unseen_is_unconfirmed_misplaced_fails():
             assert r["unconfirmed"] and "unseen" in r["unconfirmed"][0], r
         r = sc.check_building(cKDTree(loc), loc, pts, parts=parts, normals=None, min_near=0.0, max_median=9)
         assert any("part b_wall" in f for f in r["flags"]), (name, "without normals every far part fails")
-
-
-def test_agreement_lists_and_names():
-    rules = {"G1": {"ok": True}, "G2": {"ok": True}, "B1": {"ok": False, "failures": ["level x3"]},
-             "B2": {"ok": False}, "U1": {"ok": True}}
-    splat = {"buildings": {"G1": {"ok": True}, "G2": {"ok": False, "flags": ["part w far"]},
-                           "B1": {"ok": True}, "B2": {"ok": False}, "U1": {"ok": False, "flags": ["median"]}}}
-    rows = {r["id"]: r for r in ca.compare(rules, splat, {"G1": "good", "G2": "good", "B1": "bad", "B2": "bad"})}
-    assert set(rows) == {"G2", "B1", "U1"}, rows
-    assert rows["G2"]["wrong_check"] == "splat_check"
-    assert rows["B1"]["caught_by"] == "rules" and rows["B1"]["blind"] == "splat_check"
-    assert "label" not in rows["U1"] and rows["U1"]["kind"] == "rules_pass_splat_fail"
-    with tempfile.TemporaryDirectory() as d:
-        a, b = Path(d, "r.json"), Path(d, "s.json")
-        a.write_text(json.dumps(rules))
-        b.write_text(json.dumps(splat))
-        assert ca.main(["--rules", str(a), "--splat", str(b)]) == 1                 # never silent
-        a.write_text(json.dumps({"G1": {"ok": True}}))
-        assert ca.main(["--rules", str(a), "--splat", str(b)]) == 0
-
-
-def test_regress_verdicts():
-    import regress
-    base = {"rule_failures": [], "inside_out": [], "exempted": [], "card_failures": []}
-    rows = {"G1": dict(base), "G2": dict(base, card_failures=["G2_v1: pitch 40, card 30"]),
-            "G3": dict(base, card_failures=["off"]), "B1": dict(base, rule_failures=["level: leans"]),
-            "B2": dict(base, inside_out=["B2_wall: 3 inward faces"])}
-    cards = {"G1": {"parts": [{"kit": "building.gable"}]}, "G2": {"parts": [{"kit": "building.gable"}]},
-             "G3": {"parts": [{"kit": "building.shed"}], "needs_review": ["thin cloud"]}}
-    splat = {"buildings": {"G1": {"ok": True}, "G2": {"ok": True}, "G3": {"ok": True}, "B1": {"ok": True},
-                           "B2": {"ok": True}}}
-    table, agree, summ = regress.verdicts(rows, cards, splat, {"G1": "good", "G3": "good", "B1": "bad", "B2": "bad"})
-    assert table["G1"]["ok"] and not table["G2"]["ok"], table
-    assert table["G3"]["ok"] and table["G3"]["card_ok"] is None                    # a flagged card cannot judge
-    assert not table["B1"]["ok"] and not table["B2"]["ok"]                          # inside-out faces fail the form
-    assert summ["known_good_pass"] == ["G1", "G3"] and summ["known_bad_fail"] == ["B1", "B2"], summ
-    text = regress.render(table, agree, summ)
-    assert "FAILING: B1,B2,G2" in text and "known-good passing 2/2" in text, text
 
 
 BUILD = r'''

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Support contact: parts are seated on what holds them up, and a gap fails.
+"""Heights by construction, photo coverage, two-photo evidence, and parts that hang free.
 
 No Blender. Run: python tests/test_support.py
-Research note: docs/research/contact-by-construction.md
+Research notes: docs/research/contact-by-construction.md, docs/research/repo-cleanup.md (section 5)
 Known-bad index: tests/known_bad/README.md
 """
 import json
@@ -46,18 +46,6 @@ def part(name, verts, polys, **props):
 
 def place(verts, cx, cy, z0):
     return [(x + cx, y + cy, z + z0) for x, y, z in verts]
-
-
-def prism(profile, x0, x1):
-    n = len(profile)
-    v = [(x, y, z) for x in (x0, x1) for y, z in profile]
-    f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
-    f += [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
-    return v, f
-
-
-def flat_dem(z, n=8):
-    return support.Terrain({"x0": -20.0, "y0": -20.0, "G": 1.0, "dem": np.full((n, n), float(z))}, [])
 
 
 def sloped_dem():
@@ -114,176 +102,18 @@ def test_formulas():
     check("z" in support.absolute_keys({"z": 1, "cx": 0}), "an absolute z is rejected")
 
 
-def test_example_profile():
-    """The synthetic house: underside at the wall line equals the eave, ridge equals 4.6."""
-    ox, oy = 10.0, 5.0
-    k = (4.6 - 3.0) / 2.5
-    pitch = math.degrees(math.atan(k))
-    ze = support.eave_z(3.0, 0.30, pitch)
-    th = 0.15 / math.cos(math.atan(k))
-    poly = [(-2.8, ze), (0.0, 4.6), (2.8, ze), (2.8, ze + th), (0.0, 4.6 + th), (-2.8, ze + th)]
-    rv, rf = prism(poly, -4.3, 4.3)
-    wv, wf = box(-4.0, 4.0, -2.5, 2.5, 0.0, 3.0)
-    gv, gf = prism([(-2.5, 3.0), (2.5, 3.0), (0.0, 4.6)], -4.0, -3.75)
-    parts = [part("B01_walls", place(wv, ox, oy, 0), wf),
-             part("B01_gables", place(gv, ox, oy, 0), gf),
-             part("B01_roof", place(rv, ox, oy, 0), rf),
-             part("Site_ground", *box(-15, 15, -12, 12, -0.2, 0.0))]
-    fails = support.contact_failures(parts, None, "b01", support.TOL_M)
-    check(not fails, "example profile has no gap ({})".format(fails))
-    raised = part("B01_roof", [(x, y, z + 0.2) for x, y, z in place(rv, ox, oy, 0)], rf)
-    fails = support.contact_failures([parts[0], parts[1], raised], None, "b01", support.TOL_M)
-    check(has(fails, "gap", "B01_roof", "B01_walls"), "a roof 0.2 m up fails even where a sample still meets ({})".format(fails))
-    tiny = part("B01_roof", [(x, y, z + 0.01) for x, y, z in place(rv, ox, oy, 0)], rf)
-    fails = support.contact_failures([parts[0], parts[1], tiny], None, "b01", support.TOL_M)
-    check(not fails, "1 cm of clearance passes ({})".format(fails))
-
-
-def test_slab_relations():
-    wall = part("B01_walls", *box(-2, 2, -1, 1, 0, 3))
-    sunk = part("B01_roof", *box(-2.2, 2.2, -1.2, 1.2, 2.8, 3.2))
-    fails = support.contact_failures([wall, sunk], None, None, support.TOL_M)
-    check(has(fails, "overlap"), "a support top inside the slab is an overlap ({})".format(fails))
-    below = part("B01_roof", *box(-2.2, 2.2, -1.2, 1.2, 2.4, 2.7))
-    fails = support.contact_failures([wall, below], None, None, support.TOL_M)
-    check(has(fails, "gap"), "a roof entirely below the wall is a gap ({})".format(fails))
-
-
 def test_terrain_seat():
-    terrain = sloped_dem()
-    cx, cy, length, width, wall_h, pitch, over = 10.0, 10.0, 4.0, 2.0, 3.0, 30.0, 0.3
-    hl, hw = length / 2.0, width / 2.0
-    bases = support.seat_bases(support.footprint_xy(cx, cy, length, width, 0), terrain, "b01")
+    """The kit seats a gabled wall on a slope: its four lowest corners are the terrain, its plate is level."""
+    terrain, cx, cy = sloped_dem(), 10.0, 10.0
+    bases = support.seat_bases(support.footprint_xy(cx, cy, 4.0, 2.0, 0), terrain, "b01")
     check(bases is not None and max(bases) - min(bases) > support.TOL_M, "the slope is sampled under the footprint")
     z0 = min(bases)
-    local = [b - z0 for b in bases]
-    plate = support.plate_z(bases, wall_h) - z0
-    ze = support.eave_z(plate, over, pitch)
-    zr = support.ridge_z(plate, hw, pitch)
-    th = 0.12 / math.cos(math.radians(pitch))
-    wy = hw + over
-    wv, wf = support.seated_gable(hl, hw, local, plate, zr)
-    rv, rf = prism([(-wy, ze), (0.0, zr), (wy, ze), (wy, ze + th), (0.0, zr + th), (-wy, ze + th)],
-                   -(hl + 0.25), hl + 0.25)
-    walls = part("B01_walls", place(wv, cx, cy, z0), wf)
-    roof = part("B01_roof", place(rv, cx, cy, z0), rf)
-    bot = min(walls["verts"], key=lambda p: p[2])
-    check(abs(bot[2] - terrain.height(bot[0], bot[1], "b01")) < 1e-6, "the lowest wall corner sits on the terrain")
-    fails = support.contact_failures([walls, roof], terrain, "b01", support.TOL_M)
-    check(not fails, "seated walls and roof meet on a slope ({})".format(fails))
-    px, py = cx, cy - hw
-    pb, pt = support.post_span(px, py, terrain, z0 + plate, "b01")
-    post = part("B01_post", *support.box_mesh(px - 0.01, px + 0.01, py - 0.01, py + 0.01, pb, pt))
-    fails = support.contact_failures([walls, roof, post], terrain, "b01", support.TOL_M)
-    check(not fails, "a post from the terrain to the plate meets the roof ({})".format(fails))
-    raised = part("B01_walls", [(x, y, z + 0.4) for x, y, z in walls["verts"]], wf)
-    fails = support.contact_failures([raised, roof], terrain, "b01", support.TOL_M)
-    check(has(fails, "gap", "terrain"), "a base above the terrain fails ({})".format(fails))
-    buried = part("B01_walls", [(x, y, z - 0.4) for x, y, z in walls["verts"]], wf)
-    fails = support.contact_failures([buried], terrain, "b01", support.TOL_M)
-    check(has(fails, "overlap", "terrain"), "a buried base fails ({})".format(fails))
-    outside = part("B01_walls", *box(80, 84, 80, 82, 0, 3))
-    fails = support.contact_failures([outside], terrain, "b01", support.TOL_M)
-    check(has(fails, "no terrain under"), "no height under a part fails ({})".format(fails))
-    try:
-        support.post_span(80, 80, terrain, 3, "b01")
-        check(False, "a post with no terrain raises")
-    except ValueError as exc:
-        check("no terrain under post" in str(exc), "a post with no terrain raises")
-    try:
-        support.post_span(cx, cy, terrain, 0.0, "b01")
-        check(False, "a post top under the terrain raises")
-    except ValueError as exc:
-        check("below the terrain" in str(exc), "a post top under the terrain raises")
-
-
-def test_float_pattern():
-    """Walls and a post 0.4 m up, roof another 0.2 m up. One corner still touches. Both gaps fail."""
-    terrain = flat_dem(0.0, 30)
-    wall_v = [(-2, -1, 0.4), (2, -1, 0.4), (2, 1, 0.4), (-2, 1, 0.0),
-              (-2, -1, 3.4), (2, -1, 3.4), (2, 1, 3.4), (-2, 1, 3.4)]
-    wall_f = [(0, 1, 2), (0, 2, 3), (4, 5, 6, 7), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
-    high = box(-2, 2, -1, 0.5, 3.6, 3.8)
-    touch = ([-2, 1, 3.4], [-2.2, 1, 3.4], [-2, 1.2, 3.4])
-    roof_v = list(high[0]) + list(touch)
-    roof_f = list(high[1]) + [(8, 9, 10)]
-    post = part("B01_post", *support.box_mesh(-0.05, 0.05, -0.05, 0.05, 0.4, 3.4))
-    parts = [part("B01_walls", wall_v, wall_f), part("B01_roof", roof_v, roof_f), post,
-             part("Site_ground", *box(-8, 8, -8, 8, -0.2, 0.0))]
-    fails = support.contact_failures(parts, terrain, "b01", support.TOL_M)
-    check(has(fails, "gap", "terrain", "B01_walls"), "a base gap fails when one corner still touches ({})".format(fails))
-    check(has(fails, "gap", "B01_roof"), "the eave gap fails on its own ({})".format(fails))
-    check(not has(fails, "Site_ground"), "the ground mesh is not a base")
-    check(not support.sits_on_terrain("B01_gables"), "a gable is not a terrain base")
-    check(support.bears_on_roof("B01_gables"), "a gable bears on the roof")
-    check(support.sits_on_terrain("B01_walls") and support.bears_on_roof("B01_walls"), "walls do both")
-    check(support.sits_on_terrain("B01_posts") and support.bears_on_roof("B01_posts"), "posts do both")
-    check(not support.is_base("Site_ground") and not support.bears_on_roof("Site_ground"), "site ground is neither")
-    check(support.sits_on_terrain("Yard_fence") and not support.bears_on_roof("Yard_fence"), "a fence is ground only")
-    check(support.sits_on_terrain("Yard_pole") and not support.bears_on_roof("Yard_pole"), "a pole is ground only")
-
-
-def test_seated_gable_ridge_is_not_a_base_gap():
-    """A seated gable passes. Its ridge is not a terrain gap.
-
-    Research: docs/research/support-contact-fix.md
-    The 0.20 m lift is the raise that already fails a roof, four times TOL_M.
-    """
-    terrain = sloped_dem()
-    cx, cy, length, width, wall_h, pitch = 10.0, 10.0, 4.0, 2.0, 3.0, 30.0
-    hl, hw = length / 2.0, width / 2.0
-    bases = support.seat_bases(support.footprint_xy(cx, cy, length, width, 0), terrain, "b01")
-    z0 = min(bases)
-    local = [b - z0 for b in bases]
-    plate = support.plate_z(bases, wall_h) - z0
-    ridge = support.ridge_z(plate, hw, pitch)
-    wv, wf = support.seated_gable(hl, hw, local, plate, ridge)
-    walls = part("B01_walls", place(wv, cx, cy, z0), wf)
-    samples = support.bottom_samples(walls["verts"], walls["polys"])
-    check(len(samples) >= 4, "the underside has a sample at each base corner ({})".format(len(samples)))
-    for x, y, z in samples:
-        ground = terrain.height(x, y, "b01")
-        check(ground is not None and abs(z - ground) <= support.TOL_M,
-              "underside at ({:.2f}, {:.2f}) is the base ({:.3f} vs {:.3f})".format(
-                  x, y, z, -1.0 if ground is None else ground))
-    fails = support.contact_failures([walls], terrain, "b01", support.TOL_M)
-    check(not fails, "a seated gable has no terrain gap from its ridge ({})".format(fails))
-    check(not has(fails, "4.38"), "a seated gable does not report a 4.38 m gap ({})".format(fails))
-    lifted = part("B01_walls", [(x, y, z + 0.20) for x, y, z in walls["verts"]], wf)
-    fails = support.contact_failures([lifted], terrain, "b01", support.TOL_M)
-    check(has(fails, "gap", "terrain", "0.20"),
-          "the same gable lifted 0.20 m fails that lift ({})".format(fails))
-    check(not has(fails, "4.38"), "the lift is not reported as a 4.38 m ridge gap ({})".format(fails))
-
-
-def test_base_clear_of_its_support():
-    """A whole base 0.20 m above the terrain fails. 0.20 m is four times TOL_M.
-
-    Research: docs/research/support-contact-fix.md
-    """
-    terrain = flat_dem(0.0, 30)
-    raised = part("B01_walls", *box(-2, 2, -1, 1, 0.20, 3.0))
-    fails = support.contact_failures([raised], terrain, "b01", support.TOL_M)
-    check(has(fails, "gap", "terrain", "B01_walls", "0.20"),
-          "a base 0.20 m above its support fails ({})".format(fails))
-    check(not has(fails, "3.00"), "the gap is the underside, not the top of the part ({})".format(fails))
-
-
-def test_families_and_fence():
-    terrain = flat_dem(0.0, 80)
-    annex = part("B01_annex_walls", *box(6, 9, -1, 1, 0, 2.5))
-    main_w = part("B01_walls", *box(-2, 2, -1, 1, 0, 3))
-    main_r = part("B01_roof", *box(-2.4, 2.4, -1.4, 1.4, 3.0, 3.2))
-    fails = support.contact_failures([annex, main_w, main_r], terrain, None, support.TOL_M)
-    check(not fails, "an annex under the main roof, with no annex roof, is not a support gap ({})".format(fails))
-    fence = part("Yard_fence", *box(20, 24, 0, 0.2, 0, 1.2))
-    pole = part("Yard_pole", *support.box_mesh(25, 25.15, 1, 1.15, 0, 4))
-    fails = support.contact_failures([fence, pole, main_r], terrain, None, support.TOL_M)
-    check(not fails, "a fence and a pole do not have to meet a roof that misses them ({})".format(fails))
-    floating = part("B01_walls", *box(0, 1, 0, 1, 0.4, 3), logic_exempt="support: the photos show it")
-    fails, exempted, _notes = support.check_mesh([floating], terrain=terrain)
-    check(not fails and exempted and exempted[0]["reason"].startswith("the photos"),
-          "a support exemption skips the part ({}, {})".format(fails, exempted))
+    plate = support.plate_z(bases, 3.0) - z0
+    verts, _faces = support.seated_gable(2.0, 1.0, [b - z0 for b in bases], plate, support.ridge_z(plate, 1.0, 30.0))
+    verts = place(verts, cx, cy, z0)
+    off = max(abs(z - terrain.height(x, y, "b01")) for x, y, z in verts[:4])
+    check(off < 1e-6, "the lowest wall corners sit on the terrain ({:.6f} m off)".format(off))
+    check(max(abs(z - z0 - plate) for _x, _y, z in verts[4:8]) < 1e-9, "the plate is level")
 
 
 def test_cover_and_near():
@@ -295,20 +125,18 @@ def test_cover_and_near():
     ground = part("Site_ground", *box(-6, 6, -6, 6, 0.5, 0.6))
     terrace = np.array([[3.2, 0.0, 0.7]] * 40)
     frame = topdown()
-    fails, _ex, notes = support.check_mesh([wall, ground], terrain=None, frames=[frame], points=terrace,
-                                           footprint=(-6, -6, 6, 6))
+    fails, notes = support.check_mesh([wall, ground], frames=[frame], points=terrace, footprint=(-6, -6, 6, 6))
     check(not any("not covered" in f for f in fails),
           "points on the ground mesh are not unexplained structure ({}, {})".format(fails, notes))
     wing = np.array([(x, y, 3.0) for x in np.linspace(6.0, 14.0, 16) for y in np.linspace(-3.0, 3.0, 10)])
-    fails, _ex, _notes = support.check_mesh(
-        [wall], terrain=None, frames=[frame], points=wing, footprint=(-3, -4, 15, 4))
+    fails, _notes = support.check_mesh([wall], frames=[frame], points=wing, footprint=(-3, -4, 15, 4))
     check(has(fails, "photo structure not covered"), "a wing in the photos that the model misses fails ({})".format(fails))
     fringe = np.array([[2.16, y, 1.5] for y in np.linspace(-1, 1, 40)])
-    fails, _ex, _notes = support.check_mesh([wall], terrain=None, frames=[frame], points=fringe)
+    fails, _notes = support.check_mesh([wall], frames=[frame], points=fringe)
     check(not any("not covered" in f for f in fails), "a 0.16 m fringe is within 0.5 m ({})".format(fails))
     on_wall = np.array([[0.0, -2.0, 2.0]] * 40)
     low = np.array([[0.0, 0.0, 0.0]] * 40)
-    fails, _ex, _notes = support.check_mesh([wall], terrain=None, frames=[frame], points=np.vstack([on_wall, low]))
+    fails, _notes = support.check_mesh([wall], frames=[frame], points=np.vstack([on_wall, low]))
     check(not any("not covered" in f for f in fails), "ground-height points are not unexplained ({})".format(fails))
 
 
@@ -341,10 +169,10 @@ def test_evidence():
     fails = support.evidence_failures([door], [frame, frame2], doors, {})
     check(not has(fails, "open front"), "a closed door overlapping a door box does not fail ({})".format(fails))
     gutter = part("B01_gutter", *box(-1, 1, -0.2, 0, 2.5, 2.7))
-    fails, _ex, _notes = support.check_mesh([gutter, window], evidence=True)
+    fails, _notes = support.check_mesh([gutter, window], evidence=True)
     check(has(fails, "B01_windows", "0 photo"), "no openings file fails a window closed ({})".format(fails))
     check(not has(fails, "B01_gutter"), "a gutter is not evidence-gated ({})".format(fails))
-    fails, _ex, _notes = support.check_mesh([window], evidence=False)
+    fails, _notes = support.check_mesh([window], evidence=False)
     check(not fails, "evidence off produces no evidence failure ({})".format(fails))
 
 
@@ -366,16 +194,14 @@ def test_factory_and_paths():
     check("--evidence" not in cmd({}), "no mesh check means no evidence flag")
     bare = mesh_check.parse(["blender", "-b", "a.blend", "--python", "mesh_check.py"])
     check(bare["support"] is False and bare["evidence"] is False, "a direct mesh_check does not turn support on")
-    flagged = mesh_check.parse(["blender", "--", "--support", "--dem", "d.npz", "--evidence", "--support-tol", "0.05"])
-    check(flagged["support"] and flagged["dem"] == "d.npz" and flagged["evidence"] and flagged["support_tol"] == 0.05,
-          "the support flags parse")
+    flagged = mesh_check.parse(["blender", "--", "--support", "--frames", "f.json", "--evidence"])
+    check(flagged["support"] and flagged["frames"] == "f.json" and flagged["evidence"], "the support flags parse")
     tmp = tempfile.mkdtemp()
     bdir = os.path.join(tmp, "wiki", "b01")
     os.makedirs(os.path.join(bdir, "scripts"))
     os.makedirs(os.path.join(tmp, "wiki", "scripts"))
-    os.makedirs(os.path.join(tmp, "terrain"))
     os.makedirs(os.path.join(tmp, "raw", "reconstruction"))
-    for path in (os.path.join(tmp, "terrain", "dem.npz"), os.path.join(tmp, "raw", "frames.json"),
+    for path in (os.path.join(tmp, "raw", "frames.json"),
                  os.path.join(tmp, "raw", "reconstruction", "points.npz"), os.path.join(tmp, "raw", "photo_index.json"),
                  os.path.join(bdir, "scripts", "opening_dets.json"), os.path.join(tmp, "wiki", "scripts", "opening_dets.json")):
         open(path, "wb").close()
@@ -383,8 +209,8 @@ def test_factory_and_paths():
     check(found["openings"] and os.path.basename(os.path.dirname(str(found["openings"]))) == "scripts"
           and str(found["openings"]).startswith(bdir), "openings come from the building folder, not its parent")
     tail = artifact_gate.mesh_check_tail(bdir, support=True, evidence=False)
-    check("--support" in tail and "--dem" in tail and "--frames" in tail and "--points" in tail
-          and "--evidence" not in tail and "--openings" not in tail, "support discovers the terrain and the cameras")
+    check("--support" in tail and "--frames" in tail and "--points" in tail
+          and "--evidence" not in tail and "--openings" not in tail, "support discovers the cameras and the cloud")
     tail = artifact_gate.mesh_check_tail(bdir, support=True, evidence=True)
     check("--evidence" in tail and "--openings" in tail and "--index" in tail, "evidence adds the opening files")
 
@@ -417,55 +243,28 @@ def wall_with_opening(depth, x0=-0.5, x1=0.5, z0=1.0, z1=2.0):
     return v, f
 
 
-def test_opening_pockets_are_not_roof_gaps():
-    """Known-good: a pocket head or a through opening below the plate is not a roof gap. Known-bad: a real gap fails."""
-    roof = part("B01_roof", *box(-3.4, 3.4, -0.4, 0.7, 3.0, 3.2))
-    pocket = part("B01_walls", *wall_with_opening(0.15))
-    old = [z for x, y, z in support.envelope(pocket["verts"], "max") if abs(x + 0.5) < 1e-9]
-    check(old and max(old) == 2.0, "the old vertex envelope read the pocket head (2.0) as the wall top ({})".format(old))
-    tops = {round(z, 3) for x, y, z in support.top_samples(pocket["verts"], pocket["polys"])}
-    check(tops == {3.0}, "top samples are the wall's top face only ({})".format(sorted(tops)))
-    fails = support.contact_failures([pocket, roof], None, "b01", support.TOL_M)
-    check(not fails, "a recessed pocket under a seated roof is not a gap ({})".format(fails))
-    through = part("B01_walls", *wall_with_opening(T_WALL))
-    fails = support.contact_failures([through, roof], None, "b01", support.TOL_M)
-    check(not fails, "a through opening under a seated roof is not a gap ({})".format(fails))
-    low = part("B01_walls", *box(-3, 3, 0, T_WALL, 0, 2.7))
-    fails = support.contact_failures([low, roof], None, "b01", support.TOL_M)
-    check(has(fails, "gap 0.30", "B01_roof", "B01_walls"), "a wall top 0.30 m under the roof still fails ({})".format(fails))
-    lifted = part("B01_roof", *box(-3.4, 3.4, -0.4, 0.7, 3.3, 3.5))
-    fails = support.contact_failures([pocket, lifted], None, "b01", support.TOL_M)
-    check(has(fails, "gap 0.30"), "a pocket wall under a roof raised 0.30 m still fails ({})".format(fails))
-
-
 def test_waiver_scope():
-    """A support waiver skips only the contact test; on a detail it is invalid. Known-bad: the old waiver dropped
-    the walls from the photo cover and skipped the two-photo rule."""
+    """The contact test is gone, so a support waiver on a wall is only a note. On a detail it is invalid. Known-bad: the
+    old waiver dropped the walls from the photo cover and skipped the two-photo rule."""
     walls = part("B01_walls", *box(-2, 2, -2, 2, 0, 3), logic_exempt="support: pocket heads read as gaps")
     roof = part("B01_roof", *box(-2.2, 2.2, -2.2, 2.2, 3.0, 3.2))
     door = part("B01_door", *box(-0.5, 0.5, -2.05, -2.0, 0, 2.1))
     face = np.array([(x, -2.0, z) for x in np.linspace(-1.8, 1.8, 12) for z in np.linspace(0.8, 2.6, 8)])
-    fails, exempted, _notes = support.check_mesh([walls, roof, door], frames=[upright("side")], points=face)
-    check(not has(fails, "not covered"), "a waived wall still covers its own photo points ({})".format(fails))
-    check([e["name"] for e in exempted] == ["B01_walls"], "the wall waiver is applied ({})".format(exempted))
+    fails, notes = support.check_mesh([walls, roof, door], frames=[upright("side")], points=face)
+    check(not fails, "a wall with a waiver still covers its own photo points ({})".format(fails))
+    check(has(notes, "waiver on B01_walls skips nothing"), "the old waiver is named, never silent ({})".format(notes))
     frame = part("B01_door_frame", *box(-0.6, 0.6, -2.1, -2.0, 0, 2.2), logic_exempt="support: one photo only")
     panel = part("B01_door_panel", *box(-0.5, 0.5, -2.08, -2.02, 0, 2.1), logic_exempt="support: one photo only")
-    fails, exempted, _notes = support.check_mesh([frame, panel], evidence=True)
+    fails, notes = support.check_mesh([frame, panel], evidence=True)
     check(has(fails, "waiver on B01_door_frame is not allowed", "evidence rule cannot be waived")
           and has(fails, "waiver on B01_door_panel is not allowed"), "a detail waiver is invalid ({})".format(fails))
     check(has(fails, "B01_door_frame has evidence in 0 photo"), "the two-photo rule still runs on it ({})".format(fails))
-    check(not exempted, "an invalid waiver is not listed as applied ({})".format(exempted))
-    check(support.waiver_problem("B01_roof") is None and support.waiver_problem("B01_posts") is None,
-          "roof and post waivers are valid")
-    check(support.waiver_problem("B01_gutter") is not None, "a gutter has no contact test to waive")
-    import exempt
-    check("support" in exempt.RULES, "exempt.py sets support waivers with a reason")
 
 
 def test_gate_line_names_the_failure_first():
     """Known-bad: the waiver came first and the 300-character stage log cut the FAIL off."""
-    reason = "pocket heads sit below the plate and read as gaps to the roof underside " * 3
-    out = ["EXEMPT support B01_walls: {} (applied, not a failure: contact test skipped)".format(reason),
+    reason = "the ridge is broken off and the photos show it from every side " * 3
+    out = ["EXEMPT ridge_height B01_roof: {} (would fail: ridge 0.40 m low)".format(reason),
            "FAIL support: photo structure not covered (31%, 900 px)", "mesh_check passed objects: B01_roof",
            "mesh_check: FAIL"]
     line = artifact_gate.mesh_line(out)
@@ -509,19 +308,44 @@ def test_contact_graph_recessed_vs_floating():
     check([n for n, _h in found] == ["B01_window_panel"], "a panel 0.20 m clear of every reveal floats ({})".format(found))
 
 
+def geos(shift=0.0, **shapes):
+    """Named boxes (or ready (verts, polys)) for floating_parts; the last one is raised by shift."""
+    out = []
+    for name, shape in shapes.items():
+        verts, polys = shape if len(shape) == 2 else box(*shape)
+        out.append(_Geo(name, [(x, y, z + shift * (name == list(shapes)[-1])) for x, y, z in verts], polys))
+    return out
+
+
+def test_a_part_is_held_by_what_it_touches():
+    """Known-good: shapes that the old roof and ground contact rules refused (docs/research/repo-cleanup.md, section 5),
+    and an object that is no building. Known-bad: the same objects with the held part 0.20 m clear of its support."""
+    plumb = box(-2, 2, -1, 1, 0, 3)
+    leaning = ([(x, y + 0.2 * z, z) for x, y, z in plumb[0]], plumb[1])
+    beam = box(-2, 2, -1.6, -1.0, 1.4, 1.6)
+    carrying = (plumb[0] + beam[0], plumb[1] + [tuple(i + 8 for i in f) for f in beam[1]])
+    top = (-2.4, 2.4, -1.4, 2.0, 3.0, 3.2)
+    cases = {"plumb wall": dict(wall=plumb, roof=top), "leaning wall": dict(wall=leaning, roof=top),
+             "wall with a beam": dict(wall=carrying, roof=top),
+             "wall on a plinth": dict(plinth=(-2.2, 2.2, -1.2, 1.2, 0, 0.4), wall=(-2, 2, -1, 1, 0.4, 3), roof=top),
+             "street lamp": dict(pole=(0, 0.1, 0, 0.1, 0, 4), arm=(0.1, 1.2, 0, 0.1, 3.8, 3.9), lamp=(0.9, 1.2, 0, 0.1, 3.9, 4.1))}
+    for label, shapes in cases.items():
+        found = mesh_check.floating_parts(geos(**shapes), 0.0, 0.15, 0.10, touch=_touch)
+        check(not found, "{}: every part is held ({})".format(label, found))
+        parts = [part("B01_" + n, *(s if len(s) == 2 else box(*s))) for n, s in shapes.items()]
+        check(support.check_mesh(parts)[0] == [], "{}: no failure".format(label))
+        held = list(shapes)[-1]
+        found = [n for n, _h in mesh_check.floating_parts(geos(0.20, **shapes), 0.0, 0.15, 0.10, touch=_touch)]
+        check(found == [held], "{}: the {} 0.20 m clear floats ({})".format(label, held, found))
+
+
 if __name__ == "__main__":
-    test_opening_pockets_are_not_roof_gaps()
+    test_a_part_is_held_by_what_it_touches()
     test_waiver_scope()
     test_gate_line_names_the_failure_first()
     test_contact_graph_recessed_vs_floating()
     test_formulas()
-    test_example_profile()
-    test_slab_relations()
     test_terrain_seat()
-    test_float_pattern()
-    test_seated_gable_ridge_is_not_a_base_gap()
-    test_base_clear_of_its_support()
-    test_families_and_fence()
     test_cover_and_near()
     test_evidence()
     test_factory_and_paths()

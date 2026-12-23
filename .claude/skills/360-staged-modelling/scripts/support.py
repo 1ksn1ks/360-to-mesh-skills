@@ -1,19 +1,19 @@
-"""support.py - one support rule for every building and, later, site objects.
+"""support.py - heights for the kit builders, and the photo checks of a finished model.
 
-Contact is by construction. The free numbers are the footprint (centre, yaw, length, width), the wall
-height, the pitch and the overhang. Everything else is derived from what holds it up:
+Heights by construction, for roof_kit.py. The free numbers are the footprint (centre, yaw, length, width), the wall
+height, the pitch and the overhang. The rest follows from them:
 
-  * a wall base or a post bottom is the terrain height under that point (dem.npz, else bases.json)
+  * a wall base is the terrain height under that point (dem.npz, else bases.json)
   * the wall plate is that height plus the wall height, level, measured from the highest point
   * the roof underside meets the plate at the wall line, so a gap cannot be typed in
 
-The LLM never chooses an absolute part position. ground_z is only the flat-site datum when no terrain
-is loaded. The same functions seat a fence, a pole or a site wall.
+ground_z is only the flat-site datum when no terrain is loaded.
 
-The gate calls check_mesh as a backstop. A gap or an overlap larger than TOL_M between a part and its
-support fails. So does roof or wall structure in the photos that the model silhouette does not cover,
-and a detail part with evidence in fewer than two photos. No bpy here: mesh_check imports this inside
-Blender, and the unit test imports it with numpy only.
+Photo checks (check_mesh, called by mesh_check --support): structure in the photos that the model silhouette does not
+cover fails, and so does a detail part with evidence in fewer than two photos. There is no contact check here:
+mesh_check's floating rule finds a part that hangs free (docs/research/repo-cleanup.md, section 5).
+
+No bpy here: mesh_check imports this inside Blender, and the unit test imports it with numpy only.
 """
 import json
 import math
@@ -24,7 +24,6 @@ import sys
 import numpy as np
 
 TOL_M = 0.05
-CELL_M = 0.5
 NEAR_M = 0.5
 COVER_FRAC = 0.04
 COVER_MIN_PX = 8
@@ -39,10 +38,8 @@ OPEN_MIN_PX = 16
 
 HEIGHT_KEYS = ("z", "ground_z", "eave_z", "ridge_z", "plate_z", "ze", "zr", "world_z", "location_z",
                "base_z", "top_z")
-ANNEX_RX = re.compile(r"annex|wing|extension|lean|porch|garage|shed|carport|canopy", re.I)
 BEARING_RX = re.compile(r"wall|gable|facade|shell|body|pier|pillar|column|post", re.I)
 GROUND_RX = re.compile(r"wall|pier|pillar|column|post|fence|pole|plinth|facade|shell|body", re.I)
-POST_RX = re.compile(r"post|pillar|column|pier", re.I)
 SKIP_RX = re.compile(r"ground|terrain|floor|pavement|paving|lawn|grass", re.I)
 ROOF_RX = re.compile(r"roof", re.I)
 ROOF_SKIP_RX = re.compile(r"gutter|fascia|trim|flash|vent|chimney|downpipe|pipe|rib|seam|batten", re.I)
@@ -193,18 +190,6 @@ def seat_bases(xys, terrain, building_id=None):
     return out
 
 
-def post_span(x, y, terrain, top_z, building_id=None):
-    """(bottom, top) of a post. bottom is the terrain; top is a derived plate or roof underside."""
-    if terrain is None:
-        raise ValueError("no terrain under post")
-    z = terrain.height(x, y, building_id)
-    if z is None:
-        raise ValueError("no terrain under post")
-    if float(top_z) < z - 1e-6:
-        raise ValueError("post top is below the terrain")
-    return float(z), float(top_z)
-
-
 def _closed(bottom, top):
     """Closed solid from a 4-corner bottom ring to a 4-corner top ring. Winding is made outward by the caller."""
     v = list(bottom) + list(top)
@@ -257,35 +242,9 @@ def seated_strip(x0, x1, y0, y1, bases, z_y0, z_y1):
     return _closed(bot, top)
 
 
-def box_mesh(x0, x1, y0, y1, z0, z1):
-    bot = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)]
-    top = [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-    return _closed(bot, top)
-
-
-def family_of(name):
-    """'' is the main volume. An annex, lean-to, porch, shed or canopy is its own family."""
-    return "annex" if ANNEX_RX.search(name or "") else ""
-
-
 def exempt_reason(props):
     m = EXEMPT_RX.search(str((props or {}).get("logic_exempt") or ""))
     return m.group(1).strip() if m else None
-
-
-def waiver_problem(name, props=None):
-    """None when a 'support:' waiver can apply to this part, else why not.
-
-    A waiver skips only the contact test, so it is valid only on a part that has one: a bearing part (wall,
-    post, base) or a roof. A detail is checked by the two-photo evidence rule, which is never waived.
-    """
-    kind = detail_kind(name, props)
-    if kind:
-        return ("a {} has no contact test to waive, and the two-photo evidence rule cannot be waived: add a "
-                "second photo (photo_index.py) or remove the part".format(kind))
-    if not (is_base(name, props) or is_roof(name, props)):
-        return "only a wall, post, base or roof has a contact test; this part has none to waive"
-    return None
 
 
 def _role(props):
@@ -340,18 +299,6 @@ def is_base(name, props=None):
     return bool(BEARING_RX.search(name or "") or GROUND_RX.search(name or ""))
 
 
-def bears_on_roof(name, props=None):
-    """A wall, gable or post the roof sits on. A fence or a pole does not hold a roof up."""
-    if not is_base(name, props):
-        return False
-    role = _role(props)
-    if role == "post":
-        return True
-    if role in ("wall", "base") and not POST_RX.search(name or ""):
-        return bool(BEARING_RX.search(name or "")) or role == "wall"
-    return bool(BEARING_RX.search(name or ""))
-
-
 def sits_on_terrain(name, props=None):
     """A part whose bottom is the ground. A gable sits on the wall, not on the terrain."""
     if not is_base(name, props):
@@ -360,12 +307,6 @@ def sits_on_terrain(name, props=None):
     if role in ("wall", "post", "base"):
         return True
     return bool(GROUND_RX.search(name or ""))
-
-
-def is_post(name, props=None):
-    if _role(props) == "post":
-        return True
-    return bool(POST_RX.search(name or "")) and is_base(name, props)
 
 
 def _as_verts(verts):
@@ -388,196 +329,6 @@ def iter_tris(verts, polys, roofs_only=False):
                 continue
             out.append((a, b, c))
     return out
-
-
-def bary_z(a, b, c, x, y):
-    """Height of triangle abc at (x, y), or None when the point is outside. Inside test is generous."""
-    v0x, v0y = float(c[0] - a[0]), float(c[1] - a[1])
-    v1x, v1y = float(b[0] - a[0]), float(b[1] - a[1])
-    v2x, v2y = float(x) - float(a[0]), float(y) - float(a[1])
-    dot00 = v0x * v0x + v0y * v0y
-    dot01 = v0x * v1x + v0y * v1y
-    dot02 = v0x * v2x + v0y * v2y
-    dot11 = v1x * v1x + v1y * v1y
-    dot12 = v1x * v2x + v1y * v2y
-    den = dot00 * dot11 - dot01 * dot01
-    if abs(den) < 1e-14:
-        return None
-    u = (dot11 * dot02 - dot01 * dot12) / den
-    v = (dot00 * dot12 - dot01 * dot02) / den
-    if u < -1e-4 or v < -1e-4 or u + v > 1.0 + 1e-4:
-        return None
-    return float(a[2]) + u * float(c[2] - a[2]) + v * float(b[2] - a[2])
-
-
-def hit_zs(tris, x, y):
-    hits = []
-    for a, b, c in tris:
-        z = bary_z(a, b, c, x, y)
-        if z is not None:
-            hits.append(z)
-    return hits
-
-
-def bearing_error(z, hits, tol):
-    """None when this support top meets a covering roof. Else ('gap'|'overlap', metres).
-
-    min(hits) is the underside. A support top inside the slab is an overlap. A roof that is entirely
-    below the support is a gap (the two do not meet).
-    """
-    if not hits:
-        return None
-    lo, hi = min(hits), max(hits)
-    if abs(lo - z) <= tol:
-        return None
-    if lo > z + tol:
-        return ("gap", lo - z)
-    if hi < z - tol:
-        return ("gap", z - hi)
-    return ("overlap", z - lo)
-
-
-def envelope(verts, mode, cell=CELL_M):
-    """One vertex per plan cell: the highest (mode max) or lowest (mode min), keeping that vertex's own xy."""
-    best = {}
-    for v in _as_verts(verts):
-        key = (int(math.floor(float(v[0]) / cell)), int(math.floor(float(v[1]) / cell)))
-        cur = best.get(key)
-        z = float(v[2])
-        if cur is None or (mode == "max" and z > cur[2]) or (mode == "min" and z < cur[2]):
-            best[key] = (float(v[0]), float(v[1]), z)
-    return list(best.values())
-
-
-def bottom_samples(verts, polys):
-    """Underside at each vertex xy: the lowest triangle a vertical line meets there.
-
-    A ridge vertex sits in its own plan cell, metres above the base. The line through
-    it also meets the base, and that lower hit is the sample. Vertices within 1 mm in
-    plan are one sample. 1 mm names the same point; it is not a contact tolerance.
-    Samples stay at their own xy. Folding them into a plan cell would hide a raised
-    corner that shares a cell with a corner on the ground.
-    """
-    tris = iter_tris(verts, polys, False)
-    best = {}
-    for v in _as_verts(verts):
-        x, y = float(v[0]), float(v[1])
-        hits = hit_zs(tris, x, y)
-        if not hits:
-            continue
-        z = min(hits)
-        key = (int(round(x * 1000.0)), int(round(y * 1000.0)))
-        cur = best.get(key)
-        if cur is None or z < cur[2]:
-            best[key] = (x, y, z)
-    return list(best.values())
-
-
-def top_samples(verts, polys):
-    """Top surface at each vertex xy: the highest non-vertical triangle of the part's own surface there.
-
-    It mirrors bottom_samples. A wall's top face is often one quad with vertices only at its ends; a recessed
-    opening pocket or a through opening adds vertices at its head height, under that face. The highest vertex
-    in a plan cell (the old envelope) was then the pocket head, and the roof above read as a gap of plate - head.
-    A vertical line through the head vertex meets the top face, so the sample is the top. A wall whose top really
-    is below the roof still samples that low top. Vertices within 1 mm in plan are one sample.
-    Research: docs/research/shell-fit-and-infill-support.md (B3).
-    """
-    v = _as_verts(verts)
-    tris = iter_tris(verts, polys, True)
-    if tris:
-        tri_arr = np.asarray(tris, float)
-        lo = tri_arr[:, :, :2].min(axis=1) - 1e-6
-        hi = tri_arr[:, :, :2].max(axis=1) + 1e-6
-    best = {}
-    for p in v:
-        x, y = float(p[0]), float(p[1])
-        key = (int(round(x * 1000.0)), int(round(y * 1000.0)))
-        z = float(p[2])
-        if tris:
-            cand = np.flatnonzero((lo[:, 0] <= x) & (hi[:, 0] >= x) & (lo[:, 1] <= y) & (hi[:, 1] >= y))
-            hits = hit_zs([tris[i] for i in cand], x, y)
-            if hits:
-                z = max(z, max(hits))
-        cur = best.get(key)
-        if cur is None or z > cur[2]:
-            best[key] = (x, y, z)
-    return list(best.values())
-
-
-def _keep(record, kind, a, b, amount, x, y):
-    key = (kind, a, b)
-    prev = record.get(key)
-    if prev is None or amount > prev[0]:
-        record[key] = (amount, x, y)
-
-
-def contact_failures(parts, terrain, building_id, tol):
-    """Gap and overlap between a part and what holds it up. One worst value per pair.
-
-    The base is the underside (bottom_samples). The roof meeting is the top surface at each vertex
-    (top_samples), never a face centre: a face centre under a ridge sits in empty air.
-    """
-    roofs, bases = {}, []
-    for part in parts:
-        name, props = part["name"], part.get("props") or {}
-        if is_roof(name, props):
-            roofs.setdefault(family_of(name), []).append((name, iter_tris(part["verts"], part["polys"], True)))
-        elif is_base(name, props):
-            bases.append(part)
-    record = {}
-    for part in bases:
-        name, props = part["name"], part.get("props") or {}
-        fam = family_of(name)
-        if sits_on_terrain(name, props):
-            if terrain is None:
-                pass
-            else:
-                for x, y, z in bottom_samples(part["verts"], part["polys"]):
-                    ground = terrain.height(x, y, building_id)
-                    if ground is None:
-                        _keep(record, "missing", "terrain", name, 1.0, x, y)
-                        continue
-                    delta = z - ground
-                    if delta > tol:
-                        _keep(record, "gap", "terrain", name, delta, x, y)
-                    elif delta < -tol:
-                        _keep(record, "overlap", "terrain", name, -delta, x, y)
-        if bears_on_roof(name, props) and fam in roofs:
-            must_cover = is_post(name, props)
-            for x, y, z in top_samples(part["verts"], part["polys"]):
-                met, covered = False, False
-                worst = None
-                for roof_name, tris in roofs[fam]:
-                    hits = hit_zs(tris, x, y)
-                    if not hits:
-                        continue
-                    covered = True
-                    err = bearing_error(z, hits, tol)
-                    if err is None:
-                        met = True
-                        break
-                    if worst is None or err[1] > worst[1][1]:
-                        worst = (roof_name, err)
-                if met:
-                    continue
-                if not covered:
-                    if must_cover:
-                        _keep(record, "nocover", fam or "roof", name, 1.0, x, y)
-                    continue
-                roof_name, (kind, amount) = worst
-                _keep(record, kind, roof_name, name, amount, x, y)
-    failures = []
-    for (kind, a, b), (amount, x, y) in sorted(record.items(), key=lambda kv: (kv[0][2], kv[0][0], kv[0][1])):
-        where = "({:.2f}, {:.2f})".format(x, y)
-        if kind == "missing":
-            failures.append("support: no terrain under {} at {}".format(b, where))
-        elif kind == "nocover":
-            failures.append("support: roof does not cover {} at {} (max {:.2f} m)".format(b, where, tol))
-        else:
-            failures.append("support: {} {:.2f} m between {} and {} at {} (max {:.2f} m)".format(
-                kind, amount, a, b, where, tol))
-    return failures
 
 
 def dist_points_seg(points, a, b):
@@ -1042,38 +793,31 @@ def evidence_failures(parts, frames, openings, photo_index):
     return failures
 
 
-def check_mesh(parts, terrain=None, frames=None, points=None, openings=None, photo_index=None,
-               building_id=None, tol=TOL_M, evidence=False, footprint=None, region=None, cover_note=None):
-    """(failures, exempted, notes). failures are 'support: ...' lines. exempted is [{name, reason}].
+def check_mesh(parts, frames=None, points=None, openings=None, photo_index=None, evidence=False, footprint=None,
+               region=None, cover_note=None):
+    """(failures, notes). failures are 'support: ...' lines.
 
-    Roof contact always runs. Base contact runs only when terrain is loaded; otherwise a note.
     Cover runs when frames and points are passed; without them a note says it did not run. region: see cover_failures.
     cover_note (a reason) turns a coverage failure into a note: the model is unfinished, or nothing says which points
     are the object's (docs/research/honest-checks.md B1). Detail evidence runs only when evidence is true.
-    A 'support:' waiver skips only that part's contact test. The part stays in the cover silhouette and in the
-    evidence rule. A waiver on a part with no contact test (a detail, or neither a bearing part nor a roof) is a
-    failure (waiver_problem). Research: docs/research/shell-fit-and-infill-support.md (B2).
+    A 'support:' entry in logic_exempt skipped the contact test, which is gone. On a detail it is a failure, because the
+    two-photo rule cannot be waived; on any other part it is a note.
     """
-    use, near, exempted, invalid, waived = [], [], [], [], set()
+    use, near, failures, notes = [], [], [], []
     for part in parts or []:
         name, props = part["name"], part.get("props")
-        reason = exempt_reason(props)
-        if reason:
-            bad = waiver_problem(name, props)
-            if bad:
-                invalid.append("support: waiver on {} is not allowed: {}; remove its 'support:' logic_exempt entry "
-                               "and fix the part".format(name, bad))
+        if exempt_reason(props):
+            kind = detail_kind(name, props)
+            if kind:
+                failures.append("support: waiver on {} is not allowed: the two-photo evidence rule cannot be waived for this "
+                                "{}; remove its 'support:' logic_exempt entry, then add a second photo (photo_index.py) "
+                                "or remove the part".format(name, kind))
             else:
-                exempted.append({"name": name, "reason": reason})
-                waived.add(name)
+                notes.append("support: the waiver on {} skips nothing, the contact test is gone: remove its 'support:' "
+                             "logic_exempt entry".format(name))
         near.append(part)
         if not is_skipped(name, props):
             use.append(part)
-    notes = []
-    if terrain is None:
-        notes.append("support: base contact not run: no terrain file")
-    failures = list(invalid)
-    failures.extend(contact_failures([p for p in use if p["name"] not in waived], terrain, building_id, float(tol)))
     if frames and points is not None:
         extra, more = cover_failures(use, frames, points, footprint, near, region)
         (notes if cover_note else failures).extend("{} ({})".format(e, cover_note) if cover_note else e for e in extra)
@@ -1087,4 +831,4 @@ def check_mesh(parts, terrain=None, frames=None, points=None, openings=None, pho
                     failures.append("support: {} has evidence in 0 photo(s); need 2".format(part["name"]))
         else:
             failures.extend(evidence_failures(use, frames or [], openings or {}, photo_index or {}))
-    return failures, exempted, notes
+    return failures, notes

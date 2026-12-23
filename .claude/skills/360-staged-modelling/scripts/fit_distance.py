@@ -21,9 +21,9 @@ A measured edge must be an edge of the .blend, within the limit:
 "Near some surface" is not enough: a part built too long still has its surface under the fitted edge.
 
 Limit = 2 % of the object's longest side, at most 0.20 m: the accuracy this repo states for its models. A part fails when
-its missing edges add up to the length line_edges.py counts as a real line (1 m, or 10 % of the longest side when that is
-longer), capped at half of the part's measured edge length so a small part can fail too. With face corners, more than half
-of them off fails. Not found here: extra .blend geometry that no fit contains, and a side that no photo shows.
+its missing edges add up to 1 m (or 10 % of the longest side when that is longer), capped at half of the part's measured
+edge length so a small part can fail too. With face corners, more than half of them off fails. Not found here: extra .blend
+geometry that no fit contains, and a side that no photo shows.
 Research: docs/research/honest-checks.md (B1).
 """
 import collections
@@ -37,8 +37,8 @@ import support
 LIMIT_FRAC, LIMIT_MAX_M = 0.02, 0.20
 MIN_LENGTH_M, LENGTH_FRAC = 1.0, 0.10
 EDGE_PX = 4.0                       # pf_fit's edge limit
-MIN_ANGLE_DEG = 15.0                # line_edges.PARALLEL_DEG: viewing planes that cross at less do not place a line
-SAME_FACE_DEG = 25.0                # line_edges.CREASE_DEG: faces that turn by less make no edge
+MIN_ANGLE_DEG = 15.0                # viewing planes that cross at less do not place a line
+SAME_FACE_DEG = 25.0                # faces that turn by less make no edge
 CURVE_SEP = "~"                     # pflib: a curved edge is stored in pieces <name>~000, <name>~001, ...
 FRESH_SLACK_S = 5.0
 STAMP = "_written_at"               # metrics_file.STAMP

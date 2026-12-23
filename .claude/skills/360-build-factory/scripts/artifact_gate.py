@@ -11,9 +11,6 @@ A building may only be marked DONE when its folder holds ALL required artifacts,
   >= 12 QA images (jpg/jpeg/png/webp) in qa/ with DIFFERENT content
   HANDOFF.md with all 5 fields, each non-empty; the .blend named in field 1 must exist
 (closeup*/parts* images are reported as a warning; --strict makes them required.)
---detail-level low|high (detail_levels.py): high = hero building: >= 6 .blend versions, >= 24 QA images, --strict,
---mesh-check with --max-tris 60000, and a WARNING (never a fail) under 15k triangles; low = the defaults below.
-Options you type yourself win over the level's preset.
 
 "Real" means (a file that fails does not count, and is listed under "invalid"):
   * size > 0
@@ -28,8 +25,8 @@ Optional: --mesh-check runs 360-staged-modelling/scripts/mesh_check.py headless 
     <building_dir>/../index.md, plus sibling building folders), e.g. b02_* meshes inside b04's file;
   * outliers: a mesh lying entirely more than --outlier-m (default 15 m; 0 = off) from the median mesh centre;
   * builder logic: floating parts, gutters at the top edge of a sloped roof, missing (unpacked) image textures.
-  * support contact: a gap or an overlap between a part and what holds it up, and roof or wall area in the photos
-    that the silhouette misses. --evidence also fails a detail seen in fewer than two photos.
+  * photo checks: roof and wall area in the photos that the silhouette misses. --evidence also fails a detail seen in
+    fewer than two photos.
   * the .blend is not the fitted model: a fitted edge that the photos place is no edge of it (fit_distance.py).
 Solved photos without a readable point cloud are an infra_error: the coverage check did not run, so the gate cannot pass.
 The same for a check script that crashed in Blender: only its own verdict line (mesh_check: PASS) is a pass.
@@ -107,7 +104,6 @@ HANDOFF_FIELDS = [
     ("qa_images", "QA image list", re.compile(r"qa\s+image|qa\s+list|qa\s+images", re.I)),
 ]
 PLACEHOLDER_RE = re.compile(r"<(?!=)[^<>\n]*>")
-DETAIL = {"warn_below_tris": None}     # set by --detail-level (CLI only): high-detail triangle warning
 
 
 # ----------------------------------------------------------------------------- HANDOFF
@@ -277,7 +273,6 @@ def support_paths(building_dir):
     roots = _scene_roots(building_dir)
     bdir = Path(building_dir)
     return {
-        "dem": _first_file(roots, ("terrain/dem.npz", "survey/dem.npz")),
         "bases": _first_file(roots, ("terrain/bases.json",)),
         "frames": _first_file(roots, ("raw/frames.json",)),
         "points": _first_file(roots, ("raw/reconstruction/points.npz", "raw/points.npz",
@@ -296,7 +291,7 @@ def _fit_folders(bdir):
     return sorted({p.parent for p in stage_sessions.part_metrics_files(Path(bdir).resolve())})
 
 
-def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol=None, early=False, cover=True):
+def mesh_check_tail(building_dir=None, support=True, evidence=False, early=False, cover=True):
     """argv after the hygiene flags. --support always when support is on; --evidence only when asked. early: the model
     is not finished, so coverage and the distance to the fit are notes (docs/research/honest-checks.md B1). cover False:
     the scene has no usable cloud (cover_input_problem); the caller reports that, not the check of the object."""
@@ -308,8 +303,7 @@ def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol
         found["points"] = None
     if support:
         tail.append("--support")
-        for flag, key in (("--dem", "dem"), ("--bases", "bases"), ("--frames", "frames"), ("--points", "points"),
-                          ("--card", "card")):
+        for flag, key in (("--bases", "bases"), ("--frames", "frames"), ("--points", "points"), ("--card", "card")):
             if found.get(key):
                 tail += [flag, str(found[key])]
         for folder in found.get("fit") or []:
@@ -322,8 +316,6 @@ def mesh_check_tail(building_dir=None, support=True, evidence=False, support_tol
             tail += ["--openings", str(found["openings"])]
         if found.get("index"):
             tail += ["--index", str(found["index"])]
-    if support_tol is not None:
-        tail += ["--support-tol", str(support_tol)]
     return tail
 
 
@@ -693,11 +685,6 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
         checks["colour_check"] = ok
         if not ok:
             missing.append(line)
-    if DETAIL["warn_below_tris"] and mesh_report:
-        import detail_levels
-        w = detail_levels.triangle_warning(mesh_report, DETAIL["warn_below_tris"])
-        if w:
-            warnings.append(w)
     return {"building_dir": str(bdir), "ok": not missing, "missing": missing, "warnings": warnings, "infra_errors": infra,
             "invalid": invalid, "checks": checks, "newest_blend": newest.name if newest else None, "mesh_check": mesh_report,
             "passed_objects": passed_objects, "colour_check": colour, "card_check": card_report, "parts": parts_info}
@@ -739,9 +726,6 @@ def main(argv=None):
     ap.add_argument("--fresh-slack", type=float, default=5.0, help="seconds of clock slack for the freshness check")
     ap.add_argument("--photos", type=int, help="photo count from the queue; 0 fails (nothing to build from)")
     ap.add_argument("--strict", action="store_true", help="also require closeup*/parts* images")
-    ap.add_argument("--detail-level", choices=("low", "high"),
-                    help="apply the level's preset to every option not typed here (high: 6 blends, 24 QA images, "
-                         "--strict, --mesh-check --max-tris 60000)")
     ap.add_argument("--mesh-check", action="store_true", help="also run mesh_check.py headless on the newest .blend")
     ap.add_argument("--evidence", action="store_true",
                     help="with --mesh-check, fail a detail that fewer than two photos support")
@@ -802,19 +786,12 @@ def main(argv=None):
                     help="smallest longest side of the building's box in the full render, px (default 64)")
     ap.add_argument("--judge-max-cover", type=float, default=0.85)
     ap.add_argument("--vlm-slot-dir", default="",
-                    help="shared vision-endpoint queue; the gate takes it at priority 0 (ahead of scout). Empty = no queue.")
-    ap.add_argument("--edge-gate-mode", choices=("warn", "block"), default="",
-                    help="edge lines: warn (record, do not fail) or block. A missing overlay is always "
-                         "'no edge overlay'. Empty = do not run.")
+                    help="queue folder shared by gates that use one vision endpoint at the same time. Empty = no queue.")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
         print(f"error: {bdir} is not a directory", file=sys.stderr)
         return 2
-    if a.detail_level:
-        import detail_levels
-        DETAIL["warn_below_tris"] = detail_levels.apply_to_gate_args(
-            a, sys.argv[1:] if argv is None else [str(t) for t in argv], a.detail_level)
     review_infra = []
     if a.visual_judge_url and a.visual_judge_mode != "off" and a.review_audit != "off" and a.parts_check != "off":
         review_infra = run_review(bdir, a.visual_judge_url, a.visual_judge_model, a.visual_judge_timeout,
@@ -830,12 +807,6 @@ def main(argv=None):
     if a.photos is not None and a.photos <= 0:
         rep["ok"] = False
         rep["missing"].insert(0, "0 photos: a building without photo evidence cannot be DONE (mark SKIP)")
-    if a.edge_gate_mode:
-        scripts = Path(__file__).resolve().parents[2] / "360-outline-fit" / "scripts"
-        if str(scripts) not in sys.path:
-            sys.path.insert(0, str(scripts))
-        import line_edges
-        line_edges.apply_to_report(rep, bdir, a.edge_gate_mode, log=print)
     if a.visual_judge_url and a.visual_judge_mode != "off":
         import visual_judge
         visual_judge.load_prompt(a.visual_judge_prompt)
@@ -863,8 +834,6 @@ def main(argv=None):
             print(f"  [{'x' if c['card_check'] else ' '}] card_check")
         if c.get("colour_check") is not None:
             print(f"  [{'x' if c['colour_check'] else ' '}] colour_check")
-        if c.get("line_edges") is not None:
-            print(f"  [{'x' if c['line_edges'] else ' '}] line_edges")
         if rep.get("visual_judge"):
             import visual_judge
             print("\n".join(visual_judge.report_lines(rep["visual_judge"])))

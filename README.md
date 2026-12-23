@@ -144,7 +144,7 @@ Modelling itself is six stages, in order: Shell, Infill, Roof, Ends, Attachments
 
 An empty `scene_type` cell is an exterior and follows the diagram above (GPS scale, outer walls, roof). `interior` uses [360-interior](.claude/skills/360-interior/SKILL.md) instead of the outline fit: scale from a tape or a known-size object in `wiki/<id>/scale.json`, an inward room shell, rooms joined through doorways. `mixed` (a doorway, or both kinds of frame) does both and checks that shell-wall thickness agrees. Classify writes `wiki/frame_scene.json`. A frame under the confidence threshold is `mixed/needs-review` and is not given a guessed label. The cue fallback needs no model download; `--vlm-url` uses the same OpenAI-compatible vision endpoint as the blind judge. The synthetic interior is [examples/synthetic_interior](examples/synthetic_interior).
 
-Triangle budget follows the queue `detail` level: `low` (default) ≤ 15k, `high` ≤ 60k. `low` needs at least 3 `.blend` versions and 12 QA images. `high` (a hero building) needs 6 versions and 24 QA images. Both use the same measured PBR materials. Presets: [detail_levels.py](.claude/skills/360-build-factory/scripts/detail_levels.py).
+Triangle budget: ≤ 15k per building (`gate.max_tris`), with at least 3 `.blend` versions and 12 QA images. A close-up building gets its own config with higher numbers ([360-build-factory](.claude/skills/360-build-factory/SKILL.md), Run). Materials are measured PBR.
 
 ## Use it with an agent
 
@@ -184,8 +184,6 @@ Cloud, one GPU, and multi-machine recipes: [execution-modes.md](.claude/skills/3
 
 An optional blind judge (`artifact_gate.py --visual-judge-url`, any OpenAI-compatible vision endpoint) is off by default: `gate.visual_judge_mode` is `off`, `advisory` (a note next to `HANDOFF.md`, never a failure) or `block`. Colour is checked in code instead (`gate.colour_check`: shader colour vs the measured photo median, CIEDE2000 <= 13). A small local GPU is for the desktop and Blender, not for a judge. The gate itself picks the best-aligned fit frames, renders them into `gate_judge/`, and scores those sheets. Files in `qa/` are not the judged set. Fewer than 3 frames fails, and the default fail ratio is 0.34. Details are in [360-build-factory](.claude/skills/360-build-factory/SKILL.md).
 
-Set `"judge_gpu": {"enabled": true}` in that same config to keep the judge card busy on the same model: facade openings for the whole remaining queue (worker order, nearest building first), then photo-part tags and the best-aligned frames for the later colour median, then, only if `judge_gpu.reaudit` is set (off by default), a rolling re-audit of saved buildings (oldest first), including a 24-view walk-around the factory renders itself. Gate calls still go first. Each tier has its own on/off flag. If `raw/frames.json` is missing, the loop looks in the building folder and logs the paths it tried once; it does not sit silent.
-
 The runner ignores SIGHUP, so closing a terminal must not be how you stop it. Launch it detached and stop it with SIGTERM:
 
 ```bash
@@ -201,7 +199,7 @@ disown
 
 The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, lint, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.
 
-The factory kills a single-session building at `timeout_sec` 5400 (90 minutes). A low-detail per-stage run uses a building budget of 10074 seconds (the measured stage maxima, with the unfinished final stage bounded by the longest measured stage) and does not start a stage when less than 522 seconds remain. Each repair or stage call is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Detail level `high` multiplies the single-session build cap by 4 (6 hours) and sets the repair cap to 5400 seconds; that multiplied cap is also the per-stage building budget at high. Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
+The factory kills a single-session building at `timeout_sec` 5400 (90 minutes). A per-stage run uses a building budget of 10074 seconds (the measured stage maxima, with the unfinished final stage bounded by the longest measured stage) and does not start a stage when less than 522 seconds remain. Each repair or stage call is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
 
 ## Troubleshooting
 

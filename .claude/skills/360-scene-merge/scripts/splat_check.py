@@ -34,7 +34,7 @@ onto the cloud. A building is flagged when
 The defaults come from a real village of 54 buildings: the splat lies ~0.15-0.2 m from well-seen walls and 0.3-0.9 m
 at the edge of the capture, so 0.3 m flagged 42 of 54, good buildings included. Pass a tighter --max-median for the
 well-seen core. The check sees placement and size, not a missing roof step: a single box over two roof heights can
-sit within these limits (the edge-line roof-step check is the gate for that).
+sit within these limits (no check finds it: compare the critic sheets).
 
 The cloud: a 3DGS PLY (opacity is a logit; points below --min-opacity after the sigmoid are dropped) or any point
 cloud the outline-fit tools read (.ply, .npz, .npy, .xyz). --align is a JSON file with a 4x4 "matrix" (training

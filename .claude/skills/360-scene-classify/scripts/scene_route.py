@@ -12,7 +12,6 @@ import re
 import sys
 from pathlib import Path
 
-TYPES = ("exterior", "interior", "mixed")
 LABELS = ("exterior", "interior", "mixed", "mixed/needs-review")
 ALIASES = {
     "exterior": "exterior", "outdoor": "exterior", "outside": "exterior",

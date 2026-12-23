@@ -323,13 +323,13 @@ def test_runner_writes_the_note_and_stops_on_repeat():
 
 
 def _infra_gate(*_a):
-    why = "line_edges: outline-fit model did not load (ModelError: the model must define NAMES)"
+    why = "visual judge (qa-judge): HTTP 503: Loading model"
     return {"ok": False, "missing": ["infra_error: " + why], "infra_errors": [why], "warnings": [],
             "checks": dict(CHECKS)}
 
 
 def test_model_load_failure_is_not_a_build_failure():
-    """Known-bad: a gate that could not run because a model did not load (the outline-fit model or the judge's)
+    """Known-bad: a gate that could not run because the judge's model did not load
     wrote FAILURE.md, opened repair attempts and set the row to NEEDS_REVIEW. An infra_error is logged with the
     reason; no failure note, no repair attempt, the row keeps its status, and the worker leaves it until the next
     run (docs/research/model-load-infra-error.md)."""
@@ -351,7 +351,7 @@ def test_model_load_failure_is_not_a_build_failure():
         assert fr.RECORDS["b01"]["state"] == "INFRA_ERROR", fr.RECORDS["b01"]
         logged = [json.loads(x) for x in (cfg["_logs"] / "infra_errors.jsonl").read_text(encoding="utf-8").splitlines()]
         assert logged[-1]["id"] == "b01" and logged[-1]["status"] == "infra_error", logged
-        assert "did not load" in logged[-1]["reasons"][0], logged
+        assert "Loading model" in logged[-1]["reasons"][0], logged
     with tempfile.TemporaryDirectory() as tmp:                   # pass 2 never resends a building for it
         cfg, row, worker, bdir = scene(tmp)
         cfg["_queue"].write_text(cfg["_queue"].read_text(encoding="utf-8").replace("| todo |", "| DONE |"),

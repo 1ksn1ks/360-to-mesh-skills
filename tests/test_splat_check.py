@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """splat_check: a mesh where the cloud says passes; an offset, a stretched part or missing geometry is flagged, and a
-flagged row is held back from the re-audit restore. Synthetic data only (numpy + scipy, no Blender).
+row marked with the flag is resent by --pass2 with its reasons. Synthetic data only (numpy + scipy, no Blender).
 
     python tests/test_splat_check.py
 """
@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-scene-merge" / "scripts"))
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
 import factory_runner as fr  # noqa: E402
-import reaudit  # noqa: E402
 import splat_check as sc  # noqa: E402
 
 FAILS = []
@@ -93,20 +92,14 @@ def main():
                         "--out", str(logs / "splat_check.json")])
         rep = json.loads((logs / "splat_check.json").read_text(encoding="utf-8"))
         check(code == 0 and rep["flagged"] == ["B02"] and rep["buildings"]["B01"]["ok"], rep["flagged"])
-        print("5. a reaudit row the splat check flags is held back from the restore and resent by --pass2")
+        print("5. a row marked by hand after a flag is resent by --pass2 with the reason, although its gate passes")
         wiki = tmp / "wiki"
         (wiki / "b01").mkdir(parents=True)
         (wiki / "b02").mkdir()
         q = wiki / "index.md"
-        q.write_text("| id | quality | photos | status |\n|---|---|---|---|\n"
-                     "| B01 | sharp | 5 | NEEDS_REVIEW reaudit |\n| B02 | sharp | 5 | NEEDS_REVIEW reaudit |\n",
-                     encoding="utf-8")
+        q.write_text("| id | quality | photos | status |\n|---|---|---|---|\n| B01 | sharp | 5 | DONE |\n"
+                     f"| B02 | sharp | 5 | {fr.SPLAT_MARK} |\n", encoding="utf-8")
         queue = fr.Queue(q)
-        done = reaudit.restore_unverdicted(queue, logs / "reaudit_report.json", 0.34,
-                                           splat_report=logs / "splat_check.json")
-        st = {r["id"]: r["status"] for r in queue.rows()}
-        check(st == {"B01": "DONE", "B02": reaudit.SPLAT_MARK}, st)
-        check(any(b == "B02" and "splat check" in why for b, why in done), done)
         cfg = {"_wiki": wiki, "_logs": logs, "locked_ids": []}
         orig = fr.gate_check
         fr.gate_check = lambda cfg, bdir: {"ok": True, "missing": []}

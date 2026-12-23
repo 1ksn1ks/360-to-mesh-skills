@@ -6,9 +6,9 @@
                                                      [--building-id b04 --other-ids b01,b02,s04] [--outlier-m 15]
                                                      [--no-logic] [--ground-z Z] [--float-m 0.15] [--touch-m 0.10]
                                                      [--helper-pattern '(^|_)qa(_|$)']
-                                                     [--support [--dem PATH] [--bases PATH] [--frames PATH] [--points PATH]
+                                                     [--support [--bases PATH] [--frames PATH] [--points PATH]
                                                       [--card structure.json] [--fit work/planefit/b01] [--early]
-                                                      [--evidence [--openings PATH] [--index PATH]] [--support-tol 0.05]]
+                                                      [--evidence [--openings PATH] [--index PATH]]]
                                                      [--ridge-m 0.02 --pitch-deg 1.5 --level-deg 1.0 --overhang-m 0.05
                                                       --peak-m 0.05 --gap-m 0.05 --stretch-m 1.5 --overlap-m 0.05
                                                       --mirror-m 0.05 --pipe-m 0.15]
@@ -39,10 +39,9 @@ Builder logic (skip with --no-logic; deliberately loose, so a FAIL is a real mod
   * floating parts: a mesh whose lowest point is more than --float-m (0.15 m) above the ground (--ground-z, else the
     lowest checked point) and that is not connected, through meshes within --touch-m (0.10 m) of each other, to
     anything that reaches the ground
-  * support contact (--support, support.py): a gap or an overlap larger than --support-tol (0.05 m) between a part
-    and what holds it up; roof or wall structure in the photos that the silhouette misses; with --evidence, a detail
-    seen in fewer than two photos. Base contact runs only when --dem or --bases is passed, photo cover only with
-    --frames and --points (.ply or .npz); what did not run is a NOTE line, and the artifact gate reports it.
+  * photo checks (--support, support.py): structure in the photos that the silhouette misses; with --evidence, a detail
+    seen in fewer than two photos. Photo cover runs only with --frames and --points (.ply or .npz); when it did not run,
+    a NOTE line says so and the artifact gate reports it.
     Cover fails only when --card or --bases says which points are the object's; else it is a NOTE.
   * .blend against fit (--fit, fit_distance.py): the fitted edges that the photos place must be edges of the .blend.
     --early (a later stage still adds geometry): cover and this rule are NOTE lines.
@@ -74,9 +73,8 @@ def parse(argv):
     args = {"max_tris": 15000, "open": ["card_", "leaf", "decal", "plane_"], "collection": None, "json": None,
             "building_id": None, "other_ids": [], "outlier_m": 0.0, "logic": True, "ground_z": None,
             "float_m": 0.15, "touch_m": 0.10, "helper_pattern": r"(^|_)qa(_|$)", "roof": {},
-            "support": False, "dem": None, "bases": None, "frames": None, "points": None,
-            "openings": None, "index": None, "evidence": False, "support_tol": None, "card": None, "fit": [],
-            "early": False}
+            "support": False, "bases": None, "frames": None, "points": None,
+            "openings": None, "index": None, "evidence": False, "card": None, "fit": [], "early": False}
     if "--" in argv:
         rest = argv[argv.index("--") + 1:]
         i = 0
@@ -109,8 +107,6 @@ def parse(argv):
                 args["logic"] = False; i += 1
             elif key == "--support":
                 args["support"] = True; i += 1
-            elif key == "--dem":
-                args["dem"] = val; i += 2
             elif key == "--bases":
                 args["bases"] = val; i += 2
             elif key == "--frames":
@@ -129,8 +125,6 @@ def parse(argv):
                 args["index"] = val; i += 2
             elif key == "--evidence":
                 args["evidence"] = True; i += 1
-            elif key == "--support-tol":
-                args["support_tol"] = float(val); i += 2
             elif key.startswith("--") and key[2:].replace("-", "_") in LOGIC_OPTS:
                 args["roof"][key[2:].replace("-", "_")] = float(val); i += 2
             else:
@@ -492,7 +486,6 @@ def main():
             import support
             sparts = [{"name": n, "verts": v, "polys": p, "props": pr}
                       for n, v, p, _m, pr in parts if n in in_scope]
-            terrain = support.load_terrain(args["dem"], args["bases"]) if (args["dem"] or args["bases"]) else None
             frames = support.load_frames(args["frames"]) if args["frames"] else None
             points = None
             if args["points"]:
@@ -501,21 +494,16 @@ def main():
                 except Exception as exc:  # noqa: BLE001  a cut-off file fails in many ways, by format
                     failures.append(f"{support.COVER_NOT_RUN}: {args['points']} cannot be read ({exc})")
             region = support.card_region(args["card"]) if args["card"] else None
-            footprint = support.footprint_box(terrain, args["building_id"])
+            footprint = support.footprint_box(support.load_terrain(None, args["bases"]), args["building_id"])
             openings = support.load_openings(args["openings"]) if args["openings"] else None
             photo_index = support.load_index(args["index"]) if args["index"] else None
-            kw = {"tol": args["support_tol"]} if args["support_tol"] is not None else {}
-            fails, exempted, notes = support.check_mesh(
-                sparts, terrain=terrain, frames=frames, points=points, openings=openings,
-                photo_index=photo_index, building_id=args["building_id"], evidence=bool(args["evidence"]),
-                footprint=footprint, region=region,
+            fails, notes = support.check_mesh(
+                sparts, frames=frames, points=points, openings=openings, photo_index=photo_index,
+                evidence=bool(args["evidence"]), footprint=footprint, region=region,
                 cover_note=("the model is not finished" if args["early"] else
                             "not decided: no structure.json or terrain/bases.json says which points are the object's"
-                            if region is None and footprint is None else None), **kw)
+                            if region is None and footprint is None else None))
             logic["support"] = fails
-            for e in exempted:
-                print("EXEMPT support {}: {} (applied, not a failure: contact test skipped; cover and evidence "
-                      "still checked)".format(e["name"], e["reason"]))
             for note in notes:
                 print("NOTE " + note)
             failures.extend(fails)

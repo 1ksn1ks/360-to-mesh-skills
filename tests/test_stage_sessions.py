@@ -167,7 +167,7 @@ def test_model_load_failure_stops_the_stage_without_repair():
 
         def check(kind, stage, since):
             if stage["name"] == "shell":
-                return None, "infra_error: line_edges: outline-fit model did not load (ModelError: x)"
+                return None, "infra_error: photo coverage not run: raw/frames.json is there but no point cloud"
             return True, "ok"
         res = ss.run_building(d, STAGES, start, check, 3, log=lambda m: None)
         assert res["status"] == "infra_error" and res["stage"] == "shell" and res["attempts"] == 0, res

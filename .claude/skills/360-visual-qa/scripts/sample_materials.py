@@ -298,7 +298,6 @@ def main(argv=None):
     ap.add_argument("--json", help="write the result here")
     ap.add_argument("--md", action="store_true", help="print materials.md rows")
     ap.add_argument("--overlay-dir", help="write matsample_<material>.jpg (sampled pixels per chosen frame)")
-    ap.add_argument("--frame-list", help="best_frames.json from photo_tag.py: only those original frames are averaged")
     a = ap.parse_args(argv)
 
     import cv2
@@ -307,13 +306,6 @@ def main(argv=None):
     from pflib import load_frames, load_points
 
     frames = load_frames(a.frames)
-    allow = None
-    if a.frame_list:
-        sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
-        import photo_tag
-        allow = photo_tag.listed_frames(a.frame_list)
-        if not allow:
-            raise SystemExit(f"sample_materials: {a.frame_list} names no frames")
     tris, mids, names, props, base = load_mesh(a)
     if not len(tris):
         raise SystemExit("sample_materials: no triangles to sample")
@@ -325,8 +317,6 @@ def main(argv=None):
     lut = srgb_to_lin(np.arange(256))
     obs = {m: [] for m in want}                             # material -> [(score, frame, px, cos, linear mean)]
     for nm, f in frames.items():
-        if allow is not None and nm not in allow and os.path.basename(f.get("file") or "") not in allow:
-            continue
         got = frame_masks(f, tris, mids, names, want, pts, a)
         if got is None:
             print(f"  skip {nm}: cannot read {f['file']}")

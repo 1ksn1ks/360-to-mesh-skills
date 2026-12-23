@@ -32,8 +32,6 @@ sys.path.insert(0, str(GRID))
 sys.path.insert(0, str(EXAMPLE))
 import classify_scene as cs  # noqa: E402
 import factory_runner as fr  # noqa: E402
-import interior_qa  # noqa: E402
-import join_rooms  # noqa: E402
 import make_room  # noqa: E402
 import room_planes  # noqa: E402
 import scale_ref  # noqa: E402
@@ -291,34 +289,6 @@ def test_scale_planes_join_qa():
         check("mixed: factor far from the GPS scale needs review", rc.returncode == 1
               and json.loads(rc.stdout)["needs_review"], rc.stdout + rc.stderr)
 
-        spec = json.loads((scene / "wiki" / "r01" / "rooms.json").read_text(encoding="utf-8"))
-        one = join_rooms.join(spec)
-        check("single room ok", one["ok"], str(one["issues"]))
-        two = json.loads(json.dumps(spec))
-        two["rooms"]["room_b"] = {"walls": [{"id": "south", "role": "shell", "thickness_m": 0.25}]}
-        two["doorways"] = [{"id": "d1", "a": "room_a", "b": "room_b", "width_m": 0.9, "height_m": 2.03,
-                            "swing": "in", "hinge": "left", "closed": True}]
-        check("two rooms joined", join_rooms.join(two)["ok"])
-        thick = json.loads(json.dumps(two))
-        thick["rooms"]["room_b"]["walls"][0]["thickness_m"] = 0.9
-        check("thickness mismatch", not join_rooms.join(thick)["ok"])
-        open_door = json.loads(json.dumps(two))
-        open_door["doorways"][0]["closed"] = False
-        check("open door rejected", any("closed" in s for s in join_rooms.join(open_door)["issues"]))
-        part = json.loads(json.dumps(two))
-        part["rooms"]["room_a"]["walls"][1]["thickness_m"] = 0.05
-        check("partition not compared", join_rooms.join(part)["ok"], str(join_rooms.join(part)["issues"]))
-
-        good = {"doors_modelled_closed": True, "door_swing_recorded": True, "ceiling_height_m": 2.5,
-                "ceiling_height_matches_scale": True, "rooms_connected": ["room_a"],
-                "wall_thickness_consistent": True, "shadows_as_geometry": False,
-                "photo_projected_textures": False, "walk_views": 26, "eye_level_closeups": True,
-                "median_colour_photos": 5, "lighting": "interior"}
-        check("checklist pass", interior_qa.check(good) == [])
-        badq = dict(good, shadows_as_geometry=True, lighting="sun+sky", walk_views=8)
-        issues = interior_qa.check(badq)
-        check("checklist catches shadows and light", any("shadows" in s for s in issues) and any("lighting" in s for s in issues))
-
 
 def _room_cloud(np, walls, inside, bbox, h=2.6, n=700, noise=0.004, seed=3):
     rng = np.random.default_rng(seed)
@@ -384,12 +354,13 @@ def test_prompt_views_lint():
         worker = {"id": "1", "blender_port": None, "tmp": str(td)}
         exterior = {"id": "b01", "name": "shell", "photos": "3", "status": "todo"}
         interior = {"id": "r01", "name": "room", "photos": "1", "scene_type": "interior", "status": "todo"}
+        kept = dict(cfg)
         ep = fr.build_prompt(cfg, worker, exterior, False)
         ip = fr.build_prompt(cfg, worker, interior, False)
         check("exterior prompt keeps GPS", "GPS-scaled" in ep and "scene_type: exterior" in ep and "360-outline-fit" in ep)
         check("interior prompt uses the reference", "scale_ref.py" in ip and "GPS-scaled" not in ip and "360-interior" in ip
               and "scene_type: interior" in ip)
-        check("prompt does not mutate cfg", "_detail_level" not in cfg)
+        check("prompt does not mutate cfg", cfg == kept)
 
         rig = td / "rig.json"
         rc = subprocess.run([sys.executable, str(GRID / "views.py"), "--mode", "room", "--center", "0,0,0",

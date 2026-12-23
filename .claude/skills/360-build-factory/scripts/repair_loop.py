@@ -220,7 +220,6 @@ _EXPECTED = {
     "gate": "the artifact gate passes",
     "alignment": "model outline, roof line and openings sit on the photo",
     "colour": "model roof and wall colours match the photo (shader colour within the colour check dE of the measured median)",
-    "lines": "strong photo lines offset from the model are geometry, or are stated as not geometry (shadow, stain, open door)",
 }
 
 
@@ -252,11 +251,6 @@ def failures_from_report(rep):
     for line in rep.get("missing") or []:
         text = str(line).strip()
         if text.lower().startswith("visual judge"):
-            continue
-        low = text.lower()
-        if "no edge overlay" in low or low.startswith("line-edge") or " line-edge " in f" {low} ":
-            out.append({"part": "lines", "view": "", "expected": _EXPECTED["lines"],
-                        "saw": text[:500], "source": "line_edges"})
             continue
         if "mesh_check" in text.lower():
             names = _mesh_names(text) or ["mesh"]
@@ -313,22 +307,12 @@ def is_specific(part):
     return normalise(part) not in GENERIC_PARTS and bool(normalise(part))
 
 
-_LINE_TOKENS = ("shell", "wall", "walls", "roof", "block", "volume", "parapet", "pergola", "eave", "dormer")
-
-
 def implicated(obj_name, part):
-    """b01_wall matches part 'wall' or 'b01_wall'; b01_wall does not match 'roof'.
-
-    A line-edge miss implicates the shell (roof, walls, parapet) so those stay editable.
-    """
+    """b01_wall matches part 'wall' or 'b01_wall'; b01_wall does not match 'roof'."""
     n, p = normalise(obj_name).replace(" ", "_"), normalise(part).replace(" ", "_")
     if not p:
         return False
-    if n == p or p in n.split("_"):
-        return True
-    if p == "lines":
-        return any(tok in n.split("_") for tok in _LINE_TOKENS)
-    return False
+    return n == p or p in n.split("_")
 
 
 # checks that compare an object with the data (structure card, splat); mesh_check is hygiene, so its

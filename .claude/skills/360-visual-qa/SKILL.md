@@ -8,7 +8,7 @@ description: Visually QA every built part of a drone-to-mesh building with the t
 Metrics lie; eyes catch floating slabs, gaps and fake-looking parts. Run this after **every change** to a part and again for the whole building. Interior and mixed buildings add the checklist in [`360-interior`](../360-interior/SKILL.md) (door swing recorded but the mesh closed, ceiling height versus `scale.json`, rooms connected, shell thickness versus the exterior where both exist). The walk-around inside a room is `views.py --mode room` (24 looks plus ceiling and floor), not an outdoor orbit. Interior materials are judged under practicals and light through openings, the indoor equivalent of sun + sky. Colour is still the median of the 5 best photos. Shadows are never geometry.
 
 ## The two-question rule (every part, every time)
-1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence. On every critic image, read **red** model edges, **cyan** photo lines and **magenta** unexplained lines. A magenta line is missing geometry (roof step, parapet, second volume, dormer) unless it is a shadow, a stain or an open door. Several volumes are several volumes, not one box.
+1. **Right place and size vs photo?** Make a tight-framed overlay with `sbs.py`: *photo | model | 50 % blend*, cropped tightly to the building/part. A whole-village wide shot where the building is a speck is **not** acceptable evidence. On every critic image, follow the **red** model edges: a long photo edge without a red line beside it is missing geometry (roof step, parapet, second volume, dormer) unless it is a shadow, a stain or an open door. Several volumes are several volumes, not one box.
 2. **In a straight-on eye-level close-up, would a stranger recognise it as the real thing?** If **NO → FAIL**, fix, and re-check **before saving**.
 
 ## Part table (every part, before any verdict)
@@ -33,8 +33,8 @@ Straight-on, eye-level, <= 3 m, under sun + sky, plus the photo-matched view of 
 wheel, cushion)? A placeholder never passes.
 
 ## Checks that stop the builder approving its own work
-1. **Numbers first.** The verdict is read from `metrics.json`, `mesh_check` and `qa/line_edges.json`, never from
-   HANDOFF text. A part whose fit, mesh or edge result is missing or older than the newest `.blend` is not PASS.
+1. **Numbers first.** The verdict is read from `metrics.json` and `mesh_check`, never from HANDOFF text. A part whose
+   fit or mesh result is missing or older than the newest `.blend` is not PASS.
 2. **Held-out frames.** Each part is scored on frames its fit did not use. Passing only the frames you looked at
    is a FAIL. The gate reads the part's `split.json` and `metrics_heldout.json` (360-outline-fit section 4b): every
    held-out frame <= 4 px with >= 10 samples, disjoint from the proof frames, newer than the last fit and save.
@@ -71,10 +71,10 @@ wheel, cushion)? A placeholder never passes.
    renders; the 3rd is in a fresh session. Any change resets the count to 0.
 8. **Never edit the judge.** Never edit thresholds, `factory.config.json` gate keys, `judge_exclude.json` (except
    with a reason and a sentence, never below 3 frames) or another part's locked objects to pass.
-9. **Unexplained lines.** Run the edge gate in its configured mode for the stage that owns the part; a magenta line on
-   this part is missing geometry unless the part table names it as shadow, stain or paint with a frame id.
-   `not tested`, `not run` and `position not shown` are not a pass: the numbers could not decide, so compare that part with
-   the photos yourself and write the frame ids.
+9. **Photo edges without a model edge.** No check finds them: look at the critic sheets. A long photo edge without a red
+   line is missing geometry unless the part table names it as shadow, stain or paint with a frame id.
+   `not run` and `position not shown` are not a pass: the numbers could not decide, so compare that part with the photos
+   yourself and write the frame ids.
 
 ## Mandatory views
 - **Straight-on, eye-level close-ups of EVERY built part**: doors, windows, frames, lintels, sills, thresholds, plinths, curbs, gates, vents, gutters, downpipes, attachments. High drone angles hide top gaps, frame-to-wall gaps and floating slabs in shadow. Save as `qa/closeup_<part>.jpg`.
@@ -106,12 +106,12 @@ For each part ask: How does it attach? Where does water go? How does it open and
 - Give every material type its own shine (metallic + roughness; metals like copper/gold vs matte plaster/tile) and judge it under **sun + sky light**, never flat studio light.
 - Ignore shadows, stains and lighting when sampling and modelling.
 
-## Detail level `high` (hero buildings)
-- Close-ups of EVERY part are required by the gate (`--strict`), straight-on at eye level from <= 3 m, and at least
+## A close-up building
+- Its config sets `gate.strict`, so the gate requires close-ups: EVERY part, straight-on at eye level from <= 3 m, and at least
   24 QA images; judge the added detail (reveals, profiles, hardware, tile courses, brackets) with the same two
   questions: right place and size vs the photo, recognisable in the close-up.
 - A detail the photos do not show is not added. Materials stay clean PBR (measured colour, metallic, roughness).
-- Paid cloud agents may read up to 16 photos per part (instead of ~8) for a `high` building.
+- Paid cloud agents may read up to 16 photos per part (instead of ~8) for it.
 
 ## Reasoning effort & autonomy
 - Use high/xhigh reasoning for judgement and visual QA; lower effort only for purely mechanical scripts.

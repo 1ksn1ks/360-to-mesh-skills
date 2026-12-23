@@ -55,9 +55,9 @@ def test_budget_is_the_measured_sum():
     assert six * 6 == 7476
     assert ss.BUILDING_BUDGET_SEC == (six + tenths["final"]) * 6 == 10074
     assert ss.STAGE_START_FLOOR_SEC == 87 * 6 == 522
-    assert ss.building_budget("low", 5400, 0) == 10074
-    assert ss.building_budget("low", 20000, 0) == 20000
-    assert ss.building_budget("high", 21600, 10074) == 21600
+    assert ss.building_budget(5400, 0) == 10074
+    assert ss.building_budget(20000, 0) == 20000
+    assert ss.building_budget(21600, 10074) == 21600
     assert ss.stage_call_seconds(276, 2400) is None          # 4.6 min left, the short remainder
     assert ss.stage_call_seconds(521, 2400) is None
     assert ss.stage_call_seconds(522, 2400) == 522
@@ -130,13 +130,13 @@ def test_stage_cap_with_failing_checks_is_repaired_then_reviewed():
         return ss.STAGE_CAP
 
     def check(kind, stage, since):
-        return False, "edges: no edge overlay"
+        return False, "fit: 2/7 frames FAIL"
 
     with tempfile.TemporaryDirectory() as d:
         res = ss.run_building(d, stages, start, check, 3, log=lambda m: None)
         assert res["status"] == "failed" and res["attempts"] == 3, res          # not "timeout": review, not resume
         assert seen[0] is None and len(seen) == 3, seen
-        assert seen[1] == ["edges: no edge overlay", ss.STAGE_CAP_LINE], seen[1]
+        assert seen[1] == ["fit: 2/7 frames FAIL", ss.STAGE_CAP_LINE], seen[1]
         saved = json.loads((Path(d) / ss.STATE_FILE).read_text(encoding="utf-8"))["stages"]["shell"]
         assert saved["result"] == ss.STAGE_CAP and not saved["passed"], saved
 

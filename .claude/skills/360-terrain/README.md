@@ -60,17 +60,7 @@ Holdout RMS/max vs the ground points the DTM never saw; per-zone base gap (inter
 target `--gap-limit 0.05` m); spikes vs 3x3 median (`--spike-dev 0.5`); slope percentiles. Writes `check.json`
 + `check.md`.
 
-## 6. Renders + final-mesh base check (Blender)
-```bash
-blender -b --python scripts/terrain_render.py -- --terrain terrain/terrain_v1.blend \
-    --buildings buildings/b01/b01_v3.blend --bases terrain/bases.json --building B01 --out terrain/qa
-```
-Top-down ortho (`--res-top 720x720`) + 4 corner eye-level views (`--res 960x600`, `--eye 1.6`, `--cam-dist 6`)
-with a red Freestyle edge overlay, Standard view transform. Target box: `--building ID`, else the largest box
-in `--bases`. Also measures wall-line gaps per zone and a building-derived base check (footprint from the
-appended meshes, base = p10 of per-object lowest z) -> `qa/base_gaps_mesh.json`.
-
-## 7. Attach into the village (Blender)
+## 6. Attach into the village (Blender)
 ```bash
 blender -b --python scripts/terrain_attach.py -- --village export/village_v1.blend \
     --terrain terrain/terrain_v1.blend --out export/village_with_terrain.blend

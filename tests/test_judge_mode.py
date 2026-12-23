@@ -2,8 +2,8 @@
 """Visual judge modes: off (default, no call) | advisory (note only) | block (fails the gate).
 
 Advisory must write JUDGE_NOTE.md next to HANDOFF.md and never touch the gate result, FAILURE.md, the queue
-or the locks. The runner's default config never calls the judge, judge_gpu re-audit is off by default, and a
-prompt file replaces the built-in prompt. No Blender, no network: judge_building is replaced by a stub.
+or the locks. The runner's default config never calls the judge, a config that still has the keys of removed features
+works, and a prompt file replaces the built-in prompt. No Blender, no network: judge_building is replaced by a stub.
     python tests/test_judge_mode.py
 """
 import json
@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
 import factory_runner as fr  # noqa: E402
-import judge_gpu  # noqa: E402
 import repair_loop as rl  # noqa: E402
 import visual_judge as vj  # noqa: E402
 
@@ -72,15 +71,34 @@ def test_runner_default_is_off_and_flags_follow_the_mode():
     cfg["gate"]["visual_judge_mode"] = "advisory"
     cmd = fr.gate_cmd(cfg, "wiki/b01")
     assert "--visual-judge-mode advisory" in cmd and "--visual-judge-url" in cmd, cmd
+    assert "--visual-judge-max-fail-ratio" not in cmd, "an unset ratio stays the gate's own default"
     assert fr.judge_mode({"gate": {"visual_judge_mode": "block"}}) == "off", "no URL = off"
     tpl = json.loads((ROOT / ".claude/skills/360-build-factory/templates/factory.config.json").read_text("utf-8"))
-    assert tpl["gate"]["visual_judge_mode"] == "off" and tpl["judge_gpu"]["reaudit"] is False
+    assert tpl["gate"]["visual_judge_mode"] == "off"
 
 
-def test_reaudit_off_by_default():
+def test_a_config_with_the_keys_of_removed_features_still_works():
+    """A scene keeps its own factory.config.json: a key that nothing reads any more changes nothing."""
+    tpl = json.loads((ROOT / ".claude/skills/360-build-factory/templates/factory.config.json").read_text("utf-8"))
+    old = json.loads(json.dumps(tpl))
+    old["gate"].update(edge_gate_mode="block")
+    old.update(judge_gpu={"enabled": True, "scout": True, "url": "http://judge"}, detail_level="low",
+               detail_levels={"low": {"max_tris": 1}})
     with tempfile.TemporaryDirectory() as tmp:
-        cfg = {"_root": Path(tmp), "_logs": Path(tmp), "judge_gpu": {"enabled": True, "url": "http://judge"}}
-        assert judge_gpu.settings(cfg)["reaudit"] is False
+        cmds = []
+        for name, doc in (("new", tpl), ("old", old)):
+            path = Path(tmp) / f"{name}.json"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            cfg = fr.load_config(path)
+            cmds.append(fr.gate_cmd(cfg, "wiki/b01"))
+            seen = {}
+            keep, fr.check_building = fr.check_building, lambda *a, **kw: seen.update(kw) or {}
+            try:
+                fr.gate_check(cfg, Path(tmp))
+            finally:
+                fr.check_building = keep
+            assert seen and "edge_gate_mode" not in seen and "detail_level" not in seen, seen
+        assert cmds[0] == cmds[1] and "--edge-gate-mode" not in cmds[1] and "--detail-level" not in cmds[1], cmds
 
 
 def test_prompt_file_replaces_the_built_in_prompt():

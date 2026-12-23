@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
-"""Outline-fit diagnostics: a failed fit says which limit failed, by how much and which way.
+"""Outline-fit diagnostics: a failed fit says which limit failed, by how much and which way, and a model.py that cannot
+be fitted is refused with a message.
 
     python tests/test_fit_diag.py
 
 No Blender, no images: synthetic silhouette masks and metrics records.
-Research note: docs/research/shell-fit-and-infill-support.md (class A)
+Research notes: docs/research/shell-fit-and-infill-support.md (class A), docs/research/detail-levels-systemexit.md
 Known-bad index: tests/known_bad/README.md
 """
+import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-outline-fit" / "scripts"))
+OUTLINE = ROOT / ".claude" / "skills" / "360-outline-fit" / "scripts"
+sys.path.insert(0, str(OUTLINE))
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
 import fit_diag  # noqa: E402
 import metrics_file  # noqa: E402
+import pflib  # noqa: E402
 import stage_sessions as ss  # noqa: E402
 
 FAILS = []
@@ -143,6 +148,42 @@ def test_stage_line_and_lookup():
         check(not ok and "looked in" in line and "work" in line, "no verdict: the line names where it looked ({})".format(line))
         hint = ss.check_lines({"checks": ["fit"]}, "wiki/b01", "B01")[0]
         check("work/planefit/b01" in hint and "--eval-only" in hint, "the fit hint names the out-dir and eval-only")
+
+
+def test_model_lint_refuses_tilt_and_split_sides():
+    """pf_fit refuses a model with a free tilt or a side pair fitted apart; pinned or declared ones pass."""
+    def lint(extra, **attrs):
+        params = [("yaw", 0, -8, 8), ("hu", 4, 3, 5), ("hv", 2.5, 2, 3), ("ze", 3, 2.5, 3.5), ("zr", 4.6, 4, 5.5)] + extra
+        return pflib.model_lint(types.SimpleNamespace(NAMES=[p[0] for p in params], LO=np.array([p[2] for p in params], float),
+                                                      HI=np.array([p[3] for p in params], float), **attrs))
+    free = [("tilt", 0, -3, 3), ("ov_S", 0.3, 0.1, 0.5), ("ov_N", 0.3, 0.1, 0.5)]
+    check(lint([("ov", 0.3, 0.1, 0.5)]) == [], "one overhang for both sides passes")
+    bad = lint(free)
+    check(len(bad) == 2 and "tilt" in bad[0] and "ov_N" in bad[1] and "ov_S" in bad[1], "tilt and split sides ({})".format(bad))
+    check(lint([("hv_front", 2, 1, 3), ("hv_back", 2, 1, 3)]) != [], "front and back fitted apart")
+    check(lint([("roll_deg", 0.0, -0.001, 0.001)]) == [], "a pinned tilt is measured, not free")
+    why = {"tilt": "leaning barn, frames 12 and 40", "ov": "lower over the open bay"}
+    check(lint(free, ASYMMETRIC=why) == [], "a declared asymmetry with its reason passes")
+
+
+def test_known_bad_malformed_model():
+    """A model.py without NAMES/X0/LO/HI/build/pose raised SystemExit, which flew past `except Exception` guards and ended
+    a thread. The library raises a ValueError; a script still exits 1 with the message, not a traceback."""
+    with tempfile.TemporaryDirectory() as d:
+        model = Path(d) / "model.py"
+        model.write_text("# model\n", encoding="utf-8")
+        (Path(d) / "frames.json").write_text("{}", encoding="utf-8")
+        try:
+            pflib.load_model(str(model))
+            got = None
+        except Exception as exc:  # noqa: BLE001  - a SystemExit would fly past this clause too
+            got = exc
+        check(isinstance(got, ValueError) and "must define NAMES" in str(got), "load_model raises a ValueError ({!r})".format(got))
+        r = subprocess.run([sys.executable, str(OUTLINE / "pf_critic.py"), "--model", str(model), "--frames",
+                            str(Path(d) / "frames.json"), "--out", str(Path(d) / "critic.jpg")],
+                           capture_output=True, text=True, timeout=120)
+        check(r.returncode == 1 and "must define NAMES" in r.stderr and "Traceback" not in r.stderr,
+              "the script exits 1 with the message ({}, {})".format(r.returncode, r.stderr[-300:]))
 
 
 if __name__ == "__main__":

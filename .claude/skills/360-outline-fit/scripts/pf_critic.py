@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """pf_critic.py - critic sheet for the outline fit: photo crop | model overlay (faces filled per part, depth-sorted,
-45 % alpha), one row per frame. The right panel also draws red model edges (hidden lines removed), cyan photo
-lines and magenta unexplained lines. Each view is logged. A view with no camera, photo or overlay is
-"no edge overlay" and the process exits 1. For judging COMPLETENESS, not the fit numbers (those come from pf_fit.py).
+45 % alpha, with the model's edges in red where no face hides them), one row per frame. A frame whose photo cannot be
+read, or that does not show the model, is named and the process exits 1. For judging COMPLETENESS, not the fit numbers
+(those come from pf_fit.py).
 
     pf_critic.py --model model.py --params work/planefit/b01/params.json --frames raw/frames.json
                  --frame f0001 --frame f0002 ... --out wiki/b01/qa/fit_critic_1.jpg [--each-dir DIR] [--width 900]
     pf_critic.py ... --worst work/planefit/b01/metrics.json --n-worst 5 --n-random 3 --seed 1   (the SKILL's pick)
 
 Part colours come from model.part_of(face name) (stable hash), with a legend. Look at every row and list what is
-missing or wrong (an extension the model lacks, a porch it invented, a roof edge off the photo line) before refitting.
+missing or wrong (an extension the model lacks, a porch it invented, a long photo edge without a red line) before refitting.
 Requires numpy + opencv-python(-headless).
 """
 import argparse
@@ -25,7 +25,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import ModelError, load_frames, load_model, load_params, proj  # noqa: E402
 from metrics_file import frames_of  # noqa: E402
-import line_edges  # noqa: E402
+
+RED = (0, 0, 255)
 
 
 def colour(part):
@@ -34,12 +35,29 @@ def colour(part):
     return int(b * 255), int(g * 255), int(r * 255)
 
 
-def row_for(M, P, f, title, width, layer=None):
-    F, _E = M.build(P)
+def draw_edges(panel, edges, f, zinv, origin, s):
+    """World edges in red on the panel (scale s). A point is hidden when every face within one pixel is nearer (1/z)."""
+    far = cv2.erode(zinv, np.ones((3, 3), np.uint8)) * 0.999
+    for A, B in edges:
+        n = int(np.clip(np.linalg.norm(np.diff(proj(f, np.array([A, B]))[0], axis=0)) / 2.0, 8, 400))
+        uv, z = proj(f, A + (B - A) * np.linspace(0.0, 1.0, n)[:, None])
+        c, r = (np.round(uv).astype(int) - origin).T
+        ok = (z >= 0.3) & (c >= 0) & (r >= 0) & (c < far.shape[1]) & (r < far.shape[0])
+        ok[ok] = 1.0 / z[ok] >= far[r[ok], c[ok]]
+        for k in np.flatnonzero(ok[:-1] & ok[1:]):
+            p, q = np.round((uv[k:k + 2] - origin) * s).astype(int).tolist()
+            cv2.line(panel, p, q, RED, 2, cv2.LINE_AA)
+
+
+def row_for(M, P, f, title, width):
+    """(row image, parts shown), or (None, why there is no row)."""
+    F, E = M.build(P)
     R, T = M.pose(P)
+    if hasattr(M, "view_edges"):                 # the outline of a round part depends on the camera
+        E = list(E) + list(M.view_edges(P, (np.asarray(f["c2w"], float)[:3, 3] - T) @ R, f["fx"]))
     im = cv2.imread(f["file"])
     if im is None:
-        raise SystemExit(f"pf_critic: cannot read {f['file']}")
+        return None, f"cannot read {f['file']}"
     H, W = im.shape[:2]
     polys, zs = [], {}
     for i, (fn, pts) in enumerate(F):
@@ -51,10 +69,12 @@ def row_for(M, P, f, title, width, layer=None):
         zs[key] = z
         polys.append((key, M.part_of(fn), uv))
     if not polys:
-        return None, set()
+        return None, "the model is not in view"
     allp = np.vstack([p[2] for p in polys])
     x0, y0 = np.maximum(allp.min(0) - 60, 0).astype(int)
     x1, y1 = np.minimum(allp.max(0) + 60, [W - 1, H - 1]).astype(int)
+    if x1 <= x0 or y1 <= y0:
+        return None, "the model is not in view"
     hh, ww = y1 - y0, x1 - x0
     zinv = np.zeros((hh, ww), np.float32)
     lay = im[y0:y1, x0:x1].copy()
@@ -79,9 +99,7 @@ def row_for(M, P, f, title, width, layer=None):
     s = width / 2.0 / max(a.shape[1], 1)
     a = cv2.resize(a, None, fx=s, fy=s)
     b = cv2.resize(b, None, fx=s, fy=s)
-    if layer and layer.get("overlay") == "drawn":
-        line_edges.paint(b, layer.get("model_segs") or [], layer.get("photo_segs") or [],
-                         layer.get("bad_segs") or [], (x0, y0), s, 2)
+    draw_edges(b, [np.array([e[2], e[3]], float) @ R.T + T for e in E], f, zinv, np.array([x0, y0]), s)
     row = np.hstack([a, np.full((a.shape[0], 6, 3), 255, np.uint8), b])
     cv2.rectangle(row, (0, 0), (8 + 11 * len(title), 26), (0, 0, 0), -1)
     cv2.putText(row, title, (6, 19), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
@@ -122,66 +140,34 @@ def main(argv=None):
     missing = [n for n in names if n not in FR]
     if missing or not names:
         print(f"pf_critic: unknown or no frames: {missing or 'none given'}"); return 2
-    faces, edges, R, T = line_edges.world_faces_edges(M, P)
-    ground = line_edges.find_ground(a.model, faces)
-    pending, missing = [], []
+    rows, parts, bad = {}, set(), []
     for n in dict.fromkeys(names):
-        f = FR[n]
-        im = cv2.imread(f["file"]) if f.get("file") else None
-        if im is None or not line_edges._camera_ok(f):
-            missing.append(n)
-            continue
-        pending.append({"frame": n, "overlay": "pending", "cam": f, "image": im,
-                        "edges": line_edges._view_edges(M, P, f, R, T)})
-    layers = {}
-    if pending:
-        line_edges.analyze(pending, faces, edges, ground, None)
-        for v in pending:
-            line_edges.log_view(v)
-            layers[v["frame"]] = v
-    for n in missing:
-        v = {"frame": n, "overlay": "missing", "reason": line_edges.NO_OVERLAY}
-        line_edges.log_view(v)
-        layers[n] = v
-    rows, parts = [], set()
-    hard = list(missing)
-    for n in dict.fromkeys(names):
-        layer = layers.get(n)
-        if layer is None or layer.get("overlay") != "drawn":
-            if n not in hard:
-                hard.append(n)
-            continue
-        row, ps = row_for(M, P, FR[n], n, a.width, layer)
+        row, got = row_for(M, P, FR[n], n, a.width)
         if row is None:
-            hard.append(n)
-            line_edges.log_view({"frame": n, "overlay": "missing"})
+            bad.append(f"{n} ({got})")
             continue
-        parts |= ps
-        rows.append(row)
+        parts |= got
+        rows[n] = row
         if a.each_dir:
             os.makedirs(a.each_dir, exist_ok=True)
             cv2.imwrite(os.path.join(a.each_dir, f"critic_{n}.jpg"), row, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if bad:
+        print("pf_critic: no row for " + ", ".join(bad))
     if not rows:
-        print(line_edges.NO_OVERLAY)
         return 1
-    W = max(r.shape[1] for r in rows)
+    W = max(r.shape[1] for r in rows.values())
     legend = np.zeros((28, W, 3), np.uint8)
     x = 6
     for p in sorted(parts):
         cv2.rectangle(legend, (x, 7), (x + 14, 21), colour(p), -1)
         cv2.putText(legend, p, (x + 18, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (230, 230, 230), 1)
         x += 30 + 9 * len(p)
-    if x + 280 < W:
-        cv2.putText(legend, "red model  cyan photo  magenta unexplained", (x + 8, 20),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1, cv2.LINE_AA)
-    sheet = np.vstack([legend] + [np.pad(r, ((0, 8), (0, W - r.shape[1]), (0, 0))) for r in rows])
+    cv2.putText(legend, "red = model edges", (x + 8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 200, 200), 1, cv2.LINE_AA)
+    sheet = np.vstack([legend] + [np.pad(r, ((0, 8), (0, W - r.shape[1]), (0, 0))) for r in rows.values()])
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     cv2.imwrite(a.out, sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
-    print(f"pf_critic: {a.out} {sheet.shape[1]}x{sheet.shape[0]} ({len(rows)} frames: {', '.join(dict.fromkeys(names))})")
-    if hard:
-        print(line_edges.NO_OVERLAY + ": " + ", ".join(hard))
-        return 1
-    return 0
+    print(f"pf_critic: {a.out} {sheet.shape[1]}x{sheet.shape[0]} ({len(rows)} frames: {', '.join(rows)})")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

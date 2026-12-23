@@ -11,12 +11,9 @@ building's newest .blend. The script opens that file in Blender (headless), adds
 and saves a NEW version with save_new.py (the old one stays). mesh_check prints every exemption as an EXEMPT line
 and the artifact gate lists them as warnings, so each one is in the report with its reason.
 
-Rules: the roof_logic rules (ridge, pitch, level, eave, gable, stretch, overlap, mirror, downpipe), mesh_check's
-inside_out, and support. A reason is required; an unknown rule or object name is an error. Exit 0 = saved (or
-listed), 1 = error.
-support skips only the part's contact test (terrain and roof meeting). The part stays in the photo cover and the
-two-photo evidence rule. It is valid only on a wall, post, base or roof: on a window, door, opening or any part with
-no contact test it fails as an invalid waiver (support.waiver_problem, docs/research/shell-fit-and-infill-support.md).
+Rules: the roof_logic rules (ridge, pitch, level, eave, gable, stretch, overlap, mirror, downpipe) and mesh_check's
+inside_out. A reason is required; an unknown rule or object name is an error. Exit 0 = saved (or listed), 1 = error.
+support is only for --remove: the contact test that it skipped is gone, and the two-photo evidence rule is never waived.
 """
 import argparse
 import datetime
@@ -28,8 +25,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RULES = ("ridge", "pitch", "level", "eave", "gable", "stretch", "overlap", "mirror", "downpipe", "inside_out",
-         "support")
+RULES = ("ridge", "pitch", "level", "eave", "gable", "stretch", "overlap", "mirror", "downpipe", "inside_out")
+OLD_RULES = ("support",)                                     # an old file may still carry it; it can only be removed
 
 
 def merge(text, rule, reason, remove=False):
@@ -84,7 +81,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--building", required=True, help="building folder, e.g. wiki/b01")
     ap.add_argument("--object", action="append", default=[], help="object name (repeat for several)")
-    ap.add_argument("--rule", choices=RULES)
+    ap.add_argument("--rule", choices=RULES + OLD_RULES)
     ap.add_argument("--reason", default="", help="why the photos show this (required unless --remove/--list)")
     ap.add_argument("--by", default=os.environ.get("USER") or os.environ.get("USERNAME") or "")
     ap.add_argument("--remove", action="store_true")
@@ -99,6 +96,8 @@ def main(argv=None):
     if not a.list:
         if not a.object or not a.rule:
             ap.error("--object and --rule are required (or --list)")
+        if a.rule in OLD_RULES and not a.remove:
+            ap.error("--rule {} skips nothing any more; it can only be removed (--remove)".format(a.rule))
         if not a.remove and not a.reason.strip():
             ap.error("--reason is required: say what the photos show")
     stamp = datetime.date.today().isoformat()

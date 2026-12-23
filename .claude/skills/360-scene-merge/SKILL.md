@@ -74,21 +74,12 @@ python3 scripts/merge_scene.py --scene my_scene --blender /path/to/blender --glb
   Flags: a gross misfit (median > 1 m), a consistent offset > 0.4 m, a part of >= 10 m2 with median > 1.5 m (stretched
   or misplaced, e.g. a roof that runs on to the next building), a box mostly holding other geometry (< 20 % of its splat
   points near the mesh), and a building blend whose active scene holds no `<id>_*` mesh. Keep `--min-opacity` low (0.1).
-  With the report at `factory_logs/splat_check.json`, the runner's re-audit restore holds flagged rows back as
-  `NEEDS_REVIEW splat-check`, and `--pass2` resends them with the flags. It checks placement and size; a missing roof
-  step is the edge-line gate's job. Pass `--align` when the splat is still in the reconstruction's training frame.
+  Set the status of a flagged row to `NEEDS_REVIEW splat-check` by hand: `--pass2` then resends it with the flags from
+  `factory_logs/splat_check.json`. It checks placement and size, not a missing step in a roof. Pass `--align` when the
+  splat is still in the reconstruction's training frame.
   A far part fails only when the cloud has evidence for it: at least `--min-seen` (18 %) of its samples have cloud on
   their normal line (0.3 m radius, 3 m reach), where a misplaced surface's real cloud lies. A surface the capture never
   saw is listed under `unconfirmed`, not failed and not silently passed (the sampler writes the normals it needs).
-- **Regression** ([scripts/regress.py](scripts/regress.py)): every building of the merged model under the current rules
-  in one table: form rules (roof_logic + inside_out, exemptions honoured), a structure card from the cloud inside each
-  building's own box with card_check against it (a flagged card is listed as unconfirmed, it does not judge), the
-  splat_check report and the agreement between them. `--labels` counts known-good passing and known-bad failing;
-  `--cards-dir` writes each card (pending review) for a rebuild; the last line is `FAILING: id,id,...`.
-- **Check disagreement** ([scripts/check_agreement.py](scripts/check_agreement.py)): `--rules rules.json --splat
-  splat_check.json [--labels labels.json]` lists every building where the form rules and splat_check disagree and exits
-  1 when there is one. With test-set labels, a check that fails a known-good building is named as WRONG (fix that check;
-  the case is its test), and a known-bad one caught by one check names the check that caught it.
 - Read the merge report's `intersections` and per-building `bbox`: a house whose box spans tens of metres, or
   thousands of triangle pairs intersecting a neighbour, is a stretched part, not a merge artefact.
 - Log the merge (version, building count, warnings) in `wiki/log.md`.

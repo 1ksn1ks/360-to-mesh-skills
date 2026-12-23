@@ -6,8 +6,9 @@
 
 **Status**: Implemented, waiting for the Ubuntu run
 
-**Input**: Red-team findings B1, B2, B3 and the newest-.blend tie. Before spec 022 (parts list and object region).
-`edge_gate_mode` stays `warn`.
+**Input**: Red-team findings B1, B2, B3 and the newest-.blend tie. Before spec 022 (parts list and object region). A second cut
+before the merge removed the line check of B3 and the contact rules
+([docs/research/repo-cleanup.md](../../docs/research/repo-cleanup.md), section 5).
 
 Research note: [docs/research/honest-checks.md](../../docs/research/honest-checks.md).
 
@@ -31,11 +32,11 @@ Research note: [docs/research/honest-checks.md](../../docs/research/honest-check
 4. **Given** parts without a whole-model score, **Then** they must show the position together.
 5. **Given** a score file without the test, **Then** it is "not run", not PASS.
 
-### User Story 3 - The line check sees missing parts and says when it is blind (Priority: P1)
+### User Story 3 - No check refuses correct work (Priority: P1)
 
-1. **Given** a missing volume or cameras moved 1 m, at 8 and 24 views, **Then** unexplained lines are reported.
-2. **Given** a correct model or a separate neighbour, **Then** none are.
-3. **Given** photo lines along fewer than 45 % of the model's own edges, **Then** the result is "not tested".
+1. **Given** a wall that leans, carries a beam or stands on a plinth, under a roof that sits on it, **Then** nothing fails.
+2. **Given** a part 0.20 m clear of what should hold it, on a building or any other object, **Then** it is a floating part.
+3. **Given** a skill text, a config or a CI step, **Then** it names no removed script.
 
 ### User Story 4 - The highest version wins a time tie (Priority: P2)
 
@@ -45,5 +46,6 @@ Research note: [docs/research/honest-checks.md](../../docs/research/honest-check
 
 - **FR-001**: No check may turn a missing input or a crash into PASS.
 - **FR-002**: Limits come from the research note; none is tuned to pass a scene.
-- **FR-003**: Existing CLI flags and `metrics.json` keys stay; keys are only added.
+- **FR-003**: `metrics.json` keys stay; keys are only added. The flags of removed scripts are gone. A config that still has their
+  keys works.
 - **FR-004**: Works for any object; no names, places or per-object exceptions.

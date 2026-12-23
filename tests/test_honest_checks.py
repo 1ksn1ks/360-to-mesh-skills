@@ -4,8 +4,8 @@
     python tests/test_honest_checks.py
 
 Synthetic solids only, photographed by a ring of cameras; no Blender. Every known-good scene has known-bad twins that
-change one thing: the cameras moved one metre, a volume missing from the model, empty photos, no point cloud, a part
-moved or too long in the .blend, a check that crashes, versions with equal file times.
+change one thing: the cameras moved one metre, a volume missing from the model, no point cloud, a part moved or too long
+in the .blend, a check that crashes, versions with equal file times.
 Research note: docs/research/honest-checks.md
 """
 import ast
@@ -33,26 +33,68 @@ import artifact_gate as ag  # noqa: E402
 import displaced  # noqa: E402
 import fit_distance  # noqa: E402
 import judge_evidence  # noqa: E402
-import line_edges as le  # noqa: E402
 import merge_scene  # noqa: E402
 import metrics_file  # noqa: E402
 import newest_blend  # noqa: E402
 import parts_gate as pg  # noqa: E402
+import pf_critic  # noqa: E402
 import pf_fit  # noqa: E402
 import pflib  # noqa: E402
 import review_common  # noqa: E402
 import stage_sessions as ss  # noqa: E402
 import support  # noqa: E402
-import test_line_edges as lt  # noqa: E402
 import test_parts_gate as pt  # noqa: E402
 
 ONE_METRE = (0.7, 0.7)                  # 0.99 m, the camera shift that used to pass
-BLOCK = lt.box("block", 0, 0, 0, 12, 8, 4)
 
 
 def must(cond, detail):
     if not cond:
         raise AssertionError(detail)
+
+
+def box(name, x0, y0, z0, x1, y1, z1):
+    """The faces of a closed box: (name, corners)."""
+    c = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    out = [(f"{name}_side{k}", [(*c[k], z0), (*c[k - 3], z0), (*c[k - 3], z1), (*c[k], z1)]) for k in range(4)]
+    out += [(f"{name}_ground", [(*p, z0) for p in c[::-1]]), (f"{name}_roof", [(*p, z1) for p in c])]
+    return [(n, np.array(p, float)) for n, p in out]
+
+
+def shade(faces, cam):
+    """A picture of the solids: flat colours, dark outlines, far faces painted first."""
+    img = np.full((cam["H"], cam["W"], 3), (220, 190, 160), np.uint8)
+    light = np.array([0.25, -0.45, 0.86])
+    rows = []
+    for name, p in faces:
+        n = np.cross(p[1] - p[0], p[2] - p[1])
+        uv, z = pflib.proj(cam, p)
+        tone = 0.35 + 0.65 * max(0.0, float(n @ light) / np.linalg.norm(n))
+        rows.append((float(np.median(z)), np.round(uv).astype(np.int32),
+                     [tone * c for c in ((40, 45, 150) if "roof" in name else (170, 185, 200))]))
+    for _z, uv, color in sorted(rows, key=lambda r: -r[0]):
+        cv2.fillConvexPoly(img, uv, color)
+        cv2.polylines(img, [uv], True, (20, 20, 20), 2, cv2.LINE_AA)
+    return img
+
+
+def ring(n, target, r=30.0, h=16.0, folder=Path("."), w=1200, ht=900, f=1100.0):
+    """n cameras on a circle at height h, all looking at the target."""
+    out = []
+    for k in range(n):
+        a = 2 * np.pi * k / n
+        eye = np.array([target[0] + r * np.cos(a), target[1] + r * np.sin(a), h])
+        z = (target - eye) / np.linalg.norm(target - eye)
+        x = np.cross(z, [0.0, 0.0, 1.0])
+        x /= np.linalg.norm(x)
+        m = np.eye(4)
+        m[:3] = np.column_stack([x, np.cross(z, x), z, eye])
+        out.append({"name": f"v{k:02d}", "file": str(folder / f"v{k:02d}.png"), "c2w": m, "w2c": np.linalg.inv(m), "fx": f,
+                    "fy": f, "cx": w / 2.0, "cy": ht / 2.0, "W": w, "H": ht, "width": w, "height": ht})
+    return out
+
+
+BLOCK = box("block", 0, 0, 0, 12, 8, 4)
 
 
 def moved(cams, shift):
@@ -63,95 +105,6 @@ def moved(cams, shift):
         m[:2, 3] += shift
         out.append(dict(c, c2w=m, w2c=np.linalg.inv(m)))
     return out
-
-
-# ----------------------------------------------------------------------------- photo lines (B3)
-def photo(faces, cam, planks=False, seed=0):
-    """Shaded solids, 1 px blur, 3 grey levels of noise; planks: courses 0.6 m apart on the block."""
-    im = lt.shade(faces, cam).copy()
-    eye = np.asarray(cam["c2w"])[:3, 3]
-    lines = []
-    for h in np.arange(0.6, 4.0, 0.6) if planks else []:
-        lines += [((0, y, h), (12, y, h)) for y, seen in ((0, eye[1] < 0), (8, eye[1] > 8)) if seen]
-        lines += [((x, 0, h), (x, 8, h)) for x, seen in ((0, eye[0] < 0), (12, eye[0] > 12)) if seen]
-    lines += [((0, y, 4), (12, y, 4)) for y in (np.arange(0.6, 8.0, 0.6) if planks else [])]
-    for a, b in lines:
-        uv, _z = pflib.proj(cam, np.array([a, b], float))
-        cv2.line(im, tuple(int(v) for v in uv[0]), tuple(int(v) for v in uv[1]), (70, 80, 90), 1, cv2.LINE_AA)
-    im = im + np.random.default_rng(seed).normal(0, 3, im.shape)
-    return cv2.GaussianBlur(np.clip(im, 0, 255).astype(np.uint8), (0, 0), 1)
-
-
-def line_report(true_faces, n, model=BLOCK, shift=None, planks=False):
-    cams = lt.ring(n, target=(7, 4, 3))
-    photos = [photo(true_faces, c, planks, k) for k, c in enumerate(cams)]
-    return lt.run_views(model, photos, moved(cams, shift) if shift else cams)[0]
-
-
-def test_lines_of_the_right_model_pass():
-    neighbour = lt.box("other", 13, 1, 0, 18, 6, 5)                          # 1 m beside it: not part of the object
-    for label, faces, planks in (("plain", BLOCK, False), ("planked", BLOCK, True), ("neighbour", BLOCK + neighbour, False)):
-        rep = line_report(faces, 12, planks=planks)
-        must(rep["lines_ok"] is True and not rep["bad"], (label, rep["counts"], rep["messages"][:2]))
-        must(rep["counts"]["confirmed"] >= le.MIN_CONFIRMED and rep["counts"]["edges"] >= 6, (label, rep["counts"]))
-
-
-def test_known_bad_missing_volume_is_seen():
-    """A whole volume the model lacks: its lines lie outside the model, where no line used to be looked for."""
-    for label, extra in (("beside", lt.box("wing", 12, 1, 0, 18, 7, 4)), ("on top", lt.box("tower", 4, 2, 4, 7, 5, 13)),
-                         ("storey", lt.box("upper", 0, 0, 4, 6, 8, 7))):
-        rep = line_report(BLOCK + extra, 8)
-        must(rep["lines_ok"] is False and rep["bad"], (label, rep["counts"]))
-        ln = rep["bad"][0]
-        must(ln["px"] and len(ln["frames"]) >= le.MIN_SUPPORT and "photo px" in le.line_message(ln), ln)
-
-
-def test_known_bad_cameras_moved_one_metre():
-    """The measured bug: 24 views, 1 m off, 0 unexplained lines and PASS."""
-    for n, planks in ((8, False), (8, True), (24, False)):
-        rep = line_report(BLOCK, n, shift=ONE_METRE, planks=planks)
-        must(rep["lines_ok"] is False, (n, planks, rep["counts"], rep["messages"][:2]))
-
-
-def test_known_bad_empty_photos_are_not_a_pass():
-    cams = lt.ring(8, target=(7, 4, 3))
-    blank = [photo([], c, seed=k) for k, c in enumerate(cams)]
-    few = lt.ring(3, target=(7, 4, 3))
-    for label, rep in (("blank", lt.run_views(BLOCK, blank, cams)[0]),
-                       ("3 cameras", lt.run_views(BLOCK, [photo(BLOCK, c) for c in few], few)[0])):
-        must(rep["overlay_ok"] and rep["lines_ok"] is None and not rep["bad"], (label, rep))
-        must(any(m.startswith(le.NOT_TESTED) for m in rep["messages"]), (label, rep["messages"]))
-        must(le.NOT_TESTED in le.summary(rep), (label, le.summary(rep)))
-
-
-def test_ground_lines_are_not_the_object():
-    """Shadows and paths start at the wall; the ground may slope. An edge above the ground still counts."""
-    edges = lt.edges_of(BLOCK)
-    flat = 0.0
-    slope = {"center": [6.0, 4.0], "a": -0.5, "bx": 0.1, "by": 0.0}          # 1.2 m rise over the block
-    shadow = {"a": np.array([12.1, 0.0, 0.0]), "b": np.array([17.0, -4.0, 0.05]), "frames": []}
-    path = {"a": np.array([12.0, 3.0, 0.12]), "b": np.array([22.0, 3.5, 1.1]), "frames": []}
-    slab = {"a": np.array([12.1, 1.0, 1.0]), "b": np.array([16.0, 1.0, 1.0]), "frames": []}
-    foot = {"a": np.array([0.0, -0.1, 0.0]), "b": np.array([12.0, -0.1, 0.0]), "frames": []}
-    must(le.on_terrain(shadow["a"], shadow["b"], flat, edges), "the object's own shadow")
-    must(le.on_terrain(path["a"], path["b"], slope, edges), "a path on sloped ground")
-    must(not le.on_terrain(foot["a"], foot["b"], flat, edges), "the foot of a wall is an edge of the model")
-    must(le.unexplained([shadow], edges, BLOCK, flat, 0.02) == [], "a shadow was reported")
-    must(len(le.unexplained([slab], edges, BLOCK, flat, 0.02)) == 1, "a missing part 1 m above the ground was not")
-    with tempfile.TemporaryDirectory() as tmp:
-        model = Path(tmp) / "model.py"
-        must(le.find_ground(str(model), BLOCK) == 0.0, "no ground.json: the model's lowest point")
-        (Path(tmp) / "ground.json").write_text(json.dumps(slope), encoding="utf-8")
-        must(abs(le._ground_at(le.find_ground(str(model), BLOCK), (12.0, 0.0)) - 0.1) < 1e-9, "the slope was dropped")
-
-
-def test_pieces_of_one_edge_are_joined():
-    row = np.array([[x, 50.0, x + 12.0, 50.4] for x in range(0, 120, 16)], float)       # 8 pieces, gaps of 4 px
-    other = np.array([[0.0, 60.0, 100.0, 60.0]])
-    got = le._join_pieces(np.vstack([row, other]), le.SEG_PX)
-    must(len(got) == 2 and max(np.hypot(*(s[2:] - s[:2])) for s in got) > 120, got)
-    far = le._join_pieces(np.array([[0.0, 0, 20, 0], [60.0, 0, 80, 0]]), le.SEG_PX)
-    must(len(far) == 2, "a 40 px gap was bridged")
 
 
 # ----------------------------------------------------------------------------- one scene folder for the fit and the gate
@@ -210,11 +163,11 @@ def scene_folder(tmp, shift=(0.0, 0.0), n=6, grey=20.0):
     P = dict(zip(M.NAMES, map(float, M.X0)))
     (fit / "params.json").write_text(json.dumps({"P": P}), encoding="utf-8")
     faces = M.build(P)[0]
-    true = lt.ring(n, target=(0, 0, 2.2), r=17, h=8, tmp=tmp / "raw" / "frames", w=800, ht=600, f=760.0)
+    true = ring(n, (0, 0, 2.2), r=17, h=8, folder=tmp / "raw" / "frames", w=800, ht=600, f=760.0)
     rng = np.random.default_rng(1)
     rows = []
     for t, c in zip(true, moved(true, shift)):
-        im = lt.shade(faces, t).astype(float) + texture((600, 800), grey, rng)[..., None]
+        im = shade(faces, t).astype(float) + texture((600, 800), grey, rng)[..., None]
         cv2.imwrite(t["file"], np.clip(im, 0, 255).astype(np.uint8))
         mask = np.zeros((600, 800), np.uint8)                                # the silhouette of the model as it is placed:
         for _name, poly in faces:                                            # only the edge test can refuse a moved one
@@ -234,22 +187,6 @@ def score(bdir):
         rc = pf_fit.main(["--model", str(pf / "model.py"), "--frames", str(tmp / "raw" / "frames.json"), "--sil-dir",
                           str(tmp / "masks"), "--out-dir", str(out), "--min-sharp", "0", "--eval-only"])
     return rc, json.loads((out / "metrics.json").read_text(encoding="utf-8"))
-
-
-def test_known_bad_not_tested_is_named_by_the_gate():
-    """Three cameras can verify no line, and three heights no roof: the report says so, and block mode fails."""
-    with tempfile.TemporaryDirectory() as tmp:
-        b = scene_folder(tmp, n=3)
-        for heights in (None, np.zeros((3, 3))):
-            if heights is not None:
-                (Path(tmp) / "survey").mkdir()
-                np.savez(Path(tmp) / "survey" / "dem.npz", xyz=heights)
-            rep = le.apply_to_report({"ok": True}, str(b), "warn", log=lambda *a: None)
-            must(rep["ok"] and rep["checks"]["line_edges"] is None and le.DEM_NOT_RUN in rep["warnings"], rep["warnings"])
-            must(any(w.startswith(le.NOT_TESTED) for w in rep["warnings"]), rep["warnings"])
-        rep = le.apply_to_report({"ok": True}, str(b), "block", log=lambda *a: None)
-        must(not rep["ok"] and any(m.startswith(le.NOT_TESTED) for m in rep["missing"]), rep)
-    must("not run" in (le.dem_flag([("broken", None)], np.zeros((20, 3)), 0.0) or ""), "an error in the check was silent")
 
 
 # ----------------------------------------------------------------------------- displaced copies (B2)
@@ -343,6 +280,35 @@ def test_known_bad_one_lucky_part_of_many():
     must(not metrics_file.shown_together([]), "nothing fitted")
 
 
+# ----------------------------------------------------------------------------- the critic sheet
+def test_critic_sheet_draws_only_edges_that_the_camera_sees():
+    """A crate with a thin wide lid. The crate's top edge is 0.10 m under the lid, less than 1 % of the camera distance."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cam = ring(1, (0, 0, 1), r=13, h=16, folder=Path(tmp), w=800, ht=600, f=1800.0)[0]
+        cv2.imwrite(cam["file"], np.full((600, 800, 3), 128, np.uint8))
+        faces = box("crate", -1, -1, 0, 1, 1, 1) + box("lid", -1.4, -1.4, 1, 1.4, 1.4, 1.1)
+        rim, under = (("e", "g", np.array([x, -x, z]), np.array([x, x, z])) for x, z in ((1.4, 1.1), (1.0, 1.0)))
+
+        def sheet(*edges):
+            M = types.SimpleNamespace(build=lambda P: (faces, edges), pose=lambda P: (np.eye(3), np.zeros(3)),
+                                      part_of=lambda name: name.split("_")[0])
+            return pf_critic.row_for(M, {}, cam, "v00", 1200)[0]
+        must(np.abs(sheet(rim).astype(int) - sheet()).max() > 100, "the rim of the lid is not drawn")
+        must(np.array_equal(sheet(rim, under), sheet(rim)), "an edge under the lid is drawn")
+
+
+def test_known_bad_critic_photo_that_cannot_be_read():
+    """The frame is named and the script fails, so a sheet with a missing row is not taken for the whole set."""
+    with tempfile.TemporaryDirectory() as tmp:
+        b = scene_folder(tmp, n=2)
+        (Path(tmp) / "raw" / "frames" / "v01.png").write_bytes(b"")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rc = pf_critic.main(["--model", str(b / "scripts" / "planefit" / "model.py"), "--frames",
+                                 str(Path(tmp) / "raw" / "frames.json"), "--frame", "v00,v01", "--out", str(b / "critic.jpg")])
+        must(rc == 1 and "no row for v01 (cannot read" in said.getvalue() and (b / "critic.jpg").is_file(), (rc, said.getvalue()))
+
+
 # ----------------------------------------------------------------------------- the .blend, the cloud and the fit (B1)
 def write_ply(path, pts):
     head = f"ply\nformat binary_little_endian 1.0\nelement vertex {len(pts)}\n" \
@@ -372,26 +338,24 @@ def coverage(cloud, **kw):
     """support.check_mesh of the block against a cloud written as .ply and read back."""
     with tempfile.TemporaryDirectory() as tmp:
         write_ply(Path(tmp) / "points.ply", cloud)
-        frames = [dict(name=c["name"], c2w=c["c2w"], w2c=c["w2c"], fx=c["fx"], fy=c["fy"], cx=c["cx"], cy=c["cy"], W=c["W"],
-                       H=c["H"]) for c in lt.ring(6, target=(7, 4, 3))]
         pts = support.load_points(str(Path(tmp) / "points.ply"))
-        fails, _ex, notes = support.check_mesh([mesh_part("x01_body", BLOCK)], frames=frames, points=pts, **kw)
+        fails, notes = support.check_mesh([mesh_part("x01_body", BLOCK)], frames=ring(6, (7, 4, 3)), points=pts, **kw)
     return [f for f in fails if "not covered" in f], [n for n in notes if "cover" in n]
 
 
 def test_a_ply_cloud_runs_the_coverage():
-    wing = lt.box("wing", 12, 1, 0, 18, 7, 4)
-    box = (-1.0, -1.0, 20.0, 9.0)
-    must(coverage(surface(BLOCK), footprint=box) == ([], []), "the right model")
-    fails, _notes = coverage(surface(BLOCK + wing), footprint=box)
+    wing = box("wing", 12, 1, 0, 18, 7, 4)
+    ground = (-1.0, -1.0, 20.0, 9.0)
+    must(coverage(surface(BLOCK), footprint=ground) == ([], []), "the right model")
+    fails, _notes = coverage(surface(BLOCK + wing), footprint=ground)
     must(len(fails) == 1, "a wing in the photos that the model misses")
-    fails, notes = coverage(surface(BLOCK + wing), footprint=box, cover_note="the model is not finished")
+    fails, notes = coverage(surface(BLOCK + wing), footprint=ground, cover_note="the model is not finished")
     must(not fails and any("not finished" in n for n in notes), (fails, notes))
-    fails, notes = coverage(surface(BLOCK + wing), footprint=box, region=lambda p: p[:, 0] < 12.01)
+    fails, notes = coverage(surface(BLOCK + wing), footprint=ground, region=lambda p: p[:, 0] < 12.01)
     must(not fails, "points outside the object's region were counted")
-    _fails, notes = coverage(surface(BLOCK)[:20], footprint=box)
+    _fails, notes = coverage(surface(BLOCK)[:20], footprint=ground)
     must(any(n.startswith(support.COVER_NOT_RUN) for n in notes), notes)
-    _f, _e, notes = support.check_mesh([mesh_part("x01_body", BLOCK)])
+    _f, notes = support.check_mesh([mesh_part("x01_body", BLOCK)])
     must(any(n.startswith(support.COVER_NOT_RUN) for n in notes), notes)
 
 
@@ -401,7 +365,7 @@ def gate(bdir, mesh_ok=True, objects=None, seen=None, **kw):
     blend.write_bytes(b"BLENDER-v400" + b"\0" * 64)
     old = time.time() - 120
     os.utime(blend, (old, old))
-    line = "mesh_check: ok | NOTE support: base contact not run: no terrain file" if mesh_ok else "FAIL loose part"
+    line = "mesh_check: ok | NOTE support: photo coverage not run: no point cloud" if mesh_ok else "FAIL loose part"
 
     def run_mesh(*_a, json_out=None, **_kw):
         (seen if seen is not None else {}).update(_kw)
@@ -424,7 +388,7 @@ def test_known_bad_no_cloud_is_not_a_pass():
         rep = gate(b)
         must(rep["infra_errors"] and not rep["ok"] and rep["checks"]["mesh_check"] is None, rep["checks"])
         must(any(m.startswith("infra_error: photo coverage not run") for m in rep["missing"]), rep["missing"])
-        must(any(w.startswith("NOTE support: base contact not run") for w in rep["warnings"]), rep["warnings"])
+        must(any(w.startswith("NOTE support: photo coverage not run") for w in rep["warnings"]), rep["warnings"])
         rep = gate(b, mesh_ok=False)                                         # a real defect stays a defect
         must(rep["checks"]["mesh_check"] is False and any("loose part" in m for m in rep["missing"]), rep["missing"])
         fake = type("Gate", (), {"blend_problem": staticmethod(ag.blend_problem), "mesh_notes": staticmethod(ag.mesh_notes),
@@ -616,18 +580,6 @@ def test_a_face_may_run_on_only_where_photos_do_not_see_it():
     must(len(fails(-4, 2)) == 1 and "border: annex_top goes on past it" in fails(-4, 2)[0], fails(-4, 2))
 
 
-def test_two_roofs_over_one_wall():
-    """Known-bad: a wall under two roofs that both miss it stopped the whole mesh check with a TypeError."""
-    def parts(*heights):
-        wall = mesh_part("x01_wall_s", lt.box("w", 0, 0, 0, 4, 0.3, 3.0))
-        flat = lambda z: np.array([(-1, -1, z), (5, -1, z), (5, 1, z), (-1, 1, z)], float)   # noqa: E731
-        return [wall] + [mesh_part(f"x01_roof_{k}", [("top", flat(z))]) for k, z in enumerate(heights)]
-    must(support.contact_failures(parts(3.0, 3.9), None, "x01", 0.06) == [], "one roof meets the wall")
-    for heights in ((3.4, 3.9), (3.9, 3.4)):
-        fails = support.contact_failures(parts(*heights), None, "x01", 0.06)
-        must(len(fails) == 1 and "gap 0.90 m" in fails[0], fails)
-
-
 def test_known_bad_a_crashed_check_is_not_a_pass():
     """Blender ends with exit code 0 when a script raises, so a mesh check that crashed was a PASS."""
     def blender(raises, flag=True):
@@ -664,12 +616,6 @@ def test_known_bad_a_crashed_check_is_not_a_pass():
             must(rep["checks"]["mesh_check"] is True and rep["checks"]["card_check"] is True and not rep["infra_errors"], rep)
         finally:
             ag.subprocess = keep
-    keep, le.audit_building = le.audit_building, lambda *a, **k: [][0]       # the line check, outside Blender
-    try:
-        rep = le.apply_to_report({"ok": True}, "x01", "warn", log=lambda *a: None)
-    finally:
-        le.audit_building = keep
-    must(not rep["ok"] and "IndexError" in rep["infra_errors"][0] and rep["checks"]["line_edges"] is None, rep)
     said = lambda code, text: ag.verdict("mesh_check", subprocess.CompletedProcess([], code, text, ""))[0]   # noqa: E731
     must([said(0, "mesh_check: PASS"), said(1, "FAIL x\nmesh_check: FAIL"), said(1, "Error: cannot read file"), said(0, ""),
           said(-11, "mesh_check: PASS")] == [True, False, False, None, None], "exit codes")

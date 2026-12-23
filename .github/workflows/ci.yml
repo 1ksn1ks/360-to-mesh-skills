@@ -64,21 +64,17 @@ jobs:
         run: python tests/test_queue_photos.py
       - name: Photo count by GSD, not a fixed 25 m radius (far-only buildings get the fringe hint)
         run: python tests/test_photo_index_gsd.py
-      - name: Splat check (offset, stretched part, missing geometry, restore hold-back)
+      - name: Splat check (offset, stretched part, missing geometry, a marked row is resent)
         run: python tests/test_splat_check.py
-      - name: Detail levels (low/high presets, queue column, prompt, gate, pass-2 claim, dry-run)
-        run: python tests/test_detail_levels.py
       - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
         run: python tests/test_claims.py
       - name: LLM circuit breaker (dead server pauses the worker, rows go back, breaker stops it)
         run: python tests/test_llm_breaker.py
-      - name: Judge-card loop (opening grid, queue order, slot priority, re-audit)
-        run: python tests/test_judge_gpu.py
-      - name: Blind visual judge (mock /v1/chat/completions, gate-owned sheets, factory wiring)
+      - name: Blind visual judge (mock /v1/chat/completions, gate-owned sheets, shared endpoint, factory wiring)
         run: python tests/test_visual_judge.py
       - name: Gate-owned judge (hidden sheets, flat colour, min frames, save guard, colour)
         run: python tests/test_gate_owned.py
-      - name: Judge modes (off default, advisory note only, block) and colour check in code
+      - name: Judge modes (off default, advisory note only, block, old config keys) and colour check in code
         run: |
           python tests/test_judge_mode.py
           python tests/test_colour_check.py
@@ -104,7 +100,7 @@ jobs:
         run: |
           python -m pip install pyyaml
           python tests/test_ci_workflow.py
-      - name: Fit diagnostics (limit failed, direction, empty mask, edges pass but IoU fails, stage line, work-dir case)
+      - name: Fit diagnostics (limit failed, direction, empty mask, edges pass but IoU fails, stage line, bad model refused)
         run: python tests/test_fit_diag.py
       - name: Shell fit root cause (splat growth + band, slope cut, card-selected silhouette, 3D audit, model from the card)
         run: python tests/test_shell_fit_rootcause.py
@@ -112,19 +108,17 @@ jobs:
         run: python tests/test_roof_kit_primitives.py
       - name: Stage budget hygiene (module purge, stale metrics, measured budget, stage cap is an attempt)
         run: python tests/test_stage_budget.py
-      - name: View budget (24 azimuth-spread views, 300-view line_edges in seconds, zero-baseline pair skipped)
+      - name: View budget (24 azimuth-spread views, small list unchanged, cached 90-frame list capped)
         run: python tests/test_view_budget.py
-      - name: Check rules (unseen part unconfirmed, misplaced part fails, disagreement listed and named)
+      - name: Check rules (unseen part unconfirmed, misplaced part fails)
         run: python tests/test_check_rules.py
       - name: Repair loop (failure note, stop on repeat, locked-part revert)
         run: python tests/test_repair_loop.py
-      - name: Edge-line gate (two-height fail, shadow/tiles/gutter pass, missing overlay)
-        run: python tests/test_line_edges.py
       - name: Honest checks (cameras moved 1 m, missing volume, texture, no cloud, moved .blend, equal file times; never a silent PASS)
         run: python tests/test_honest_checks.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
         run: python tests/test_terrain.py
-      - name: Support contact (seated parts, gap, silhouette, evidence, opening pockets, waiver scope, recessed vs floating)
+      - name: Support (heights by construction, photo coverage, two-photo evidence, waivers, a part that hangs free)
         run: python tests/test_support.py
       - name: Scene classify and interior routing (cues, mock VLM, queue, scale, planes)
         run: python tests/test_scene_classify.py

@@ -8,12 +8,14 @@
 3. factory: two factory_runner.py processes (2 workers each) on ONE queue, normal mode and --pass2,
    with a fake agent -> zero duplicate building ids, no two agents ever in one folder, no leases left behind
 4. crash: a runner killed mid-build leaves RUNNING + a dead lease; the next runner recovers that building
+5. signals: SIGINT and SIGTERM stop the runner, SIGHUP does not (nohup)
 """
 import json
 import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -234,6 +236,25 @@ def test_crash(tmp):
     check(not claim.exists(), "lease released after the recovered run")
 
 
+def test_sighup_is_ignored():
+    """Known-bad: SIGHUP was a stop signal, so `nohup factory_runner.py &` ended with exit 129 when the terminal closed."""
+    if not hasattr(signal, "SIGHUP"):
+        return
+    print("signals")
+    before = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+
+    def handler(signum, frame):
+        return None
+    try:
+        fr.install_stop_signals(handler)
+        check(signal.getsignal(signal.SIGHUP) == signal.SIG_IGN, "SIGHUP is ignored")
+        check(signal.getsignal(signal.SIGINT) is handler and signal.getsignal(signal.SIGTERM) is handler,
+              "SIGINT and SIGTERM stop the runner")
+    finally:
+        for sig, old in before.items():
+            signal.signal(sig, old)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--fake-agent":
         return fake_agent(sys.argv[2], sys.argv[3])
@@ -241,6 +262,7 @@ def main():
         return race_child(*sys.argv[2:5])
     base = Path(tempfile.mkdtemp(prefix="claims_"))
     try:
+        test_sighup_is_ignored()
         test_stale_rules(base / "stale")
         test_raw_race(base / "race")
         test_factory(base / "normal", pass2=False)

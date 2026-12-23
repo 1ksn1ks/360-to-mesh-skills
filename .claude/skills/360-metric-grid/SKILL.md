@@ -41,7 +41,7 @@ Exterior walls: `normal` (or `u × v`) points out of the building, toward the dr
 1. **Define each wall plane** from the outline fit/RANSAC: an origin (bottom-left corner seen from outside), unit `u` (along the wall), unit `v` (up), `width`, `height`. Store as `wall_<name>.json`.
 2. **Pick the best original frames** per wall: `pick_sides.py --frames frames.json --wall wall_south.json --top 3`.
 3. **Project the grid** onto each: `grid.py --frames frames.json --frame <name> --wall wall_south.json --out qa/grid_south_<frame>.jpg`. Numbers along the left/bottom edges show metres from the wall origin.
-4. **Read coordinates, don't guess.** If `scripts/openings.json` is already there (the factory scout wrote it), place every opening from it: `u`, `v` are the bottom-left corner in wall metres, and each `part` is one `parts_lib` function. Do not measure those again. Otherwise read `(u, v, width, height)` off the grid into `HANDOFF.md` and cross-check a second photo.
+4. **Read coordinates, don't guess.** Read `(u, v, width, height)` off the grid into `HANDOFF.md` and cross-check a second photo.
 5. Model Stage 2 (Infill) from those numbers (see `360-staged-modelling`).
 6. After building, render the model from the same solved cameras with `360-visual-qa/scripts/render_cams.py --frames frames.json --frame <name>` and run `sbs.py` on photo + render to confirm the model matches (see `360-visual-qa`).
 
@@ -51,7 +51,7 @@ Exterior walls: `normal` (or `u × v`) points out of the building, toward the dr
 - A grid on a wrong plane lies convincingly: if gridlines don't sit on the wall edges/corners in the photo, fix the plane first.
 - Photos win over the brief: never add attachments or details that no photo shows.
 - Doors and gates: model them **closed** in their real closed position even if the photo shows them open.
-- Details are placed from `scripts/openings.json` when the facade scout has written it, otherwise from the grid in 2–3 photos, then checked visually. Do not measure openings by hand and do not add a second measuring script: `360-build-factory/scripts/facade_grid.py` is the one that turns detections into wall metres. Do not fit splats once the shell is accurate.
+- Details are placed from the grid in 2–3 photos, then checked visually. Do not fit splats once the shell is accurate.
 
 ## Data formats (minimal)
 `frames.json`

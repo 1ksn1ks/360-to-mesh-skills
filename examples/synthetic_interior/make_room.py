@@ -101,25 +101,13 @@ def write_scene(out):
     with open(os.path.join(wiki, "r01", "scale.json"), "w", encoding="utf-8") as fh:
         json.dump(scale, fh, indent=1)
         fh.write("\n")
-    spec = {
-        "id": "r01",
-        "exterior_wall_thickness_m": 0.25,
-        "rooms": {"room_a": {"walls": [
-            {"id": "north", "role": "shell", "thickness_m": 0.25},
-            {"id": "partition", "role": "partition", "thickness_m": 0.12},
-        ]}},
-        "doorways": [],
-    }
-    with open(os.path.join(wiki, "r01", "rooms.json"), "w", encoding="utf-8") as fh:
-        json.dump(spec, fh, indent=1)
-        fh.write("\n")
     for name, body in (
         ("log.md", "# Scene log\n\n## [2026-12-13] ingest | r01 | Synthetic interior\n\n"
          "- Three frames: one room, one doorway, one exterior shell. Scale is the door tape in r01/scale.json.\n"),
         ("materials.md", "# Materials\n\n| material | hex | how measured | metallic | roughness | owner-confirmed? |\n"
          "|---|---|---|---|---|---|\n| plaster | | median of 5 photos, not yet sampled | 0.0 | 0.7 | no |\n"),
         ("neighbors.md", "# Neighbours\n\n- r01 room shares the doorway r02 with the exterior shell r03.\n"
-         "- Shell wall thickness 0.25 m is the number join_rooms checks.\n"),
+         "- Shell wall thickness: 0.25 m.\n"),
     ):
         with open(os.path.join(wiki, name), "w", encoding="utf-8") as fh:
             fh.write(body)
@@ -133,7 +121,7 @@ No blend yet. The room cloud is raw/room.npz (4 m by 3 m by 2.5 m).
 
 1. examples/synthetic_interior/make_room.py writes the frames, the cloud and scale.json.
 2. 360-scene-classify/scripts/classify_scene.py tags the frames and fills scene_type.
-3. 360-interior/scripts/scale_ref.py then room_planes.py then join_rooms.py.
+3. 360-interior/scripts/scale_ref.py then room_planes.py.
 
 ## 3. Locked parameters and why
 

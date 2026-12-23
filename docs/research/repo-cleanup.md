@@ -61,7 +61,7 @@ with its own pass line, and no step names a removed file.
 
 ## 5. Second cut: one wrong rule and fourteen scripts
 
-Status: on branch `021b-honest-checks`, before its merge. The files as they were: `git show a36970d:<path>`
+Status: implemented on branch `021b-honest-checks`, before its merge. The files as they were: `git show a36970d:<path>`
 Fix attempts: 0
 
 ### Root cause
@@ -127,9 +127,10 @@ The three sources of section 2, and:
 - The splat check keeps its hold-back: a building it flags is marked by hand, and `--pass2` sends it back with its flags.
 - Old keys in a scene's own config (`judge_gpu`, `detail_level`, `detail_levels`, `edge_gate_mode`) are ignored. A scene that used
   the high level sets `gate.max_tris`, `min_blends` and `min_qa_images` itself.
-- `pf_critic.py` still draws the model's visible edges in red, now without photo lines.
+- `pf_critic.py` still draws the model's visible edges in red, now without photo lines. An edge is hidden when every face
+  within one pixel of it is nearer. The old limit, 1.5 % of the camera distance, also drew the wall top under a thin roof.
 - No depth model is named any more. The tape measure is the scale source.
-- No threshold is added or changed.
+- No threshold of a check is added or changed.
 
 ### Limits until spec 022
 
@@ -140,6 +141,8 @@ no check looks for:
 - a gap under 0.10 m
 - a whole object that stands above the terrain or is buried in it (the fit against the photos can still refuse its height)
 - a step inside the outline, such as one roof half too high. The line check found it with 12 or more cameras (synthetic)
+- an open front that the model closes. The rule stays in `support.py`, but the opening boxes it reads (`scripts/opening_dets.json`)
+  came from `facade_scout`, which was off in the template. The two-photo rule reads `raw/photo_index.json`, as it did then
 
 The known-bad cases of the contact rule leave `tests/known_bad/README.md` because the rule was wrong. The first three points are
 the cases that spec 022 has to bring back.
@@ -154,12 +157,15 @@ Known-good (must pass):
 - A `support:` entry in a wall's `logic_exempt` does not remove the wall from the photo coverage.
 - A config with the old keys: the factory runs.
 - `run_example.py`: the critic sheet is drawn, and the example passes its gate.
+- A crate with a thin lid on the critic sheet: the rim of the lid is drawn, the crate's edge under it is not.
 
 Known-bad (must fail):
 - A roof 0.20 m above its walls, plumb and leaning: a floating part.
 - Structure in the photos that the model does not cover.
 - A detail with fewer than two photos, also when it has a `support:` entry.
 - A `model.py` that breaks the rules, in `pf_fit.py` and in `pf_critic.py`: exit 1 and a message, no traceback.
+- A photo that cannot be read, in `pf_critic.py`: the frame is named and the exit code is 1.
+- A lamp 0.20 m above its arm: a floating part (an object that is no building).
 - A CI step that names a removed script, and a test file that no CI step runs.
 
 Heavy runs: the full suite on Ubuntu before the merge, including the `--blender` tests. Pass rule: every suite ends with its own

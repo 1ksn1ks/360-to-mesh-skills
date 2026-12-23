@@ -141,7 +141,6 @@ def test_factory_passes_the_same_mode():
     assert "--parts-check require" in fr.gate_cmd(dict(g, gate={"parts_check": "require"}), "wiki/x01")
     tpl = json.loads((SK / "360-build-factory/templates/factory.config.json").read_text(encoding="utf-8"))
     assert tpl["gate"]["parts_check"] == "require" and "parts_check" in fr.GATE_KEYS
-    assert json.dumps(tpl).count('"edge_gate_mode": "warn"') == 1
 
 
 # ----------------------------------------------------------------------------- known-bad

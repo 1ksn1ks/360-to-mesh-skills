@@ -200,9 +200,6 @@ def test_empty_render_is_an_evidence_error():
         b = plant(tmp, ["f_ok", "f_blank", "f_ok2"])
         ev = je.build_evidence(b, n=4, min_frames=3, render_fn=render_fn)
         assert not ev["ok"] and ev["error"].startswith("evidence error") and "f_blank" in ev["error"], ev
-        import reaudit
-        judged = {"ok": False, "error": ev["error"], "frames": []}
-        assert reaudit.set_verdict(judged, 0.34) == "infra", "an evidence error never demotes in the re-audit"
 
 
 def test_fewer_than_three_frames_fails_the_gate():

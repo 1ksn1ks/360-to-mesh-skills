@@ -16,10 +16,9 @@ After each stage session the FACTORY (not the agent) runs that stage's checks:
               A pre-existing failing file is not this attempt's verdict. With a PARTS.md, every PASS `fit` row also
               needs its per-part fit (parts_gate.part_fit, work/planefit/<id>/<part>/ included); with PARTS.md and no
               whole-model metrics.json, the per-part fits are the verdict.
-  mesh        mesh_check.py on the newest .blend (hygiene + roof_logic + support contact)
+  mesh        mesh_check.py on the newest .blend (hygiene, floating parts, roof_logic, photo coverage and evidence)
   card:shell  card_check.py --stage shell against the approved card
   card:roof   card_check.py --stage roof
-  edges       line_edges overlay audit (warn: an overlay must exist; block: unexplained lines fail too)
   gate        the full artifact gate
 and refuses to start the next stage until they pass. A failed stage gets a fresh repair session with the
 failures; max_attempts counts per stage. The results are written by the factory to stage_state.json in the
@@ -81,27 +80,27 @@ DEFAULT_STAGES = [
      "approved card come from it (model.py by card_model.py, built with roof_kit.from_card). Save a new version.",
      "skills": [UNIVERSAL, "360-outline-fit#4. Parametric outline fit", PER_PART_FIT,
                 "360-outline-fit#5. Critic pass (after the numbers pass)", STAGES_6, *REVIEW],
-     "checks": ["fit", "mesh", "card:shell", "edges"]},
+     "checks": ["fit", "mesh", "card:shell"]},
     {"name": "infill", "role": "build",
      "goal": "Stage 2 Openings and recesses. " + _ROWS + "Real cuts with real depth, placed from the 1 m metric grid "
      "on the parent face. Save a new version.",
      "skills": [UNIVERSAL, "360-metric-grid", STAGES_6, PER_PART_FIT, *REVIEW],
-     "checks": ["mesh", "edges"]},
+     "checks": ["mesh"]},
     {"name": "roof", "role": "build",
      "goal": "Stage 3 Covers and caps (roof, dome, lid, canopy, seat). " + _ROWS + "Covers of roofed volumes follow "
      "the card. Save a new version.",
      "skills": [UNIVERSAL, STAGES_6, "360-staged-modelling#Symmetry and shared parts", PER_PART_FIT, *REVIEW],
-     "checks": ["fit", "mesh", "card:roof", "edges"]},
+     "checks": ["fit", "mesh", "card:roof"]},
     {"name": "ends", "role": "build",
      "goal": "Stage 4 Secondary volumes (wings, annexes, bases, legs, plinths). " + _ROWS + "Save a new version.",
-     "skills": [UNIVERSAL, STAGES_6, PER_PART_FIT, *REVIEW], "checks": ["mesh", "edges"]},
+     "skills": [UNIVERSAL, STAGES_6, PER_PART_FIT, *REVIEW], "checks": ["mesh"]},
     {"name": "attachments", "role": "build",
      "goal": "Stage 5 Attachments and thin parts (small attached, thin and organic parts; a repeated row goes with "
      "the stage of its base part). " + _ROWS + "Siblings through the shared parts_lib; then the measured materials. "
      "Save a new version.",
      "skills": [UNIVERSAL, STAGES_6, "360-staged-modelling#Materials: measured sRGB, stored linear", PER_PART_FIT,
                 *REVIEW],
-     "checks": ["mesh", "edges"]},
+     "checks": ["mesh"]},
     {"name": "final", "role": "review",
      "goal": "Stage 6 Walk-around and final QA: the part table for every PARTS.md row, close-ups, the walk-around, "
      "HANDOFF.md, then the artifact gate until it exits 0.",
@@ -421,16 +420,9 @@ STAGE_CAP_LINE = ("stage call cap reached: the session was stopped at its per-ca
                   "passed. Finish only what they name; do not redo work that is already saved")
 
 
-def building_budget(level, run_timeout_sec, configured=0):
-    """Seconds for one per-stage building.
-
-    Low: the measured sum, unless the run timeout is already longer.
-    High: the run timeout the caller already multiplied by time_factor. 10074 is not scaled.
-    """
-    if level == "high":
-        return int(run_timeout_sec)
-    measured = int(configured or BUILDING_BUDGET_SEC)
-    return max(int(run_timeout_sec), measured)
+def building_budget(run_timeout_sec, configured=0):
+    """Seconds for one per-stage building: the measured sum, unless the run timeout is already longer."""
+    return max(int(run_timeout_sec), int(configured or BUILDING_BUDGET_SEC))
 
 
 def stage_call_seconds(left, stage_limit, floor=STAGE_START_FLOOR_SEC):
@@ -499,7 +491,6 @@ CHECK_HINTS = {
     "mesh": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --support",
     "card:shell": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage shell",
     "card:roof": "blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/card_check.py -- --card {rel}/structure.json --stage roof",
-    "edges": "python3 {skills}/360-outline-fit/scripts/line_edges.py --building {rel}",
 }
 
 
@@ -636,16 +627,6 @@ def make_checker(bdir, gate, cfg):
             if ok is None:
                 return None, "infra_error: " + line
             return ok, line if not ok else f"{kind}: PASS"
-        if kind == "edges":
-            import sys
-            sys.path.insert(0, str(SKILLS / "360-outline-fit" / "scripts"))
-            import line_edges
-            rep = {"ok": True, "missing": [], "warnings": [], "checks": {}}
-            mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode") or "warn"
-            line_edges.apply_to_report(rep, Path(bdir), mode, log=lambda *a: None)
-            if rep.get("infra_errors"):
-                return None, "infra_error: " + "; ".join(rep["infra_errors"])
-            return bool(rep["ok"]), "; ".join(rep["missing"]) or line_edges.summary(rep["line_edges"])
         if kind == "gate":
             rep = cfg["_gate_check"](Path(bdir))
             if rep.get("infra_errors"):

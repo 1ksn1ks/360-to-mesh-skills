@@ -39,7 +39,7 @@ Swap `command` for your agent: `["codex","exec","{prompt}"]`, `["opencode","run"
 ## 2. Local 1-GPU / multi-GPU
 - Run **one LLM server per builder GPU** (24 GB+ each). A fast, spatially strong quantised VLM works well; run it at full context (e.g. 256K, q8_0 KV cache) and make the **server context equal to the agent CLI's context window** so compaction triggers instead of failing with HTTP 400.
 - Pin servers with `CUDA_DEVICE_ORDER=PCI_BUS_ID` + `CUDA_VISIBLE_DEVICES=<n>` and give each its own port (`--alias`, `--jinja` for tool calling on llama.cpp).
-- Optional **prep & render GPU** (12 GB+): photogrammetry and Blender OptiX/CUDA renders; the runner pins Blender to it via `render_gpu`, keeping builder VRAM free. The blind judge is its own small card and one loaded vision model. With `"judge_gpu": {"enabled": true}` that model also scouts facade openings, tags original frames and re-audits saved buildings whenever the gate is not calling, so the card does not sit idle between buildings.
+- Optional **prep & render GPU** (12 GB+): photogrammetry and Blender OptiX/CUDA renders; the runner pins Blender to it via `render_gpu`, keeping builder VRAM free. The blind judge is its own small card and one loaded vision model.
 - Your agent CLI must be told which endpoint to use. Many CLIs read a settings file with a base URL; if it overrides the flag, define **one model entry per port** there and select it with `{model}` (a CLI flag for the base URL may be silently ignored).
 
 ```json

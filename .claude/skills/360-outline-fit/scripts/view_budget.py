@@ -2,11 +2,11 @@
 """view_budget.py - a deterministic, azimuth-spread cap on the views one building uses.
 
 A dense capture (a 360 rig renders several views per panorama, hundreds of panoramas) sees one building in
-hundreds of views. Most of them repeat a direction another view already covers. pf_fit.py and line_edges.py
-keep at most VIEW_BUDGET of them:
+hundreds of views. Most of them repeat a direction another view already covers. pf_fit.py keeps at most
+VIEW_BUDGET of them:
 
-  * SECTOR_DEG 30 = 2 x 15 deg. line_edges.py already treats two directions within 15 deg as the same
-    (PARALLEL_DEG), so every azimuth is within 15 deg of a sector centre. 360 / 30 = 12 sectors.
+  * SECTOR_DEG 30 = 2 x 15 deg: every azimuth is within 15 deg of a sector centre, and viewing planes that cross at
+    less than 15 deg do not place a line (fit_distance.MIN_ANGLE_DEG). 360 / 30 = 12 sectors.
   * PER_SECTOR 2: two views are the minimum to triangulate a line.
   * VIEW_BUDGET 24 = 12 x 2. Each view has 23 others to pair with (LIMAP pairs 20), and a plane facade,
     visible over at most 180 deg (6 sectors), keeps 12 views (LIMAP needs 4).
@@ -22,13 +22,6 @@ N_SECTORS = int(round(360.0 / SECTOR_DEG))          # 12
 PER_SECTOR = 2
 VIEW_BUDGET = N_SECTORS * PER_SECTOR                 # 24
 SAME_CENTRE_M = 1e-3
-
-
-def azimuth_deg(camera_xy, centre_xy):
-    """Azimuth of the camera around the building centre, degrees in [0, 360)."""
-    dx = float(camera_xy[0]) - float(centre_xy[0])
-    dy = float(camera_xy[1]) - float(centre_xy[1])
-    return math.degrees(math.atan2(dy, dx)) % 360.0
 
 
 def sector_of(az_deg):

@@ -46,7 +46,6 @@ side offsets in px, + = the model reaches past it); fit.log ends with fit_diag's
   --only-frames f1,f2   restrict to these frames;  --reselect: redo the frame selection
   --sil-z0 Z        silhouette cut-off (world z; default model SIL_Z0, else local ground + 0.3 m)
   --branch-mask     drop samples where tree branches cross the edge (dense, incoherent gradients)
-  --push-blender [--port N]  after every round, show the model in an open Blender (blender_bridge / blender-mcp)
   --min-sharp, --min-size, --max-dist, --min-vis   frame selection thresholds
 Bound hits: a parameter that ends on its bound is reported (BOUND); measure it from the cloud, pin it, refit.
 Requires numpy, scipy, opencv-python(-headless).
@@ -54,7 +53,6 @@ Requires numpy, scipy, opencv-python(-headless).
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -73,8 +71,6 @@ import view_budget  # noqa: E402
 import fit_diag  # noqa: E402
 import sil_ref  # noqa: E402
 
-CLIENT = os.path.normpath(os.path.join(HERE, "..", "..", "360-staged-modelling", "scripts", "blender_client.py"))
-PUSH = os.path.join(HERE, "pf_push_blender.py")
 ZS = 4                                   # occlusion z-buffer cell (px)
 PART_MIN_SAMPLES = 10                    # visible edge samples (2 px apart) before a part or card volume is scored alone
 GROUPS = ["verge", "eave", "fascia", "ridge", "hip", "valley", "wall_corner", "wall_top", "roof_wall", "ground", "chimney",
@@ -143,8 +139,6 @@ def parse(argv):
     ap.add_argument("--branch-mask", action="store_true")
     ap.add_argument("--edge-ok", type=float, default=4.0)
     ap.add_argument("--iou-ok", type=float, default=0.9)
-    ap.add_argument("--push-blender", action="store_true")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("BL_PORT", "9876")))
     return ap.parse_args(argv)
 
 
@@ -926,16 +920,6 @@ class Fit:
                      + "  -> measure from the cloud, pin (narrow lo/hi), refit")
         return hits
 
-    def push_blender(self):
-        if not self.a.push_blender:
-            return
-        try:
-            r = subprocess.run([sys.executable, CLIENT, PUSH, "--port", str(self.a.port), "--timeout", "60", "--",
-                                "--faces", os.path.join(self.wd, "faces.json")], capture_output=True, text=True, timeout=90)
-            self.log("   blender:", (r.stdout.strip().splitlines() or [r.stderr.strip()[:120] or "?"])[-1])
-        except Exception as exc:                 # never fatal
-            self.log("   blender push failed:", exc)
-
     # ------------------------------------------------------------------ run
     def run(self):
         a, M = self.a, self.M
@@ -999,7 +983,6 @@ class Fit:
 
         x = x0.copy()
         self.save(x, "start")
-        self.push_blender()
         radii = [float(r) for r in a.radii.split(",")] if a.radii else ([8, 6, 4, 4] if a.resume else [24, 16, 10, 7, 5, 4, 4])
         act = (np.ones(len(x0), bool) if not a.active else
                np.array([any(n == t or n.startswith(t) for t in a.active.split(",")) for n in M.NAMES]))
@@ -1028,7 +1011,6 @@ class Fit:
                      f"{np.median(np.abs(r1[:len(rows)])):.2f} | nfev {sol.nfev} {time.time() - t0:.0f}s")
             self.log("   ", {n: round(float(v), 3) for n, v in zip(M.NAMES, x)})
             self.save(x, f"it{it}")
-            self.push_blender()
         self.bound_hits(x)
         tag = a.tag or "fit"
         if a.no_eval:

@@ -64,14 +64,10 @@ Save a cross-section `qa/section_*.jpg` the same way the exterior branch does. T
 ## 3. One building, several rooms
 Doorways (the `mixed` frames, and the opening in the wall plane) connect rooms. One building id, not one file per room.
 
-```bash
-python3 .claude/skills/360-interior/scripts/join_rooms.py --spec wiki/r01/rooms.json --out wiki/r01/joined.json
-```
-
 - Every room except a single-room building is reached through a doorway.
-- Each doorway has width, height, `swing` (`in` or `out`), `hinge` (`left` or `right`) and `"closed": true`.
-- The mesh is the **closed** door. Swing and hinge are metadata, even when the photo shows the door open.
-- `role: "shell"` walls (the ones that are also the building's outside wall) must match `exterior_wall_thickness_m` within `--tol` (0.05 m) when that number exists. Partitions are thinner and are not compared. A `mixed` building with no exterior thickness recorded fails the join.
+- Write each doorway into HANDOFF field 3: width, height, swing (`in` or `out`) and hinge side (`left` or `right`).
+- The mesh is the **closed** door. Swing and hinge are notes, even when the photo shows the door open.
+- A wall that is also the building's outside wall has the thickness of the exterior, within 0.05 m. Partitions are thinner and are not compared. A `mixed` building with no exterior thickness recorded is `NEEDS_REVIEW`.
 
 ## 4. Model — the same six stages, different shell
 Follow [`360-staged-modelling`](../360-staged-modelling/SKILL.md). The stage names do not change:
@@ -81,7 +77,7 @@ Follow [`360-staged-modelling`](../360-staged-modelling/SKILL.md). The stage nam
 | Shell | inward walls, floor, ceiling from the locked planes. Floor inset ~2 cm. |
 | Infill | openings from the metric grid. Doors and gates **closed**. |
 | Roof | the ceiling (and the exterior roof only on a mixed building's outdoor frames). |
-| Ends | the doorway connections from `joined.json`, not a neighbour pulled in from `neighbors.md`. |
+| Ends | the doorways of section 3, not a neighbour pulled in from `neighbors.md`. |
 | Attachments | shared `parts_lib` (identical windows, trims, lamps of one type). |
 | Walk-around | [`views.py --mode room --planes wiki/<id>/planes.json`](../360-metric-grid/scripts/views.py): 24 eye-level looks from the most open point of the floor polygon toward the walls, plus ceiling and floor. One rig per room. |
 
@@ -92,15 +88,12 @@ Metric grid: the wall `normal` points toward the cameras (into the room). `pick_
 ## 5. QA — the two questions, plus this list
 [`360-visual-qa`](../360-visual-qa/SKILL.md) still applies: right place and size versus the photo, and would a stranger recognise it in a straight-on eye-level close-up. A defect from one angle fails the building. Shadows, stains and lighting are never geometry.
 
-Also record `wiki/<id>/interior_qa.json` and run:
+Check this list too, and write the evidence for each line (a number, a frame or a QA image) into `qa/review_<id>.md`. No script checks it.
 
-```bash
-python3 .claude/skills/360-interior/scripts/interior_qa.py --check wiki/r01/interior_qa.json
-```
-
-The record must say: doors modelled closed; swing recorded; ceiling height in metres (`ceiling_height_m` from planes.json) and matching `scale.json`; every room listed in `rooms_connected`; shell thickness consistent with the exterior where both exist; `shadows_as_geometry` false; `photo_projected_textures` false; `walk_views` ≥ 24; eye-level close-ups done; colour is the median of at least 5 photos; `lighting` is `interior` (practicals and light through openings — the indoor equivalent of sun + sky, not a flat studio).
-
-The script checks the record. It does not look at the pictures. You still look.
+- Doors modelled closed, swing noted, every room connected.
+- Ceiling height (`ceiling_height_m` in planes.json) agrees with `scale.json`; shell thickness agrees with the exterior where both exist.
+- No shadow built as geometry, no photo-projected texture; each colour is the median of at least 5 photos.
+- A walk-around of at least 24 views and eye-level close-ups, under interior light (practicals and light through openings, the indoor equivalent of sun + sky, not a flat studio).
 
 ## Real indoor footage: what goes wrong first
 The synthetic room does not test these. Check them before blaming the fit.
@@ -111,7 +104,7 @@ The synthetic room does not test these. Check them before blaming the fit.
 | Plain walls: SfM matches nothing, dense depth has holes | Undistort 360 frames into overlapping pinhole views as a rig (COLMAP `panorama_sfm.py`, `doc/rigs.rst`). If the model still breaks into pieces, try a dense matcher (MASt3R-SfM) for poses. For dense depth on plain walls, a planar-prior MVS (ACMP / ACMMP) fills where PatchMatch leaves holes. |
 | Rooms reconstruct as separate models | Capture slow passes through every doorway that see both rooms. Separate models with no shared images cannot be merged safely; re-capture the doorway, do not hand-align. |
 | No gravity | `colmap model_orientation_aligner`, or `room_planes.py --up cameras`. |
-| Scale is wrong or drifts | Two or more tape distances in `scale.json`, far apart in the house. A monocular metric-depth model (Depth Pro, Metric3D v2, MoGe-2) is a rough sanity check of the factor (a gross error, such as a wrong edge or a factor of 2); it is never the scale source. |
+| Scale is wrong or drifts | Two or more tape distances in `scale.json`, far apart in the house: `scale_ref.py` exits 1 when they disagree. |
 | A one-panorama room | HorizonNet / LGT-Net layout (see sources) is a cross-check of the floor polygon, not a replacement. |
 
 Sources and licences: [`360-scene-classify/references/sources.md`](../360-scene-classify/references/sources.md).

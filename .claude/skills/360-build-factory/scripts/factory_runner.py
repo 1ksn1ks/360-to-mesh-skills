@@ -24,19 +24,14 @@ What it does
      is down. While an agent runs, the endpoint is polled; down for llm_down_grace_sec stops the agent, and the row
      goes back to the status it had before the claim instead of being marked failed. llm_breaker_trips such stops
      in a row stop the worker. A dead server never burns through the queue.
-  --pass2 upgrades already-started buildings that fail the gate instead of taking new ones. A NEEDS_REVIEW reaudit
-  row is resent only when factory_logs/reaudit_report.json holds a judge FAIL for it. Before every run (queue or
-  --pass2) the runner sets NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE, except rows that
-  factory_logs/splat_check.json (360-scene-merge/scripts/splat_check.py) flags: those become NEEDS_REVIEW splat-check
-  and --pass2 resends them with the flags. --restore-reaudit does only that and exits (--dry-run only lists them).
-  Detail levels (detail_levels.py): the queue's `detail` column (low | high) > --detail-level > the config's
-  "detail_level" > low. high = hero building: 60k triangles, 6 versions, 24 QA images, close-ups required, mesh_check,
-  4x build time. The level reaches the builder prompt, the worker's gate command and every gate check of the runner.
+  --pass2 upgrades already-started buildings that fail the gate instead of taking new ones. A row that a person set to
+  "NEEDS_REVIEW splat-check" is resent too, with the flags of factory_logs/splat_check.json
+  (360-scene-merge/scripts/splat_check.py), even when its gate passes.
 
 Usage
   factory_runner.py --config factory.config.json [--quality sharp,soft] [--timeout 5400]
                     [--max-per-worker N] [--max-attempts N] [--pass2] [--only ID] [--workers N]
-                    [--dry-run] [--no-health-check] [--restore-reaudit]
+                    [--dry-run] [--no-health-check]
   factory_runner.py --claim-status DIR                       exit 0 = free, 3 = live claim (prints it)
   factory_runner.py --claim DIR --owner NAME [--ttl SEC]     manual lease for an agent outside the runner (renew = repeat)
   factory_runner.py --release DIR --owner NAME
@@ -105,7 +100,6 @@ HOST = socket.gethostname()
 HELD = {}                      # token -> Lease, released at exit / on a signal
 HELD_LOCK = threading.Lock()
 ACTIVE_PROCS = set()           # running agent processes, killed on a signal before the leases are released
-GPU_LOOP = None                 # judge-card work loop (scout / photo tag / reaudit); stopped with the workers
 
 
 def now_iso():
@@ -390,8 +384,6 @@ def install_stop_signals(handler):
 
 def _on_signal(signum, frame):
     log(f"signal {signum}: stopping agents and releasing building claims")
-    if GPU_LOOP is not None:
-        GPU_LOOP.stop.set()
     stop_agents()
     release_all()
     os._exit(128 + int(signum))
@@ -482,8 +474,6 @@ def gate_cmd(cfg, rel_dir):
     if judge_mode(cfg) != "off":
         flags += [f'{flag} "{judge_opt(cfg, key)}"' for key, flag in JUDGE_FLAGS if judge_opt(cfg, key) not in (None, "")]
         flags.append(f"--visual-judge-mode {judge_mode(cfg)}")
-    if cfg.get("_vlm_slot") and judge_mode(cfg) != "off":
-        flags.append(f'--vlm-slot-dir "{cfg["_vlm_slot"]}"')
     if g.get("strict"):
         flags.append("--strict")
     if g.get("min_dim"):
@@ -519,9 +509,6 @@ def gate_cmd(cfg, rel_dir):
             flags.append(f"--colour-max-de {g['colour_max_de']}")
         if g.get("blender") and not g.get("mesh_check") and g.get("card_check") not in ("auto", "require"):
             flags.append(f'--blender "{g["blender"]}"')
-    mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
-    if mode in ("warn", "block"):
-        flags.append(f"--edge-gate-mode {mode}")
     return f'python3 "{GATE}" {rel_dir} ' + " ".join(flags)
 
 
@@ -569,24 +556,8 @@ def with_visual_judge(check):
                 blender=g.get("blender") or os.environ.get("BLENDER"),
                 n=4 if n is None else int(n), min_frames=3 if minimum is None else int(minimum),
                 seed=visual_judge.DEFAULT_SEED if seed is None else int(seed),
-                collection=g.get("collection"), slot_dir=cfg.get("_vlm_slot") or "", mode=judge_mode(cfg), **sanity)
+                collection=g.get("collection"), mode=judge_mode(cfg), **sanity)
         return rep
-    return run
-
-
-def with_line_edges(check):
-    """warn records unexplained lines; block fails the gate. A missing overlay always fails."""
-    def run(cfg, bdir):
-        rep = check(cfg, bdir)
-        g = cfg.get("gate") or {}
-        mode = g.get("edge_gate_mode") or cfg.get("edge_gate_mode")
-        if mode not in ("warn", "block"):
-            return rep
-        scripts = HERE.parents[1] / "360-outline-fit" / "scripts"
-        if str(scripts) not in sys.path:
-            sys.path.insert(0, str(scripts))
-        import line_edges
-        return line_edges.apply_to_report(rep, bdir, mode, log=print)
     return run
 
 
@@ -611,32 +582,10 @@ def card_hold(cfg, bdir):
 
 
 @with_visual_judge
-@with_line_edges
 def gate_check(cfg, bdir):
     opts = {k: v for k, v in (cfg.get("gate") or {}).items() if k in GATE_KEYS}
     opts.setdefault("support_evidence", True)
     return check_building(bdir, cfg["min_blends"], cfg["min_qa_images"], queue=cfg["_queue"], **opts)
-
-
-def detail_level_gate(check):
-    """gate check with the building's detail level: the per-building config of build_one(), or else the level of
-    the building's queue row (pass-2 selection, report)."""
-    def run(cfg, bdir):
-        import detail_levels
-        rcfg = cfg
-        if not cfg.get("_detail_level"):
-            row = {}
-            try:                                            # lock-free read: claim() calls this while holding the
-                rows = Queue(cfg["_queue"])._read()[1] if cfg.get("_queue") else []      # queue lock (pass 2)
-                row = next((r for r in rows if r["id"].lower() == Path(bdir).name.lower()), {})
-            except OSError:
-                pass
-            rcfg = detail_levels.row_config(cfg, row)
-        return detail_levels.post_check(check(rcfg, bdir), rcfg)
-    return run
-
-
-gate_check = detail_level_gate(gate_check)
 
 
 def load_config(path):
@@ -663,12 +612,6 @@ def load_config(path):
         m["cwd_path"] = Path(m["cwd"]).expanduser() if m["cwd"] else root
         workers.append(m)
     cfg["_workers"] = workers
-    block = cfg.get("judge_gpu") or {}
-    gate_url = (cfg.get("gate") or {}).get("visual_judge_url") or cfg.get("visual_judge_url") or ""
-    if block.get("enabled") and (block.get("url") or gate_url):
-        cfg["_vlm_slot"] = block.get("slot_dir") or str(cfg["_logs"] / "vlm_slot")
-    else:
-        cfg["_vlm_slot"] = ""
     return cfg
 
 
@@ -757,18 +700,27 @@ def only_ids(only):
     return {t.strip().upper() for t in str(only or "").split(",") if t.strip()}
 
 
+SPLAT_MARK = "NEEDS_REVIEW splat-check"
+
+
+def splat_flags(path):
+    """{id: [flag, ...]} for the buildings splat_check.py flagged; {} when there is no readable report."""
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    rows = doc.get("buildings") or {}
+    return {bid: list(rows.get(bid, {}).get("flags") or ["flagged by splat_check"]) for bid in doc.get("flagged") or []}
+
+
 def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     """The rows claim() would consider, in the order it would try them.
 
     Live leases are skipped. In normal mode, a recovered RUNNING row and an IN PROGRESS row come
-    before todo, and each of those groups keeps queue order. That is the order the judge-card
-    scout and photo tagger walk, so the building a worker will take next is prepared first.
-    A NEEDS_REVIEW reaudit row is a pass-2 candidate even when the mechanical gate currently passes,
-    so a walk-around miss can be resent, but only when the re-audit report holds a judge FAIL for it:
-    a skipped or errored re-audit never sends a DONE building back to the builders.
+    before todo, and each of those groups keeps queue order. A SPLAT_MARK row (set by hand after
+    splat_check.py flagged the building) is a pass-2 candidate even when the gate currently passes.
     """
     cands = []
-    report_path = Path(cfg["_logs"]) / "reaudit_report.json" if cfg.get("_logs") else None
     for r in rows:
         st = r.get("status", "")
         su = st.upper()
@@ -788,17 +740,9 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
             if not bdir.is_dir():
                 continue
             if su.startswith("NEEDS_REVIEW") and "SPLAT" in su:
-                import reaudit
-                flags = reaudit.splat_flags(report_path.parent / "splat_check.json" if report_path else None)
+                flags = splat_flags(Path(cfg["_logs"]) / "splat_check.json")
                 r["gate_before"] = {"ok": False, "missing": ["splat check: " + f for f in
                                                              flags.get(r["id"], ["see factory_logs/splat_check.json"])]}
-                cands.append(r)
-                continue
-            if su.startswith("NEEDS_REVIEW") and "REAUDIT" in su:
-                import reaudit
-                if report_path is None or not reaudit.judge_failed(report_path, r["id"], reaudit_ratio(cfg)):
-                    continue
-                r["gate_before"] = {"ok": False, "missing": ["reaudit failed (see reaudit_queue.md)"]}
                 cands.append(r)
                 continue
             gate = gate_check(cfg, bdir)
@@ -813,25 +757,6 @@ def order_candidates(rows, cfg, qualities, skip, pass2, only=None):
     if not pass2:
         cands.sort(key=lambda r: 0 if r["recovered"] or r.get("status", "").upper().startswith("IN PROGRESS") else 1)
     return cands
-
-
-def reaudit_ratio(cfg):
-    """The fail ratio the re-audit used: the judge-card block's, else the gate's, else the judge default."""
-    for value in ((cfg.get("judge_gpu") or {}).get("max_fail_ratio"), judge_opt(cfg, "visual_judge_max_fail_ratio")):
-        if value is not None:
-            return float(value)
-    return visual_judge.DEFAULT_FAIL_RATIO
-
-
-def restore_reaudit(cfg, queue, dry=False):
-    """NEEDS_REVIEW reaudit rows with no judge FAIL in the report go back to DONE (before any --pass2)."""
-    import reaudit
-    done = reaudit.restore_unverdicted(queue, Path(cfg["_logs"]) / "reaudit_report.json", reaudit_ratio(cfg), dry=dry,
-                                       splat_report=Path(cfg["_logs"]) / "splat_check.json")
-    for bid, why in done:
-        target = reaudit.SPLAT_MARK if "held back by the splat check" in why else "DONE"
-        log(f"reaudit restore: {bid} {'would go' if dry else 'set'} to {target} ({why})")
-    return done
 
 
 def _queue_claim(self, worker, cfg, qualities, skip, pass2, only=None, dry=False):
@@ -1140,29 +1065,27 @@ def build_prompt(cfg, worker, row, pass2):
     else:
         mode = "This building is new (todo): start from point-cloud cross-sections and the parametric outline fit, then build live in Blender."
     desc = ", ".join(f"{k}: {row[k]}" for k in ("name", "kind", "quality", "photos") if k in row)
-    import detail_levels
-    if not cfg.get("_detail_level"):
-        cfg = detail_levels.row_config(cfg, row)
-    desc += f", detail: {cfg['_detail_level']}, scene_type: {st}"
+    desc += f", scene_type: {st}"
+    max_tris = (cfg.get("gate") or {}).get("max_tris") or 15000
     skill_line = ", ".join(s for s in scene_route.skills(st) if s != "360-scene-merge")
     if st == "interior":
         scale_steps = (
             "1. Interior, no GPS. Scale from the recorded references in the building scale.json (two or more tape / door / known-size distances; exit 1 when they disagree) via scale_ref.py. Never city/GIS data and never an assumed size. Drop frames flagged blurry or dark in wiki/frame_scene.json. Original uncropped frames are the only source evidence.\n"
             "   Level the model first (colmap model_orientation_aligner, or room_planes.py --up cameras). Inward room shell from the dense cloud (room_planes.py --frames <scaled frames>): floor, ceiling, walls facing the cameras, closed floor polygon, ceiling height. Exit 1 = needs review, never invent a missing wall. Save a cross-section (qa/section_*.jpg).\n"
-            "2. One building: join rooms through doorways (join_rooms.py). Model doors CLOSED and record swing and hinge. Where an exterior shell exists, shell-wall thickness must match it.\n")
-        walk_extra = " Interior: views.py --mode room --planes <planes.json> (24 looks from inside the room, plus ceiling and floor). Run interior_qa.py on the recorded checklist (door swing, ceiling height, room connection, shell thickness)."
+            "2. One building: join rooms through doorways. Model doors CLOSED and record swing and hinge. Where an exterior shell exists, shell-wall thickness must match it.\n")
+        walk_extra = " Interior: views.py --mode room --planes <planes.json> (24 looks from inside the room, plus ceiling and floor). Check door swing, ceiling height, room connection and shell thickness, and record them in HANDOFF.md."
         light_extra = " Interior light is practicals and light through openings, not a flat studio and not an outdoor sun rig."
     elif st == "mixed":
         scale_steps = (
             "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px AND silhouette IoU >= 0.9. Interior frames: scale_ref.py from recorded references, not GPS; measured in the GPS-scaled cloud it must give --expect-factor 1. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
-            "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways (join_rooms.py). Shell-wall thickness must agree with the exterior shell.\n")
-        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room --planes <planes.json> for each room. Run interior_qa.py where the checklist applies."
+            "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways. Shell-wall thickness must agree with the exterior shell.\n")
+        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room --planes <planes.json> for each room. Check door swing, ceiling height, room connection and shell thickness, and record them in HANDOFF.md."
         light_extra = " Exterior parts under sun + sky; interior parts under practicals and light through openings."
     else:
         scale_steps = (
             "1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.\n"
             "   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).\n"
-            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). Every photo-matched view must draw the edge overlay (red model edges, cyan photo lines, magenta unexplained). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong. Read the critic log: each view says whether the overlay was drawn and how many model, photo and unmatched lines. No camera, photo or overlay image is a hard fail: no edge overlay.\n")
+            "2. Parametric outline fit: pass only at edge error <= 4 px AND silhouette IoU >= 0.9 per frame. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Delete the stale silhouette cache whenever the outline changes. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong.\n")
         walk_extra = ""
         light_extra = ""
     text = f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
@@ -1178,15 +1101,15 @@ ISOLATION (strict):
 STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py). Adapt them; never skip grid.py and never accept whole-scene wide shots instead of tight-framed sbs overlays.
 
 PIPELINE (hard thresholds):
-{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. If scripts/openings.json exists, place those openings (u, v = bottom-left corner in wall metres; one parts_lib function per "part") and do not measure them again. Otherwise read the grid; never eyeball.
+{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. Read the grid; never eyeball.
 4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
    1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
-   <= {detail_levels.max_tris(cfg)} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
-   Colours = median of whole-area averages over the 5 best-aligned close original photos (scripts/best_frames.json lists them when the factory has tagged the frames; pass it to sample_materials.py --frame-list). That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
-   {detail_levels.prompt_block(cfg)}
+   <= {max_tris} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
+   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
+   Detail: real depth where the photos show it (openings, overhangs, ridge caps); no geometry for single tiles, hardware or mouldings.
 5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.{walk_extra}
    Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
-   On every critic image read red (model edges, hidden lines removed), cyan (photo lines) and magenta (unexplained). Magenta means a long line offset from the model: explain it with geometry or as a shadow, stain or open door. Tile courses, wall shadows and a gutter within 0.3 m of an eave are not magenta. edge_gate_mode warn records them; block fails the gate.
+   On every critic image the red lines (model edges, hidden lines removed) must lie on the photo's edges. A long photo edge without a red line is a missing part: model it, or explain it as a shadow, a stain or an open door.
    The blind judge does not read qa/sbs_*. Moving, renaming or deleting those sheets does not change what is judged. The gate picks the best-aligned frames from the outline-fit metrics and renders gate_judge/ itself. A frame is dropped only by {wiki}/{low}/judge_exclude.json with a reason (occluded, blur, motion, clipped, no_building) and a sentence, and never below 3 frames.
 6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
    {gate_cmd(cfg, wiki + '/' + low)}
@@ -1217,7 +1140,6 @@ An attempt that changes a locked part is reverted. Do not repeat a DEAD END.
 
 The gate also reported:
 {miss}
-{"Unexplained lines list the frame and the 3D endpoints (or the photo pixels). Explain each with geometry (roof step, parapet, second volume, dormer) or as a shadow, a stain or an open door. no edge overlay means a photo-matched view produced no image: fix the camera match and redraw it." if ("line-edge" in miss or "no edge overlay" in miss) else ""}
 
 Fix it inside the FENCE:
 1. Use the toolkit in {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py) to produce each missing artifact for real; no empty placeholder files.
@@ -1403,11 +1325,6 @@ def infra_back(cfg, queue, worker, row, lease, attempt, reasons):
 
 def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     wid, bid = worker["id"], row["id"]
-    import detail_levels                                    # this building's detail level: limits, gate, prompt, time
-    cfg = detail_levels.row_config(cfg, row)
-    timeout_sec = detail_levels.timeout(cfg, timeout_sec)
-    log(f"[W{wid}] {bid}: detail level {cfg['_detail_level']} (<= {detail_levels.max_tris(cfg)} tris, "
-        f"timeout {timeout_sec // 60} min){' - ' + cfg['_detail_note'] if cfg['_detail_note'] else ''}")
     copied = scaffold_toolkit(cfg, bid)
     bdir = cfg["_wiki"] / bid.lower()
     (bdir / "qa").mkdir(parents=True, exist_ok=True)
@@ -1540,9 +1457,7 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
     ccfg = dict(cfg, _gate_check=lambda b: gate_check(cfg, b))
     check = stage_sessions.make_checker(bdir, artifact_gate, ccfg)
     stage_limit = int((cfg.get("sessions") or {}).get("stage_timeout_sec") or cfg["repair_timeout_sec"])
-    budget = stage_sessions.building_budget(
-        cfg.get("_detail_level") or "low", timeout_sec,
-        int((cfg.get("sessions") or {}).get("building_timeout_sec") or 0))
+    budget = stage_sessions.building_budget(timeout_sec, int((cfg.get("sessions") or {}).get("building_timeout_sec") or 0))
     log(f"[W{wid}] {bid} per-stage building budget {budget} s, stage call <= {stage_limit} s, "
         f"no new stage under {stage_sessions.STAGE_START_FLOOR_SEC} s left")
     t0, first = time.time(), [True]
@@ -1611,14 +1526,9 @@ def main(argv=None):
                     "the same failure twice in a row stops earlier")
     ap.add_argument("--pass2", action="store_true", help="upgrade started buildings that fail the artifact gate")
     ap.add_argument("--only", help="process only this building id (or a comma-separated list)")
-    ap.add_argument("--detail-level", choices=("low", "high"),
-                    help="detail level for queue rows with an empty 'detail' cell (overrides the config's default)")
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")
     ap.add_argument("--no-health-check", action="store_true", help="skip LLM endpoint health checks")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and write the report; run nothing")
-    ap.add_argument("--restore-reaudit", action="store_true",
-                    help="set NEEDS_REVIEW reaudit rows without a judge FAIL back to DONE, then exit "
-                         "(every run does this first; with --dry-run only list them)")
     ap.add_argument("--claim-status", metavar="DIR", help="show the lease on a building folder; exit 0 free/stale, 3 live")
     ap.add_argument("--claim", metavar="DIR", help="take (or renew) a manual lease on a building folder for --owner")
     ap.add_argument("--release", metavar="DIR", help="release the manual lease of --owner on a building folder")
@@ -1641,17 +1551,10 @@ def main(argv=None):
     cfg = load_config(a.config)
     if a.max_attempts:
         cfg["max_attempts"] = max(1, int(a.max_attempts))
-    if a.detail_level:
-        cfg["detail_level"] = a.detail_level
     queue = Queue(cfg["_queue"])
     if not queue.path.exists():
         print(f"error: queue file not found: {queue.path}", file=sys.stderr)
         return 1
-    if a.restore_reaudit:
-        done = restore_reaudit(cfg, queue, dry=a.dry_run)
-        log(f"reaudit restore: {len(done)} row(s) {'would be ' if a.dry_run else ''}restored")
-        return 0
-    restore_reaudit(cfg, queue, dry=a.dry_run)
     workers = cfg["_workers"][: a.workers] if a.workers else cfg["_workers"]
     log(f"scene={cfg['_root']} queue={queue.path.name} workers={len(workers)} mode={'PASS-2' if a.pass2 else 'QUEUE'}")
     tk = toolkit_problems(cfg)
@@ -1687,21 +1590,15 @@ def main(argv=None):
                 why = "done"
             elif not su.startswith(("TODO", "RUNNING", "PASS2", "IN PROGRESS")):
                 why = "status not claimable in normal mode"
-            import detail_levels
-            lv, note = detail_levels.level_for(r, cfg)
             shown = scene_route.cell(r).strip() or "exterior"
-            print(f"  {r['id']:<8} photos={r['photos_n']:<4} scene={shown:<18} detail={lv:<4} status={r.get('status', ''):<24} "
-                  f"{'-> ' + why if why else '-> eligible'}{'  (WARNING ' + note + ')' if note else ''}")
+            print(f"  {r['id']:<8} photos={r['photos_n']:<4} scene={shown:<18} status={r.get('status', ''):<24} "
+                  f"{'-> ' + why if why else '-> eligible'}")
         for w in workers:
             ex = fill(w["command"], {"prompt": "<PROMPT>", "prompt_file": "<PROMPT_FILE>", "model": w.get("model", ""),
                                      "llm_endpoint": w.get("llm_endpoint") or "", "llm_base_url": "", "blender_port": w.get("blender_port") or "",
                                      "worker_id": w["id"], "building_id": "<ID>", "building_dir": "<DIR>", "scene_root": cfg["_root"]})
             print(f"  worker {w['id']}: {' '.join(ex)} | llm={w.get('llm_endpoint')} blender={w.get('blender_port')} gpu={w.get('render_gpu')} tmp={w['tmp']}")
         write_report(cfg, queue)
-        import judge_gpu
-        qset = {q.strip() for q in a.quality.split(",")} if a.quality else None
-        for line in judge_gpu.plan_lines(cfg, queue, qset, a.only):
-            print(line)
         if stage_sessions.enabled(cfg):
             print("sessions: one fresh agent call per stage: "
                   + " -> ".join(f"{st['name']}[{','.join(st.get('checks') or [])}]" for st in stage_sessions.stages_of(cfg)))
@@ -1723,9 +1620,6 @@ def main(argv=None):
             return 1
     write_report(cfg, queue)
     log(f"QA report: file://{cfg['_report']}")
-    import judge_gpu
-    global GPU_LOOP
-    GPU_LOOP = judge_gpu.start(cfg, queue, qualities, a.only, log)
     threads = []
     for w in workers:
         q = qualities or set(w["qualities"])
@@ -1736,8 +1630,6 @@ def main(argv=None):
     for t in threads:
         while t.is_alive():                                 # short joins keep Ctrl-C / SIGTERM responsive
             t.join(0.5)
-    if GPU_LOOP is not None:
-        GPU_LOOP.stop.set()
     write_report(cfg, queue)
     log(f"all workers finished; report: file://{cfg['_report']}")
     return 0

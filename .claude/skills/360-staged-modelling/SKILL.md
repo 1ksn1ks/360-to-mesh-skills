@@ -1,6 +1,6 @@
 ---
 name: 360-staged-modelling
-description: Build a building live in Blender (MCP or script) in the exact 6-stage order Shell, Infill, Roof, Ends and attached structures, Attachments, Walk-around, with game-ready geometry rules (<=15k tris at the default low detail level, <=60k at high, nm 0 closed solids, shared parts_lib, safe versioned saves). Use after the outline fit and metric grid, whenever you model or repair geometry.
+description: Build a building live in Blender (MCP or script) in the exact 6-stage order Shell, Infill, Roof, Ends and attached structures, Attachments, Walk-around, with game-ready geometry rules (<=15k tris, nm 0 closed solids, shared parts_lib, safe versioned saves). Use after the outline fit and metric grid, whenever you model or repair geometry.
 ---
 
 # 360-staged-modelling
@@ -65,7 +65,7 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
   width, never a guess. Pin both ends to the parts it joins.
 - Array: lock the count, build ONE base part, fit only total size and position, and add the end edge (the last
   member's foot or edge) so a one-step shift costs something.
-- Openings and recesses: a real cut with real depth, placed from `openings.json` or the metric grid on the parent. On a
+- Openings and recesses: a real cut with real depth, placed from the metric grid on the parent. On a
   curved parent use `360-metric-grid/scripts/curved_grid.py` (`--surface`, `--frame`, then `--readings` from 2-3
   frames): it gives the 3D position and the direction the opening faces.
 - Organic: overall size and position fitted to the outline and the cloud box; inner form from a standard generator
@@ -107,13 +107,11 @@ After each stage: render, compare to photos (`sbs.py`), save a new version, upda
   Stage 1 (Shell) of a simple gable or hip volume is `roof_kit.from_planefit(bid, "<work>/params.json", ground_z)`:
   the locked outline fit's own numbers, never retyped.
   The free numbers are the footprint (centre, yaw, length, width), the wall height, the pitch and the overhang.
-  [scripts/support.py](scripts/support.py) derives the rest, and [scripts/wall_kit.py](scripts/wall_kit.py) seats a
-  wall or a post the same way, including a fence, a pole or a site wall (`name="Yard_fence"`). A wall base and a
-  post bottom are the terrain height under that point (`terrain/dem.npz`, else `terrain/bases.json`). The roof
-  eave is the wall-plate height at the wall line. When a terrain file is loaded, do not pass an absolute height
-  (`z`, `eave_z`, `ridge_z`, `plate_z`, `ze`, `zr`, `ground_z`). `ground_z` is only the flat-site datum when no
-  terrain file exists.
-- Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?" The kit derives the joint; the gate's support check fails a gap.
+  [scripts/support.py](scripts/support.py) derives the rest: a wall base is the terrain height under that point
+  (`terrain/dem.npz`, else `terrain/bases.json`), and the roof eave is the wall-plate height at the wall line. When a
+  terrain file is loaded, do not pass an absolute height (`z`, `eave_z`, `ridge_z`, `plate_z`, `ze`, `zr`, `ground_z`).
+  `ground_z` is only the flat-site datum when no terrain file exists.
+- Builder logic: every part must attach to something, water must run off it, a gate must hinge to something, small roofs are tiled like their siblings. Ask "would anyone build it like this?" The gate fails a part that hangs free. It does not see one that sinks into its support or touches it at a single point: look.
 - Ignore shadows, stains and lighting — they never become geometry or asymmetry.
 - Never paste hard-coded OS paths into scripts; take paths as CLI arguments.
 
@@ -130,7 +128,7 @@ Record the numbers you measured in `scripts/part_params.json`.
 ## Game-ready geometry (hard limits)
 | rule | limit |
 |---|---|
-| Triangles per building | **≤ 15,000 at detail `low`** (≤ 60,000 at `high`; foliage stays leaf cards/clusters) |
+| Triangles per building | **≤ 15,000** (`gate.max_tris`; foliage stays leaf cards/clusters) |
 | Solid structural meshes | **non-manifold edges = 0 (`nm 0`)** and closed solid |
 | Exception | intentional **open card/plane** geometry (foliage/leaf cards, decals, single-plane tiles, thin boards): boundary edges allowed, but **zero stray or duplicate edges** |
 | Coplanar overlap | inset floors **~2 cm** to avoid Z-fighting |
@@ -149,12 +147,12 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
 - **outliers** (`--outlier-m 15`): a mesh lying entirely that far from the building's median mesh centre;
 - **floating parts**: lowest point > 0.15 m above the ground and not connected, through meshes within 0.10 m of each
   other, to anything that reaches the ground (`--float-m`, `--touch-m`, `--ground-z`);
-- **support contact** (`--support`, on in the gate, [scripts/support.py](scripts/support.py)): a gap or an overlap
-  above 0.05 m between a part and what holds it up fails, and so does roof or wall area the photos show that the
-  model silhouette misses (needs `--frames` and `--points`, .ply or .npz; it fails only when `--card` or `--bases` says
-  which points are the object's, else it is a `NOTE`). With `--evidence` (factory `gate.support_evidence`, on in the template) a window, door
-  or opening with evidence in fewer than two photos fails, and an open front the model fills fails. A door is
-  modelled closed. The same rule covers a fence, a pole or a site wall;
+- **photo coverage and evidence** (`--support`, on in the gate, [scripts/support.py](scripts/support.py)): structure in the
+  photos that the model silhouette misses fails (needs `--frames` and `--points`, .ply or .npz; it fails only when `--card`
+  or `--bases` says which points are the object's, else it is a `NOTE`). With `--evidence` (factory `gate.support_evidence`,
+  on in the template) a window, door or opening with evidence in fewer than two photos fails. Evidence is the part's entry
+  for two frames in `raw/photo_index.json`: write it with `360-outline-fit/scripts/photo_index.py --parts parts.json
+  --prefix <id>/ --merge`, from the corners you read off the grid. A door is modelled closed;
 - **the .blend is not the fitted model** (`--fit work/planefit/<id>`, on in the gate, [scripts/fit_distance.py](scripts/fit_distance.py)):
   every fitted edge that the photos place must be an edge of the .blend, within 2 % of the longest side (at most 0.20 m). The
   message says what is wrong: `no surface there` or `no face like <face>` (moved, too short or missing), `<face> goes on past
@@ -177,11 +175,8 @@ It counts meshes **after modifiers** (booleans, arrays, mirrors count as rendere
   every exemption is printed in the report, never silent. Set it with `scripts/exempt.py --building wiki/<id> --object
   <name> [--object <name2>] --rule <rule> --reason "<what the photos show>"` (saves a new version; `--list`, `--remove`);
   the gate lists every exemption as a warning. An `EXEMPT` line is a waiver that was **applied**, never the failure:
-  read the `FAIL` lines, which the gate lists first. `--rule support` skips only that part's contact test (terrain and
-  roof meeting) on a wall, post, base or roof; the part still counts for the photo cover and the evidence rule. A
-  support waiver on a window, door or opening fails: a detail seen in one photo needs a second photo or goes. Opening
-  pockets and recessed heads under a wall top are not roof gaps (the top is sampled on the wall's top surface), so
-  they need no waiver ([docs/research/shell-fit-and-infill-support.md](../../../docs/research/shell-fit-and-infill-support.md)).
+  read the `FAIL` lines, which the gate lists first. The two-photo rule cannot be waived: a detail seen in one photo needs a
+  second photo or goes. A `support:` entry from an older version skips nothing; take it out with `--rule support --remove`.
 - **Inside-out faces**: mesh_check fails a closed mesh with faces pointing inward (`inside_out`, with the object name and
   count, compared with Blender's own Recalculate Outside). `save_new.save` turns every closed mesh outward before it
   saves (`normals.recalc_outward`), so a version saved through it never has them.
@@ -207,22 +202,9 @@ Both write Base Color and `diffuse_color` (Solid mode reads the viewport colour,
 - In Blender: `import save_new; save_new.save("wiki/b01", "b01", expect_objects=["Shell"])`. Standalone: `python3 save_new.py --dir wiki/b01 --prefix b01` prints the next path.
 - During a factory repair, do not edit objects listed under `locked` in `repair_state.json`. Those parts passed an earlier gate. An attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <building dir> --part <object>`.
 
-## Detail levels (`low` | `high`)
-Each building has one detail level: the queue's `detail` column, else the factory's default (`low`). The 6 stages
-and every rule above stay the same; `high` adds detail inside them, only where the photos show it.
-
-| | `low` (default) | `high` (hero / close-up) |
-|---|---|---|
-| Typical use | every village building | one landmark, a building seen up close |
-| About (CityGML, Biljecki et al. 2016) | LoD3.1: openings, overhangs | LoD3.2-3.3: detailed walls and roof, reveals |
-| Triangles | <= 15k | <= 60k (a ceiling; under 15k is a warning, never a fail) |
-| Versions / QA images | >= 3 / >= 12 | >= 6 (one per stage) / >= 24 |
-| Close-ups of every part | expected (gate warns) | required (`--strict`), from <= 3 m |
-| `mesh_check` in the gate | as configured | always |
-| Build time | the run's timeout | 4x, repair round 90 min |
-| Materials | clean PBR: measured colour, metallic, roughness | the same; never photo-projected or baked textures |
-
-What `high` adds, per stage:
+## A close-up building
+The stages and rules stay the same. Add detail inside them, only where the photos show it. The higher budget is in the
+config of that run ([360-build-factory](../360-build-factory/SKILL.md), Run, step 5).
 - **2 Infill**: real wall-depth reveals (embrasures) at every door and window; profiled sills and lintels; frames
   with mullions and glazing bars; door panels, handles and hinges; shutters and louvres as real parts.
 - **3 Roof**: tile courses and ridge/hip tiles as geometry (rows, not single tiles, unless the budget allows);
@@ -231,8 +213,6 @@ What `high` adds, per stage:
 - **5 Attachments**: gutter profiles with brackets, downpipes with brackets and shoes, railings with real balusters
   (all still from `parts_lib`, so siblings match).
 - **6 Walk-around**: an eye-level close-up of every part from <= 3 m, and each stage saved as its own version.
-`low` keeps these as simple boxes or leaves them out. The factory writes the level and its budget into the builder
-prompt and gates with the level's limits (`artifact_gate.py --detail-level high` by hand).
 
 ## Done when
 All 6 stages exist, `mesh_check.py` passes, QA images saved, HANDOFF has its 5 fields, and `artifact_gate.py` exits 0.

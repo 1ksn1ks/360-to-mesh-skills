@@ -264,8 +264,8 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir
 
 
 def complete(url, model, path, system, prompt, timeout, slot_dir="", priority=1, max_tokens=800, seed=DEFAULT_SEED):
-    """One original image, a different prompt, the same endpoint and the same slot. Used by the scout,
-    the photo tagger and the walk-around re-audit. The gate's ask() does not call this."""
+    """One image, a prompt of the caller's own, the same endpoint and the same slot. Used by the two reviewers
+    (review_common.py). The gate's ask() does not call this."""
     body = {"model": model, "temperature": 0, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": [{"type": "text", "text": prompt},
@@ -346,19 +346,6 @@ def frame_verdict(obj):
     return not reasons, "; ".join(reasons)
 
 
-NON_VERDICT_REASONS = ("judge error", "judge reply is not", "no pass/fail verdict")
-
-
-def reply_kind(ok, reason):
-    """'verdict' when the judge answered PASS/FAIL, 'error' when the call or the reply was broken.
-
-    The gate fails both. Only a re-audit tells them apart: an error there must not demote a DONE building.
-    """
-    if ok:
-        return "verdict"
-    return "error" if str(reason or "").strip().lower().startswith(NON_VERDICT_REASONS) else "verdict"
-
-
 # ----------------------------------------------------------------------------- building
 def _finish(res, max_fail_ratio, model):
     res["fails"] = sum(1 for f in res["frames"] if not f["ok"])
@@ -391,7 +378,7 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
         rel = sheet["frame"]
         sane, why = judge_evidence.verify_sheet(sheet)
         if not sane:
-            res["frames"].append({"frame": rel, "ok": False, "reason": why, "delta": None, "kind": "sanity"})
+            res["frames"].append({"frame": rel, "ok": False, "reason": why, "delta": None})
             if log:
                 log(f"  judge {rel}: FAIL {why}")
             continue
@@ -408,7 +395,7 @@ def judge_sheets(url, sheets, model="qa-judge", max_fail_ratio=DEFAULT_FAIL_RATI
         except RuntimeError as exc:
             ok, why = False, f"judge error: {exc}"
         d = None if ok else colour_delta(sheet["path"])
-        res["frames"].append({"frame": rel, "ok": ok, "reason": why, "delta": d, "kind": reply_kind(ok, why)})
+        res["frames"].append({"frame": rel, "ok": ok, "reason": why, "delta": d})
         if log:
             log(f"  judge {rel}: {'PASS' if ok else 'FAIL ' + why}")
     return _finish(res, max_fail_ratio, model)
@@ -440,7 +427,7 @@ def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAI
     become a warning. mode advisory: the result is recorded (rep['visual_judge'], mode 'advisory', listed in
     rep['advisory_checks']) and JUDGE_NOTE.md is written next to HANDOFF.md; ok, missing, FAILURE.md, the queue and
     the locks are untouched. mode off: nothing runs.
-    slot_dir puts the request on the shared endpoint queue at `priority` (0 = ahead of scout / photo / reaudit)."""
+    slot_dir puts the request on the queue of a shared endpoint at `priority` (0 = first; vlm_slot.py)."""
     if mode not in MODES:
         raise ValueError(f"visual judge mode {mode!r} not in {MODES}")
     if mode == "off":

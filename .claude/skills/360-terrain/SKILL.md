@@ -27,11 +27,7 @@ Full CLI recipes: [README.md](README.md). Pipeline order and the rules below are
    material via `color_mgmt.apply_measured_color` -> versioned `terrain_vN.blend`, collection `Terrain`.
 5. `terrain_check.py` - numeric, generic: holdout RMS/max vs the ground points the DTM never saw; per-zone base
    gap (interior median vs ring median, target 5 cm); spikes vs 3x3 median; slope percentiles -> `check.json/md`.
-6. `terrain_render.py` (Blender) - top-down ortho + 4 corner eye-level views with a red Freestyle edge overlay
-   (base contact), Standard view transform; also the final-mesh wall-line gap per zone and a building-derived
-   base check (footprint + lowest grounded geometry from the appended building blend) -> `qa/` images +
-   `base_gaps_mesh.json`.
-7. `terrain_attach.py` (Blender) - append the `Terrain` collection into a village .blend -> new versioned file
+6. `terrain_attach.py` (Blender) - append the `Terrain` collection into a village .blend -> new versioned file
    (merge keeps per-file Site/Terrain/Ground out of the village, so terrain travels as its own file).
 
 ## Rules
@@ -44,9 +40,9 @@ Full CLI recipes: [README.md](README.md). Pipeline order and the rules below are
 
 ## Known limits (village test set)
 - Splat centres sit ~0.16 m above the surface, so base gaps carry that systematic offset; the 5 cm target is
-  effectively ~0.21 m on this dataset. Contact (no floating) is what the renders verify.
+  effectively ~0.21 m on this dataset. Look at the contact (no floating) in the walk-around renders.
 - Loose inventory boxes overlap; zone base gaps above 5 cm are mostly zone ambiguity (a wall line inside a
-  larger zone), not terrain error. The building-derived check is authoritative for the rendered building.
+  larger zone), not terrain error.
 - Holdout tail (max ~6 m) is intrinsic: grass-top points vs soil-level DTM across large filled holes.
 ## Sources (algorithms cited, no code copied)
 - PMF: K. Zhang et al., "A progressive morphological filter for removing nonground measurements from airborne

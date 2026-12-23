@@ -30,23 +30,8 @@
   },
   "_structure": "Structure card review pause: with review_pause true a building whose structure.json is not approved is held before modelling (queue status NEEDS_REVIEW card). A person reads the card (and its needs_review flags), fixes or accepts it, then runs structure_card.py --approve. false = model on an unreviewed card (card_check still fails it unless the card is approved).",
   "structure": {"review_pause": true},
-  "_sessions": "Per-stage sessions (stage_sessions.py): per_stage true runs one fresh one-shot agent call for inventory + structure card, then one per build stage (shell, infill, roof, ends, attachments, final). Only HANDOFF.md, structure.json and the latest critic log carry over; each prompt holds only the skill sections that stage needs and opens on the tight sbs crop and the critic log. After each stage the factory itself runs that stage's checks (fit = this attempt's stamped metrics.json, or an earlier PASS whose model.py and params.json are not newer, mesh = mesh_check + roof_logic, card:shell / card:roof = card_check, edges = line overlay, gate = artifact gate) and does not start the next stage until they pass. max_attempts counts per stage. Results: stage_state.json in the building folder; a rerun resumes at the first stage without a pass. stages: [] = the built-in list; give your own list of {name, goal, skills ['skill#Section heading'], checks [...]} to change it. stage_timeout_sec 0 = repair_timeout_sec. building_timeout_sec 0 uses the measured low-detail per-stage budget (10074 s); a longer run timeout is kept. A stage does not start when less than 522 s of that budget remains. A timeout with attempts left leaves the row IN PROGRESS.",
+  "_sessions": "Per-stage sessions (stage_sessions.py): per_stage true runs one fresh one-shot agent call for inventory + structure card, then one per build stage (shell, infill, roof, ends, attachments, final). Only HANDOFF.md, structure.json and the latest critic log carry over; each prompt holds only the skill sections that stage needs and opens on the tight sbs crop and the critic log. After each stage the factory itself runs that stage's checks (fit = this attempt's stamped metrics.json, or an earlier PASS whose model.py and params.json are not newer, mesh = mesh_check + roof_logic, card:shell / card:roof = card_check, gate = artifact gate) and does not start the next stage until they pass. max_attempts counts per stage. Results: stage_state.json in the building folder; a rerun resumes at the first stage without a pass. stages: [] = the built-in list; give your own list of {name, goal, skills ['skill#Section heading'], checks [...]} to change it. stage_timeout_sec 0 = repair_timeout_sec. building_timeout_sec 0 uses the measured low-detail per-stage budget (10074 s); a longer run timeout is kept. A stage does not start when less than 522 s of that budget remains. A timeout with attempts left leaves the row IN PROGRESS.",
   "sessions": {"per_stage": true, "stage_timeout_sec": 0, "building_timeout_sec": 10074, "stages": []},
-  "_detail_levels": "detail_level: low (default, game-ready village building: the min_blends / min_qa_images / gate / timeout values below, <= 15k triangles) or high (hero / close-up building). The queue's 'detail' column wins per building; factory_runner.py --detail-level fills empty cells. detail_levels.high overrides the built-in high preset (min_blends / min_qa_images are floors unless set here). Both levels: clean PBR materials only, never photo-projected or baked textures.",
-  "detail_level": "low",
-  "detail_levels": {
-    "high": {
-      "max_tris": 60000,
-      "min_blends": 6,
-      "min_qa_images": 24,
-      "strict": true,
-      "mesh_check": true,
-      "time_factor": 4,
-      "repair_timeout_sec": 5400,
-      "warn_below_tris": 15000,
-      "photo_reads_per_part": 16
-    }
-  },
   "min_blends": 3,
   "min_qa_images": 12,
   "gate": {
@@ -54,7 +39,7 @@
     "strict": false,
     "fresh_slack": 5,
     "mesh_check": true,
-    "_support_evidence": "With mesh_check, fail a detail (window, door, opening) that fewer than two photos support, and an open front the model fills. A gap, an overlap, or photo structure the silhouette misses is checked with mesh_check whether or not this is on. A door is modelled closed, so a door detection is evidence, not a filled opening. Contact is support.py: the same rule for every building and, later, a fence, a pole or a site wall.",
+    "_support_evidence": "With mesh_check, fail a detail (window, door, opening) that fewer than two photos support, and an open front the model fills. Photo structure that the silhouette misses is checked with mesh_check whether or not this is on. A door is modelled closed, so a door detection is evidence, not a filled opening.",
     "support_evidence": true,
     "blender": null,
     "outlier_m": 15,
@@ -80,22 +65,7 @@
     "visual_judge_max_fail_ratio": 0.34,
     "visual_judge_frames": 4,
     "visual_judge_min_frames": 3,
-    "visual_judge_seed": 0,
-    "_edge_gate": "warn records unexplained long lines and an optional DEM roof step without failing. block fails the gate on them. A missing camera, photo or overlay image is always a hard fail: no edge overlay. Photo lines are LIMAP 3D tracks when raw/reconstruction/limap_lines.json or .txt exists, else OpenCV LSD/FLD segments triangulated across cameras. survey/dem.npz is optional.",
-    "edge_gate_mode": "warn"
-  },
-  "_judge_gpu": "Same loaded vision model as the gate, a different prompt, only while the gate is not calling. Priority: (1) judge gate calls, (2) facade scout of the whole remaining queue in worker order, (3) photo-index tagging in that same order, (4) rolling re-audit of saved buildings, oldest .blend first. Lower tiers yield as soon as a judge call is waiting. enabled false = the card is used only by the gate. url empty = gate.visual_judge_url. Each tier can be turned off. reaudit is off by default (a vision model re-judging saved buildings is advisory at best).",
-  "judge_gpu": {
-    "enabled": false,
-    "scout": true,
-    "photo_tag": true,
-    "reaudit": false,
-    "url": "",
-    "model": "",
-    "timeout": 120,
-    "slot_dir": "",
-    "frames_path": "raw/frames.json",
-    "photo_index_path": "raw/photo_index.json"
+    "visual_judge_seed": 0
   },
   "command": [
     "claude",
