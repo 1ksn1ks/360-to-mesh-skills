@@ -43,6 +43,7 @@ tell the two apart, and CI pays for both. Measured on `4649966`:
 
 Not removed here: `structure_card`, `card_model`, `card_outline`, `card_check`, `kit_checkers`, `roof_kit`, the old
 loop, `repair_loop` and `reaudit`. Each has users today and leaves in the same change as its replacement.
+(`reaudit` left in the second cut, section 5.)
 
 ## 4. Tests
 
@@ -57,3 +58,109 @@ Known-bad (must fail; `tests/test_ci_workflow.py`):
 
 Heavy runs: the full suite on Ubuntu before the merge, including the `--blender` tests. Pass rule: every suite ends
 with its own pass line, and no step names a removed file.
+
+## 5. Second cut: one wrong rule and fourteen scripts
+
+Status: on branch `021b-honest-checks`, before its merge. The files as they were: `git show a36970d:<path>`
+Fix attempts: 0
+
+### Root cause
+
+**A rule that fails correct models.** `contact_failures` in `360-staged-modelling/scripts/support.py` compared the top of
+every wall, post and gable with the roof above it, and the underside of every wall and post with the terrain. Measured on
+`a36970d`:
+
+| Half | Input | Result |
+|---|---|---|
+| roof | 3 finished models | largest gaps 5.75, 6.31 and 11.32 m. The traced ones start at the foot of the wall |
+| roof | 9 correct simple shapes | 7 fail, by 0.09 to 3.01 m |
+| roof | 12 wrong simple shapes | 2 missed, 7 with a wrong size (0.20 m reported as 3.21 m) |
+| terrain | 11 correct simple shapes on flat ground | 6 fail, by 2.00 to 4.50 m |
+| terrain | 46 standing parts of 6 finished models | 23 have a "base" point more than 1.5 m above their own foot, so on ground that rises less than that they fail as soon as the scene has a terrain file |
+
+- `top_samples` took a corner with no face above it as the top of the wall, and `bottom_samples` a corner with no face below it
+  as the base. A lean of 0.26 degrees is enough: the foot becomes a "top" and the top becomes a "base".
+- Each part was judged alone. A wall that carries a beam, a wall that stands on a plinth and an upper storey that sticks out are
+  all correct, and all fail.
+- Part names decided what is a wall and what is a roof. A machine or a statue has neither.
+
+A repair was written and dropped. A vertical section through each wall gave the right answer on all 21 shapes of the roof half,
+but it read a real gap of 0.28 m on a finished model as 0.74 m, and it still needs names for walls and roofs.
+
+`floating_parts` in `mesh_check.py` needs no names: a part without a path of contacts (0.10 m) to the ground fails. It fails 9
+of the same 12 wrong shapes.
+
+**Fourteen scripts (4,738 lines) that the build path does not need:**
+
+| Scripts | Why they go |
+|---|---|
+| `line_edges` | On the real scene no correct model got a PASS: two "not tested", four warnings that a person had to explain ([honest-checks.md](honest-checks.md), Results). `displaced.py` refuses the same 18 runs with moved cameras and accepts all 6 correct models |
+| `judge_gpu`, `reaudit`, `photo_tag`, `facade_scout` | They keep a second GPU busy between judge calls. Off in the template. The gate and the visual judge do not need them |
+| `facade_grid`, `interior_qa`, `join_rooms`, `wall_kit`, `terrain_render` | One kind of object each. No kept script calls them; prompts and skill texts only name them |
+| `detail_levels` | Tile rows, hardware and mouldings of one building style. The triangle limit is `gate.max_tris` |
+| `check_agreement`, `regress` | A second way to run checks that the gate already runs |
+| `pf_push_blender` | A live preview through a Blender add-on on a local port. No check reads it |
+
+**Documents of code that is gone.** Specs 011 to 015 and `universal-decomposition.md` (2,557 lines) describe `udecomp`, which the
+first cut removed. The tag `archive/udecomp` holds both.
+
+**Models with a non-commercial licence.** Two skill texts named three depth models as a scale check. The weights of MoGe-2 are
+CC BY-NC-SA 4.0 (the code is MIT), and those of Depth Pro are for research only (`apple-amlr`). Metric3D has BSD-2-Clause code and
+states no licence for its weights. Read from the model cards and LICENSE files on 2026-12-23.
+
+### Prior art
+
+The three sources of section 2, and:
+
+| Source | Link | Licence | What it does | What we take |
+|---|---|---|---|---|
+| Software Engineering at Google, chapter 20 | [Static analysis](https://abseil.io/resources/swe-book/html/ch20.html) | book, no code | A new check in their review tool must give less than 10 % effective false positives | the bar: a check that stops the work must be right about correct input. Repair it or remove it |
+
+### Method
+
+- `contact_failures` goes with every helper that only it used. The photo coverage (`cover_failures`) and the two-photo rule
+  (`evidence_failures`) do not change. `roof_kit` still seats its own walls on the terrain: that is a builder's helper, not a
+  check.
+- A leftover `support:` entry in `logic_exempt` has nothing to skip. On a window, door or opening it still fails, because the
+  two-photo rule cannot be waived. Anywhere else it is a note.
+- Each script goes with its tests, prompt lines, config keys and doc lines. Tests that guard code that stays move to another file.
+- The splat check keeps its hold-back: a building it flags is marked by hand, and `--pass2` sends it back with its flags.
+- Old keys in a scene's own config (`judge_gpu`, `detail_level`, `detail_levels`, `edge_gate_mode`) are ignored. A scene that used
+  the high level sets `gate.max_tris`, `min_blends` and `min_qa_images` itself.
+- `pf_critic.py` still draws the model's visible edges in red, now without photo lines.
+- No depth model is named any more. The tape measure is the scale source.
+- No threshold is added or changed.
+
+### Limits until spec 022
+
+Spec 022 brings one contact check for any object: each row of PARTS.md touches the part that holds it, or the ground. Until then
+no check looks for:
+
+- a part that touches its support at one place only, or sinks into it
+- a gap under 0.10 m
+- a whole object that stands above the terrain or is buried in it (the fit against the photos can still refuse its height)
+- a step inside the outline, such as one roof half too high. The line check found it with 12 or more cameras (synthetic)
+
+The known-bad cases of the contact rule leave `tests/known_bad/README.md` because the rule was wrong. The first three points are
+the cases that spec 022 has to bring back.
+
+`roof_logic.py` still has rules for ridges, eaves and gables. It leaves in spec 022.
+
+### Tests
+
+Known-good (must pass):
+- A wall that leans, a wall that carries a beam and a wall on a plinth, each under a roof that sits on it: no failure.
+- An old `support:` entry on a wall: a note, no failure.
+- A `support:` entry in a wall's `logic_exempt` does not remove the wall from the photo coverage.
+- A config with the old keys: the factory runs.
+- `run_example.py`: the critic sheet is drawn, and the example passes its gate.
+
+Known-bad (must fail):
+- A roof 0.20 m above its walls, plumb and leaning: a floating part.
+- Structure in the photos that the model does not cover.
+- A detail with fewer than two photos, also when it has a `support:` entry.
+- A `model.py` that breaks the rules, in `pf_fit.py` and in `pf_critic.py`: exit 1 and a message, no traceback.
+- A CI step that names a removed script, and a test file that no CI step runs.
+
+Heavy runs: the full suite on Ubuntu before the merge, including the `--blender` tests. Pass rule: every suite ends with its own
+pass line, and no step names a removed file.

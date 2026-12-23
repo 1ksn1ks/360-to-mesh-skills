@@ -1,6 +1,8 @@
 # Honest checks: no silent PASS, no PASS on texture
 
-Status: implemented on branch `021b-honest-checks`
+Status: implemented on branch `021b-honest-checks`. **The line check (B3) was removed later on the same branch**, with the
+contact rule of `support.py`: [repo-cleanup.md](repo-cleanup.md), section 5. B1, B2 and the newest .blend stay. Everything below
+about B3 is history.
 Fix attempts: 1 for B2 and B3, 2 for the .blend comparison in B1. The first designs passed on synthetic scenes and failed on
 real models; sections 1 and 3 are rewritten.
 
