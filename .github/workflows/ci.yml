@@ -106,8 +106,8 @@ jobs:
         run: python tests/test_view_budget.py
       - name: Check rules (unseen part unconfirmed, misplaced part fails)
         run: python tests/test_check_rules.py
-      - name: Repair loop (failure note, stop on repeat, locked-part revert)
-        run: python tests/test_repair_loop.py
+      - name: Session loop (one prompt, stop on a repeated mismatch, budget, not-run is not a pass)
+        run: python tests/test_session_loop.py
       - name: Honest checks (cameras moved 1 m, missing volume, texture, no cloud, moved .blend, equal file times; never a silent PASS)
         run: python tests/test_honest_checks.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
@@ -238,9 +238,7 @@ jobs:
         run: python tests/test_contact_region.py --blender ~/blender/blender
       - name: Inside-out faces, outward normals on save
         run: python tests/test_check_rules.py --blender ~/blender/blender
-      - name: Repair loop locks (real .blend fingerprints)
-        run: python tests/test_repair_loop.py --blender ~/blender/blender
-      - name: Gate-owned judge, live save refusal
+      - name: Gate-owned judge, save refusal
         run: python tests/test_gate_owned.py --blender ~/blender/blender
       - name: Planted defects in a real .blend (inventory, one change per copy, original untouched, render_cams, end-to-end audit)
         run: python tests/test_plant_defects_blender.py --blender ~/blender/blender

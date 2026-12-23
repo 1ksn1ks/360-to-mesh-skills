@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """run_example.py - drive the whole toolkit on the tiny synthetic scene and gate the result.
 
-    py run_example.py                                   # no Blender: QA images from the committed scene + lint + gate
+    py run_example.py                                   # no Blender: QA images from the committed scene + gate
     py run_example.py --blender "C:/.../blender.exe"    # full run: regenerate scene, exact-camera renders, sbs, walk,
                                                         #   close-ups, render-accuracy test, gate --mesh-check
     py run_example.py --blender blender --engine cycles --samples 8   # CI (no GPU: Cycles on the CPU)
@@ -18,7 +18,7 @@ Steps (each prints one line; any failure exits 1):
   5  [Blender] render_cams.py from the EXACT photo cameras (B01 only, transparent) -> sbs.py photo|model|blend
   6  [Blender] render accuracy: alpha box of each render vs frame.py projection of the true vertices (<= --tol px)
   7  [Blender] views.py walk + closeup rigs -> render_cams.py -> contact_sheet.py / close-up JPGs
-  8  wiki pages (index, log, materials, neighbors, HANDOFF), wiki_lint.py, artifact_gate.py [--mesh-check]
+  8  wiki pages (index, log, materials, neighbors, HANDOFF), artifact_gate.py [--mesh-check]
 Needs numpy, Pillow, scipy, opencv-python-headless. Paths are arguments; nothing outside --scene is written.
 """
 import argparse
@@ -39,7 +39,6 @@ S = REPO / ".claude" / "skills"
 TK = S / "360-metric-grid" / "scripts"
 QA_TOOLS = S / "360-visual-qa" / "scripts"
 GATE = S / "360-build-factory" / "scripts" / "artifact_gate.py"
-LINT = S / "360-scene-wiki" / "scripts" / "wiki_lint.py"
 OF = S / "360-outline-fit" / "scripts"
 sys.path.insert(0, str(TK))
 from frame import load_frames, project  # noqa: E402
@@ -311,7 +310,6 @@ def main():
         say(7, f"walk sheet ({len(walks)} views) + {len(list((work / 'closeup').glob('*.png')))} close-ups written")
 
     write_wiki(scene, G, P, metrics, photos, worst)
-    out = run([sys.executable, LINT, scene], "8"); say(8, "wiki_lint: " + (out.strip().splitlines() or ["clean"])[-1])
     gate = [sys.executable, GATE, b, "--strict"]
     if a.blender:
         gate += ["--mesh-check", "--blender", a.blender, "--collection", "B01"]

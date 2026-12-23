@@ -21,7 +21,7 @@ scene/
 ```bash
 pip install -r ../../requirements.txt
 python3 run_example.py                                    # no Blender: ground, sections, pick_sides, grid, pf_fit,
-                                                          # pf_critic, photo_index, wiki pages, wiki_lint, gate --strict
+                                                          # pf_critic, photo_index, wiki pages, gate --strict
 python3 run_example.py --blender /path/to/blender         # + regenerate the scene (make_scene.py), exact-camera
                                                           # renders, sbs, render-accuracy test, walk + close-ups,
                                                           # gate --mesh-check

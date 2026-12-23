@@ -11,10 +11,10 @@ What it does
      Windows + POSIX, with heartbeat, stale-lease recovery and release on exit/crash) plus the queue lock; marks it RUNNING.
   3. Copies the Step-0 starter toolkit into <building>/scripts/ref/.
   4. Runs your agent command with a self-contained prompt (strict isolation: own BL_PORT, TEMP, TMPDIR).
-  5. Runs artifact_gate.py. A miss writes FAILURE.md (EXPECTED / SAW / FENCE / DEAD ENDS) next to HANDOFF.md
-     and repairs, up to max_attempts (default 3, the first build included). The same part + SAW twice in a row,
-     or a spent budget, stops the building as NEEDS_REVIEW needs-human. Parts that passed are locked; an attempt
-     that changes one is reverted. Optional blind VLM judge: "visual_judge_url"
+  5. Runs artifact_gate.py. A miss writes FAILURE.md (EXPECTED / SAW / DEAD ENDS) next to HANDOFF.md
+     and the same session tries again, up to max_attempts (default 3, the first build included). The same
+     SAW twice in a row, or a spent budget, stops the row as NEEDS_REVIEW needs-human. The prompt is the same
+     for every object. Optional blind VLM judge: "visual_judge_url"
      (+ "visual_judge_model", "visual_judge_max_fail_ratio", "visual_judge_timeout",
      "visual_judge_frames", "visual_judge_min_frames", "visual_judge_seed") in the config's "gate" block
      (or at top level) is passed to the worker's gate command AND to the runner's own gate checks.
@@ -35,7 +35,6 @@ Usage
   factory_runner.py --claim-status DIR                       exit 0 = free, 3 = live claim (prints it)
   factory_runner.py --claim DIR --owner NAME [--ttl SEC]     manual lease for an agent outside the runner (renew = repeat)
   factory_runner.py --release DIR --owner NAME
-  factory_runner.py --unlock DIR [--part OBJECT]             drop part locks (all of them if --part is omitted)
 """
 import argparse
 import atexit
@@ -57,9 +56,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
-import repair_loop  # noqa: E402
 import visual_judge  # noqa: E402
-import stage_sessions  # noqa: E402  one fresh agent session per build stage
+import stage_sessions  # noqa: E402  one fresh agent session per build stage, only when sessions.per_stage is true
 
 try:
     import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
@@ -72,8 +70,6 @@ SKILLS = HERE.parents[1]                            # .../.claude/skills  (also 
 REPO = SKILLS.parents[1]                            # repo / plugin root (AGENTS.md, SCHEMA.md)
 GATE = HERE / "artifact_gate.py"
 DEFAULT_TOOLKIT = SKILLS / "360-metric-grid" / "scripts"
-sys.path.insert(0, str(SKILLS / "360-scene-classify" / "scripts"))
-import scene_route  # noqa: E402  scene_type column; empty cell stays on the exterior path
 # flags that let an agent CLI act without asking: the factory runs them unattended for hours
 UNATTENDED_FLAGS = ("--dangerously-skip-permissions", "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox",
                     "--allow-all-tools", "--auto-approve", "--trust-all-tools", "--force")
@@ -392,12 +388,89 @@ def _on_signal(signum, frame):
 atexit.register(release_all)
 
 
+# ----------------------------------------------------------------------------- one row, one session
+NOTE_FILE = "FAILURE.md"
+DEFAULT_MAX_ATTEMPTS = 3
+
+
+def mismatch_key(text):
+    """comparison key: case, counts, file names and punctuation do not make a new failure."""
+    t = (text or "").lower()
+    t = re.sub(r"\b[\w./\\-]+\.(?:jpg|jpeg|png|webp|blend)\b", " ", t)
+    t = re.sub(r"\bcurrently\s+\d+\b", " ", t)
+    t = re.sub(r"\b\d+(?:\.\d+)?\b", " ", t)
+    t = re.sub(r"[^a-z+]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def saw_text(gate):
+    missing = (gate or {}).get("missing") or []
+    lines = [str(m).strip() for m in missing if str(m).strip()]
+    return "\n".join(lines) or "gate not ok"
+
+
+def read_saw(bdir):
+    path = Path(bdir) / NOTE_FILE
+    if not path.is_file():
+        return ""
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    found = re.search(r"(?ms)^SAW[ \t]+(.*?)(?=^DEAD ENDS\b|\Z)", text)
+    return found.group(1).strip() if found else ""
+
+
+def write_mismatch(bdir, saw, attempt, max_attempts):
+    body = (
+        "EXPECTED    the gate passes: the photo and the render agree, and every geometric check that ran passed\n"
+        f"SAW         {saw}\n"
+        f"DEAD ENDS   attempt {attempt} of {max_attempts}: the same mismatch again stops this row\n"
+    )
+    (Path(bdir) / NOTE_FILE).write_text(body, encoding="utf-8")
+
+
+def clear_mismatch(bdir):
+    path = Path(bdir) / NOTE_FILE
+    if path.is_file():
+        path.unlink()
+
+
+def session_step(bdir, gate, attempt, max_attempts=DEFAULT_MAX_ATTEMPTS):
+    """One attempt of the row. stop is None, 'repeat' or 'budget'. A pass removes FAILURE.md.
+
+    The same normalised SAW as the note already on disk stops the row. A different SAW stops it
+    only when this attempt is the last one allowed. A check that did not run is not a pass:
+    the caller passes ok False and the missing line.
+    """
+    limit = max(1, int(max_attempts))
+    if bool((gate or {}).get("ok")):
+        clear_mismatch(bdir)
+        return {"stop": None, "again": False, "saw": ""}
+    saw = saw_text(gate)
+    prev = read_saw(bdir)
+    same = bool(prev) and mismatch_key(prev) == mismatch_key(saw)
+    if same:
+        stop, again = "repeat", False
+    elif int(attempt) >= limit:
+        stop, again = "budget", False
+    else:
+        stop, again = None, True
+    write_mismatch(bdir, saw, attempt, limit)
+    return {"stop": stop, "again": again, "saw": saw}
+
+
+def queue_status(stop, pass2, wid, mins):
+    """queue cell for a stopped row. None when the loop has not stopped."""
+    if stop not in ("repeat", "budget"):
+        return None
+    p2 = "pass2 " if pass2 else ""
+    return f"NEEDS_REVIEW {p2}needs-human {stop} (W{wid}, {mins:.0f}m)"
+
+
 # ----------------------------------------------------------------------------- config
 DEFAULTS = {
     "scene_root": ".", "wiki_dir": "wiki", "queue_path": "wiki/index.md", "report_path": "qa_report.html",
     "log_dir": "factory_logs", "toolkit_dir": "", "toolkit_files": ["frame.py", "grid.py", "sbs.py", "views.py", "pick_sides.py"],
     "locked_ids": [], "qualities": ["sharp"], "timeout_sec": 5400, "repair_timeout_sec": 2400,
-    "max_attempts": repair_loop.DEFAULT_MAX_ATTEMPTS,
+    "max_attempts": DEFAULT_MAX_ATTEMPTS,
     "min_blends": 3, "min_qa_images": 12, "command": [], "prompt_via_stdin": False,
     "llm_health_path": "/health", "blender_command": [], "workers": [],
     "gate": {},   # extra artifact_gate options: min_dim, strict, mesh_check, blender, max_tris, collection, fresh_slack
@@ -408,9 +481,7 @@ DEFAULTS = {
     "llm_down_grace_sec": 90,   # endpoint down this long during a run -> stop the agent, give the row back untouched
     "llm_wait_max_sec": 1800,   # before a claim, wait this long for a down endpoint, then stop the worker
     "llm_breaker_trips": 2,     # this many infra stops in a row (no build in between) stop the worker
-    # repair locks: only objects one of these checks names as passing are frozen (gate passed_objects)
-    "repair": {"lock_checks": list(repair_loop.DEFAULT_LOCK_CHECKS)},
-    # per-stage sessions (stage_sessions.py): a fresh agent call per stage, the factory's checks between stages
+    # per-stage sessions stay available. The template leaves per_stage false, so a run uses the row loop.
     "sessions": {"per_stage": False, "stage_timeout_sec": 0, "stages": []},
 }
 LLM_DOWN_RC = -3                # run_agent return code: the agent was stopped because its LLM endpoint went down
@@ -1013,108 +1084,46 @@ def build_prompt(cfg, worker, row, pass2):
     bid, low = row["id"], row["id"].lower()
     wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
     iso = isolation_lines(cfg, worker, bid)
-    st = scene_route.route_type(scene_route.cell(row))
+    desc = ", ".join(f"{k}: {row[k]}" for k in ("name", "kind", "quality", "photos") if k in row)
+    max_tris = (cfg.get("gate") or {}).get("max_tris") or 15000
     if pass2:
         miss = "\n".join("  - " + m for m in row.get("gate_before", {}).get("missing", []))
-        mode = (f"PASS-2 UPGRADE: this building already has an earlier pass but FAILED the artifact gate:\n{miss}\n"
-                f"Inspect the existing .blend, HANDOFF.md and qa/ first. Keep what is accurate, fix misaligned or floating/blocky geometry, "
-                f"and bring it up to full fidelity with the metric wall grid, tight sbs overlays, critic pass, real openings/roof/attachments and measured materials.")
+        mode = (f"PASS-2 UPGRADE: an earlier pass FAILED the artifact gate:\n{miss}\n"
+                "Keep what is accurate. Fix the mismatch. Do not start a different object.")
     elif row.get("status", "").upper().startswith("IN PROGRESS"):
-        mode = f"This building is IN PROGRESS: read {wiki}/{low}/HANDOFF.md first and continue from its exact next step."
-    elif st == "interior":
-        mode = ("This building is new (todo): start with 360-interior (recorded reference scale, inward room shell). "
-                "Do not use drone GPS for scale.")
-    elif st == "mixed":
-        mode = ("This building is new (todo): frames are mixed. Fit exterior frames with 360-outline-fit and interior "
-                "frames with 360-interior. Join the rooms to the shell through doorways.")
+        mode = f"This object is IN PROGRESS: read {wiki}/{low}/HANDOFF.md first and continue from its exact next step."
     else:
-        mode = "This building is new (todo): start from point-cloud cross-sections and the parametric outline fit, then build live in Blender."
-    desc = ", ".join(f"{k}: {row[k]}" for k in ("name", "kind", "quality", "photos") if k in row)
-    desc += f", scene_type: {st}"
-    max_tris = (cfg.get("gate") or {}).get("max_tris") or 15000
-    skill_line = ", ".join(s for s in scene_route.skills(st) if s != "360-scene-merge")
-    if st == "interior":
-        scale_steps = (
-            "1. Interior, no GPS. Scale from the recorded references in the building scale.json (two or more tape / door / known-size distances; exit 1 when they disagree) via scale_ref.py. Never city/GIS data and never an assumed size. Drop frames flagged blurry or dark in wiki/frame_scene.json. Original uncropped frames are the only source evidence.\n"
-            "   Level the model first (colmap model_orientation_aligner, or room_planes.py --up cameras). Inward room shell from the dense cloud (room_planes.py --frames <scaled frames>): floor, ceiling, walls facing the cameras, closed floor polygon, ceiling height. Exit 1 = needs review, never invent a missing wall. Save a cross-section (qa/section_*.jpg).\n"
-            "2. One building: join rooms through doorways. Model doors CLOSED and record swing and hinge. Where an exterior shell exists, shell-wall thickness must match it.\n")
-        walk_extra = " Interior: views.py --mode room --planes <planes.json> (24 looks from inside the room, plus ceiling and floor). Check door swing, ceiling height, room connection and shell thickness, and record them in HANDOFF.md."
-        light_extra = " Interior light is practicals and light through openings, not a flat studio and not an outdoor sun rig."
-    elif st == "mixed":
-        scale_steps = (
-            "1. Mixed frames. Exterior frames: GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP, outline fit at edge error <= 4 px (with masks also IoU >= 0.9). Interior frames: scale_ref.py from recorded references, not GPS; measured in the GPS-scaled cloud it must give --expect-factor 1. Never city/GIS. Original uncropped frames only. Read wiki/frame_scene.json; do not relabel a mixed/needs-review frame.\n"
-            "2. Inward room shell (room_planes.py) joined to the exterior shell through doorways. Shell-wall thickness must agree with the exterior shell.\n")
-        walk_extra = " Mixed: outdoor walk-around for the shell and views.py --mode room --planes <planes.json> for each room. Check door swing, ceiling height, room connection and shell thickness, and record them in HANDOFF.md."
-        light_extra = " Exterior parts under sun + sky; interior parts under practicals and light through openings."
-    else:
-        scale_steps = (
-            "1. Drone data only (GPS-scaled COLMAP/GLOMAP + dense depth + RANSAC + LIMAP); never city/GIS data. Original uncropped frames are the only source evidence.\n"
-            "   Cross-sections first (qa/section_*.jpg): wall positions, roof pitch, local ground = DENSEST point-cloud height per cell. Camera-position compass check (never sunlight) and neighbor check (wiki/neighbors.md).\n"
-            "2. Parametric outline fit: pass only at edge error <= 4 px per frame (with masks also IoU >= 0.9). Read the 3D lines at the end of fit.log: they say where the model ends too early or lacks a part. A parameter stuck at its bound: measure it from the point cloud, lock it, refit. Up to 3 critic rounds on the 5 worst + 3 random frames in 2 montages (qa/*critic*.jpg). A building of several volumes (a roof step, a parapet, a lower block) is several volumes; one box is wrong.\n")
-        walk_extra = ""
-        light_extra = ""
+        mode = "This object is new. Model it freely in bpy."
     text = f"""You are autonomous worker {worker['id']} of a 360-to-mesh build factory, running in {cfg['_root']}.
-Your ONLY assigned building is {bid} ({desc}). Never ask which building is next; never stop to ask questions.
+Your ONLY assigned object is {bid} ({desc}). It may be a building, a tower, a dome, a gate, a fence, a bridge, a statue, a vehicle, furniture, an interior, vegetation, or an object you have not seen. Never ask which row is next; never stop to ask questions.
 
-Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/ ({skill_line}).
+Read {REPO / 'AGENTS.md'} and {REPO / 'SCHEMA.md'}, then follow the skills in {SKILLS}/.
 
 ISOLATION (strict):
 {chr(10).join(iso)}
 
 {mode}
 
-STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py). Adapt them; never skip grid.py and never accept whole-scene wide shots instead of tight-framed sbs overlays.
+Scale from {wiki}/{low}/scale.json when that file exists. Otherwise scale from the drone GPS. Never city/GIS data and never an assumed size. Use the sparse GLOMAP cloud (points.ply) only. Do not run a dense reconstruction. Materials are procedural PBR: do not project or bake photos onto the mesh.
 
-PIPELINE (hard thresholds):
-0. Inventory before any geometry: {wiki}/{low}/PARTS.md (one row per part, with its `held by`) and {wiki}/{low}/region.json (the object's box in >= 4 photos from all sides, and what else stands in those boxes).
-{scale_steps}3. Metric 1 m wall grid on EVERY visible facade BEFORE placing any opening (qa/grid_*.jpg). For an interior wall the normal points into the room and --min-dist can be under 1 m. Read the grid; never eyeball.
-4. Build live in Blender, in this order, saving every stage as a NEW version via save_new.py (>= 3 versions):
-   1 Shell, 2 Infill (doors/gates CLOSED), 3 Roof, 4 Ends & attached structures, 5 Attachments (shared parts_lib), 6 Walk-around & final QA.
-   <= {max_tris} triangles; solid meshes nm 0 and closed (open card/plane geometry excepted but no stray/duplicate edges); inset floors ~2 cm; trim walls under slopes; cut post tops at the roof underside; hide_render=True on cutters/helpers. Photos win over the brief.
-   Colours = median of whole-area averages over the 5 best-aligned close original photos. That median is sRGB: pass it through color_mgmt.apply_measured_color (360-staged-modelling/scripts/color_mgmt.py), or assign_linear with sample_materials.py's linear field. Never write the sRGB number into Base Color. QA renders use view transform Standard (render_cams.py); do not set a per-building view transform and do not project or bake photos onto the mesh. Set metallic/roughness; judge under sun + sky light.{light_extra}
-   Detail: real depth where the photos show it (openings, overhangs, ridge caps); no geometry for single tiles, hardware or mouldings.
-5. Visual QA after every change: tight sbs (photo | model | 50% blend) -> qa/sbs_*.jpg; straight-on eye-level close-ups of EVERY part -> qa/closeup_*.jpg; full walk-around (8+ around, 2 above, 1 low) -> qa/walk_*.jpg.{walk_extra}
-   Two questions per part: right place/size vs photo? would a stranger recognise it in a close-up? If NO: FAIL and fix before saving. A defect seen from even one angle fails the building; negative words (lumpy, blocky, fake, gap, floating) mean fix now.
-   On every critic image the red lines (model edges, hidden lines removed) must lie on the photo's edges. A long photo edge without a red line is a missing part: model it, or explain it as a shadow, a stain or an open door.
-   The blind judge does not read qa/sbs_*. Moving, renaming or deleting those sheets does not change what is judged. The gate picks the best-aligned frames from the outline-fit metrics and renders gate_judge/ itself. A frame is dropped only by {wiki}/{low}/judge_exclude.json with a reason (occluded, blur, motion, clipped, no_building) and a sentence, and never below 3 frames.
-6. Finish: write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list). Then run:
+STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py).
+
+1. Model freely in bpy. Name every object {bid}_<part>. Stay at or under {max_tris} triangles. Save every version with save_new.py (a new file, never an overwrite). A save is refused when the open file or an object name belongs to another row.
+2. Render one photo | render | blend sheet with {wiki}/{low}/scripts/ref/sbs.py into {wiki}/{low}/qa/. The red model edges must lie on the photo edges. A long photo edge with no red line is a missing part.
+3. The factory then runs the geometric checks (contact, size, coverage, the mesh):
    {gate_cmd(cfg, wiki + '/' + low)}
-   and fix everything it lists until it exits 0.
-7. Repair loop: a failed gate writes {wiki}/{low}/FAILURE.md (EXPECTED, SAW, FENCE, DEAD ENDS) and repair_state.json.
-   On a retry, change only the FENCE. Parts locked in repair_state.json already passed: do not move, edit or delete them
-   (the attempt is reverted). The same failure twice, or the attempt budget, stops the building for a human.
-   Unlock explicitly with: python3 factory_runner.py --unlock {wiki}/{low} [--part OBJECT].
-{repair_loop.for_prompt(cfg['_wiki'] / low).replace('{', '{{').replace('}', '}}')}
+   A check that was not run is not a pass. Fix every line it lists until it exits 0.
+4. If {wiki}/{low}/FAILURE.md is present, this is a retry. Read EXPECTED, SAW and DEAD ENDS and change the model so that SAW does not come back. The same mismatch again stops the row.
+5. Write {wiki}/{low}/HANDOFF.md with all 5 fields (current .blend, script rebuild order, locked parameters and why, exact next step, QA image list).
 """
     return text
 
 
 def build_repair_prompt(cfg, worker, row, missing):
-    bid, low = row["id"], row["id"].lower()
-    wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
-    bdir = cfg["_wiki"] / low
-    miss = "\n".join(f"- {m}" for m in missing).replace("{", "{{").replace("}", "}}")
-    bl = f"BL_PORT={worker['blender_port']} " if worker.get("blender_port") else ""
-    note = repair_loop.for_prompt(bdir).rstrip().replace("{", "{{").replace("}", "}}")
-    locked = sorted((repair_loop.load_state(bdir).get("locked") or {}))
-    locked_line = ("Locked parts, already passed, do not modify: " + ", ".join(locked)) if locked else "No parts are locked yet."
-    text = f"""REPAIR ROUND for {bid} in {wiki}/{low}/ (worker {worker['id']}; use {bl}TEMP={worker['tmp']} only).
-Read this failure note and touch only the FENCE on this attempt.
-{note if note else "(no FAILURE.md yet)"}
-{locked_line}
-An attempt that changes a locked part is reverted. Do not repeat a DEAD END.
-
-The gate also reported:
-{miss}
-
-Fix it inside the FENCE:
-1. Use the toolkit in {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py) to produce each missing artifact for real; no empty placeholder files.
-2. If grid images were missing, project the 1 m wall grid on every facade, check the current model against it and fix misplaced or missing doors, windows, roof details and attachments that are inside the FENCE.
-3. Render tight sbs overlays, straight-on eye-level close-ups of every part and the walk-around into {wiki}/{low}/qa/. Do not move or rename qa/sbs_* to try to change the judge: it renders gate_judge/ from the fit metrics and ignores those files.
-4. Save a new version with save_new.py and update HANDOFF.md (all 5 fields). Leave FAILURE.md and repair_state.json to the factory.
-5. Re-run: {gate_cmd(cfg, wiki + '/' + low)}
-"""
-    return text
+    """The same prompt, plus the last gate miss, so the retry can see it before it opens the note."""
+    text = build_prompt(cfg, worker, row, False)
+    miss = "\n".join(f"- {m}" for m in (missing or [])).replace("{", "{{").replace("}", "}}")
+    return text + f"\nLast gate miss:\n{miss}\n"
 
 
 # ----------------------------------------------------------------------------- report
@@ -1159,7 +1168,7 @@ def write_report(cfg, queue):
         dur = f"{r['minutes']:.1f} min" if r.get("minutes") is not None else "running..."
         latest = blends[-1].name if blends else "none yet"
         miss = "".join(f"<li>{html.escape(m)}</li>" for m in gate["missing"])
-        note_path = bdir / repair_loop.NOTE_FILE
+        note_path = bdir / NOTE_FILE
         note_html = ""
         if note_path.is_file():
             note_html = "<h3>Failure note</h3><pre>" + html.escape(note_path.read_text(encoding="utf-8", errors="ignore")[:1500]) + "</pre>"
@@ -1327,23 +1336,21 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
         return
     if "CLAIM_OK" in str(cmsg):
         log(f"[W{wid}] Blender :{worker.get('blender_port')} claimed for {bid}")
-    max_attempts = max(1, int(cfg.get("max_attempts") or repair_loop.DEFAULT_MAX_ATTEMPTS))
+    max_attempts = max(1, int(cfg.get("max_attempts") or DEFAULT_MAX_ATTEMPTS))
     if stage_sessions.enabled(cfg):                         # pass 2 rebuilds through the same stages (resumes)
         return build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts)
-    blender = repair_loop.blender_bin(cfg)
     worker["tmp"].mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     timed_out = False
     gate = {"ok": False, "missing": ["not run"], "checks": {"blends": 0, "qa_images": 0}}
-    decision = {"stop": None, "failures": [], "repeated": []}
+    decision = {"stop": None, "again": False, "saw": ""}
     attempt = 0
     while attempt < max_attempts and not timed_out:
         attempt += 1
-        backup = repair_loop.backup_blends(bdir, worker["tmp"] / f"{bid}_backup")
         if attempt == 1:
             prompt, limit, append = build_prompt(cfg, worker, row, pass2), timeout_sec, False
         else:
-            log(f"[W{wid}] {bid} repair {attempt}/{max_attempts} ({len(gate.get('missing') or [])} gate item(s))")
+            log(f"[W{wid}] {bid} retry {attempt}/{max_attempts} ({len(gate.get('missing') or [])} gate item(s))")
             with STATE_LOCK:
                 RECORDS[bid]["state"] = "REPAIRING"
             write_report(cfg, queue)
@@ -1358,21 +1365,10 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             return give_back(cfg, queue, worker, row, lease, attempt)
         if timed_out:
             break
-        observed = repair_loop.after_attempt(bdir, blender, backup)
-        if observed["reverted"]:
-            log(f"[W{wid}] {bid} attempt {attempt} changed a locked part "
-                f"({', '.join(c['name'] for c in observed['changed'])}); reverted")
         gate = gate_check(cfg, bdir)
         if gate_infra(gate):                                # a model did not load: never a repair reason
             return infra_back(cfg, queue, worker, row, lease, attempt, gate_infra(gate))
-        extra = repair_loop.lock_failures(observed)
-        if extra:
-            gate = dict(gate)
-            gate["ok"] = False
-        decision = repair_loop.record(bdir, gate, max_attempts=max_attempts, extra=extra,
-                                      snapshot=observed.get("snapshot") or None,
-                                      lock_checks=tuple((cfg.get("repair") or {}).get("lock_checks")
-                                                        or repair_loop.DEFAULT_LOCK_CHECKS))
+        decision = session_step(bdir, gate, attempt, max_attempts)
         if gate["ok"]:
             break
         if decision.get("stop"):
@@ -1380,9 +1376,7 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
             break
     mins = (time.time() - t0) / 60.0
     p2 = "pass2 " if pass2 else ""
-    human = repair_loop.queue_status(decision.get("stop"), pass2, wid, mins,
-                                     repair_loop.repeat_label(decision.get("repeated") or
-                                                               [f.get("part") for f in decision.get("failures") or []]))
+    human = queue_status(decision.get("stop"), pass2, wid, mins)
     if gate["ok"] and not timed_out:
         state, status = "DONE", f"DONE gated {p2}(W{wid}, {mins:.0f}m)"
     elif timed_out:
@@ -1476,8 +1470,8 @@ def main(argv=None):
     ap.add_argument("--quality", help="comma-separated qualities to process (overrides config)")
     ap.add_argument("--timeout", type=int, help="seconds per building (overrides config)")
     ap.add_argument("--max-per-worker", type=int, default=0, help="stop a worker after N buildings (0 = unlimited)")
-    ap.add_argument("--max-attempts", type=int, help="build + repair attempts per building (default 3); "
-                    "the same failure twice in a row stops earlier")
+    ap.add_argument("--max-attempts", type=int, help="attempts per row (default 3); "
+                    "the same mismatch twice in a row stops earlier")
     ap.add_argument("--pass2", action="store_true", help="upgrade started buildings that fail the artifact gate")
     ap.add_argument("--only", help="process only this building id (or a comma-separated list)")
     ap.add_argument("--workers", type=int, help="use only the first N configured workers")
@@ -1486,19 +1480,11 @@ def main(argv=None):
     ap.add_argument("--claim-status", metavar="DIR", help="show the lease on a building folder; exit 0 free/stale, 3 live")
     ap.add_argument("--claim", metavar="DIR", help="take (or renew) a manual lease on a building folder for --owner")
     ap.add_argument("--release", metavar="DIR", help="release the manual lease of --owner on a building folder")
-    ap.add_argument("--unlock", metavar="DIR", help="unlock parts that passed the gate in a building folder")
-    ap.add_argument("--part", action="append", help="with --unlock, only these object names; omit to unlock all")
     ap.add_argument("--owner", help="who holds a manual lease (agent / session name)")
     ap.add_argument("--ttl", type=int, default=4 * 3600, help="manual lease lifetime in seconds; renew by claiming again")
     a = ap.parse_args(argv)
     if a.claim_status or a.claim or a.release:
         return manual_claim(a)
-    if a.unlock:
-        if a.part and not a.unlock:
-            ap.error("--part requires --unlock")
-        left = repair_loop.unlock(a.unlock, a.part)
-        print(f"unlocked {a.unlock}" + (f"; still locked: {', '.join(left)}" if left else "; no parts locked"))
-        return 0
     if not a.config:
         ap.error("--config is required")
 
@@ -1544,8 +1530,7 @@ def main(argv=None):
                 why = "done"
             elif not su.startswith(("TODO", "RUNNING", "PASS2", "IN PROGRESS")):
                 why = "status not claimable in normal mode"
-            shown = scene_route.cell(r).strip() or "exterior"
-            print(f"  {r['id']:<8} photos={r['photos_n']:<4} scene={shown:<18} status={r.get('status', ''):<24} "
+            print(f"  {r['id']:<8} photos={r['photos_n']:<4} status={r.get('status', ''):<24} "
                   f"{'-> ' + why if why else '-> eligible'}")
         for w in workers:
             ex = fill(w["command"], {"prompt": "<PROMPT>", "prompt_file": "<PROMPT_FILE>", "model": w.get("model", ""),

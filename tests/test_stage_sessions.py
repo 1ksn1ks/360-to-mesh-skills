@@ -134,7 +134,7 @@ def test_gate_require_fit_pass_and_config():
     assert "--require-fit-pass" in fr.gate_cmd(g, "wiki/b01")
     assert not ss.enabled({}) and ss.enabled({"sessions": {"per_stage": True}})
     tpl = json.loads((ROOT / ".claude/skills/360-build-factory/templates/factory.config.json").read_text(encoding="utf-8"))
-    assert tpl["sessions"]["per_stage"] is True and tpl["gate"]["require_fit_pass"] is True
+    assert tpl["sessions"]["per_stage"] is False and tpl["gate"]["require_fit_pass"] is True
     assert tpl["sessions"]["building_timeout_sec"] == ss.BUILDING_BUDGET_SEC
     assert ss.stages_of(tpl) == ss.DEFAULT_STAGES
 

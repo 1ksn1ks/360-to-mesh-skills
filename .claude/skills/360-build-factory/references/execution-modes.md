@@ -9,7 +9,7 @@ The same skills and the same gate work everywhere; only the **worker definition*
 | Workers | 1 | 1 per 24 GB+ builder GPU | N |
 | Render GPU | local GPU or none | optional separate 12 GB+ GPU (`render_gpu`) | per worker / shared |
 | Reasoning | high; cap photo reads (~8/part) to save cost | high/xhigh; **no** read cap | local workers: no cap |
-| Gate | `artifact_gate.py` | + repair loop | + repair loop + `--pass2` |
+| Gate | `artifact_gate.py` | + session loop | + session loop + `--pass2` |
 
 ## Unattended runs: sandbox first
 The factory runs agents for hours with nobody watching. Flags such as `--dangerously-skip-permissions` (Claude Code), `--yolo` (Qwen Code, Gemini CLI), `--full-auto` / `--dangerously-bypass-approvals-and-sandbox` (Codex) switch off every confirmation: the agent can run any shell command as the user that started it. The runner prints a warning whenever a worker command contains one of them. A `chmod a-w` on the repo is **not** a guard: the agent runs as the same user and can undo it.
@@ -79,6 +79,5 @@ Hidden objects do **not** stay hidden when `.blend` files are merged — cutters
 python3 scripts/factory_runner.py --config factory.config.json --dry-run     # check the plan
 python3 scripts/factory_runner.py --config factory.config.json               # build the queue
 python3 scripts/factory_runner.py --config factory.config.json --pass2       # then upgrade the ones that missed the gate
-python3 ../360-scene-wiki/scripts/wiki_lint.py .                              # lint the wiki
-python3 ../360-scene-merge/scripts/merge_scene.py --scene . --blender blender --glb   # merge every DONE building
+python3 ../360-scene-merge/scripts/merge_scene.py --scene . --blender blender --glb   # merge every DONE row
 ```

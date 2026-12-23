@@ -13,7 +13,7 @@ writes the model panels). Sheets parked in qa/qa_dropped, qa/history, qa/archive
 Checks: no-op without --visual-judge-url (no request made); all good -> PASS; 2/4 bad -> FAIL at ratio 0.5 with
 per-frame reasons and colour delta; 1/4 bad -> PASS with a warning; strictly one image and no builder text
 (HANDOFF.md) per request; temperature 0 and seed 0; fenced / chatty JSON parsed; garbage reply = frame FAIL;
-unreachable endpoint = clear FAIL; on a shared endpoint (vlm_slot.py) a gate request cuts off a less urgent one;
+unreachable endpoint = clear FAIL;
 factory_runner passes the options to the worker's gate command and to its own gate check.
 """
 import base64
@@ -25,8 +25,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -37,7 +36,6 @@ GATE = SCRIPTS / "artifact_gate.py"
 EXAMPLE = ROOT / "examples" / "synthetic_scene" / "scene" / "wiki" / "b01"
 sys.path.insert(0, str(SCRIPTS))
 import visual_judge as vj  # noqa: E402
-import vlm_slot  # noqa: E402
 
 NO_QUEUE = str(Path(tempfile.gettempdir()) / "visual-judge-test-no-queue.md")   # a config always has a queue path
 SECRET = "BUILDER-EXCUSE-7f3a"            # planted in HANDOFF.md: must never reach the judge
@@ -397,55 +395,6 @@ def test_unreachable_endpoint():
         rc, out = gate(b, *judge_args(url))
         assert rc == 1 and "visual judge unreachable at" in out and "Traceback" not in out, out
         assert "INFRA_ERROR" in out, out                     # no server = the judge model is not loaded
-
-
-class OneAtATime(BaseHTTPRequestHandler):
-    """One request at a time, like one card. The first one never gets an answer: it ends when its client hangs up."""
-    def log_message(self, *args):
-        pass
-
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        self.server.seen += 1
-        if self.server.seen == 1:
-            self.connection.settimeout(4)
-            try:
-                self.server.hung_up = self.connection.recv(1) == b""
-            except OSError as exc:
-                self.server.hung_up = not isinstance(exc, socket.timeout)
-            return
-        self.send_response(200)
-        self.send_header("Content-Length", "2")
-        self.end_headers()
-        self.wfile.write(b"{}")
-
-
-def test_a_gate_request_cuts_off_a_less_urgent_one():
-    """Known-bad: the gate waited behind a slow request of lower priority on the same card."""
-    srv = HTTPServer(("127.0.0.1", 0), OneAtATime)
-    srv.seen, srv.hung_up = 0, False
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url, outcome = f"http://127.0.0.1:{srv.server_address[1]}/v1/chat/completions", []
-    with tempfile.TemporaryDirectory() as tmp:
-        def less_urgent():
-            try:
-                vlm_slot.post(tmp, 1, url, b"{}", {}, 8)
-                outcome.append("finished")
-            except Exception as exc:  # noqa: BLE001
-                outcome.append(type(exc).__name__)
-        slow = threading.Thread(target=less_urgent, daemon=True)
-        slow.start()
-        until = time.time() + 5
-        while not srv.seen and time.time() < until:
-            time.sleep(0.02)
-        assert srv.seen == 1, "the first request never reached the server"
-        t0 = time.time()
-        raw = vlm_slot.post(tmp, 0, url, b"{}", {}, 8)
-        took = time.time() - t0
-        slow.join(5)
-    srv.shutdown()
-    assert raw == b"{}" and outcome == ["Preempted"] and srv.hung_up, (raw, outcome, srv.hung_up)
-    assert took < 1.5, f"the gate waited {took:.2f} s"
 
 
 def test_factory_wiring():

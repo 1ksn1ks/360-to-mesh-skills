@@ -60,9 +60,9 @@ DROP_TYPES = ("CAMERA", "LIGHT", "LIGHT_PROBE", "SPEAKER")
 
 # ============================================================================= outside Blender
 def parse_queue(path):
-    sys.path.insert(0, str(SKILLS / "360-scene-wiki" / "scripts"))
-    import wiki_lint
-    return wiki_lint.parse_queue(Path(path))
+    sys.path.insert(0, str(SKILLS / "360-build-factory" / "scripts"))
+    import factory_runner
+    return factory_runner.Queue(path).rows()
 
 
 def building_dir(root, bid):

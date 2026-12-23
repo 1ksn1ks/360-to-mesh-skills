@@ -19,8 +19,6 @@ import os
 import socket
 import sys
 
-import scene_modules
-
 WRAP = """import sys as _bc_sys
 _bc_old = _bc_sys.argv
 _bc_sys.argv = ["blender", "--"] + {args!r}
@@ -32,13 +30,79 @@ finally:
 """
 
 
-# A clean, empty, unsaved scene (bpy.data.filepath == ""): nothing of the previous building can leak into the next
-# .blend, and a bare save cannot overwrite the previous building's file. read_homefile keeps the user's preferences
+def purge_scene_modules(modules=None, path=None):
+    """Drop parts_lib and any module loaded from wiki/<id>/scripts.
+
+    Also drop those directories from `path` (default sys.path) and invalidate
+    the import caches so the next import reads the file on disk.
+    Imports live inside this function so RESET_CODE can paste it and run it.
+    Does not drop bpy, the standard library, or a module whose name only starts
+    like parts_lib and that is not under wiki/<id>/scripts.
+    """
+    import os
+    import sys
+    from importlib import invalidate_caches
+
+    modules = sys.modules if modules is None else modules
+    path = sys.path if path is None else path
+
+    def under_building_scripts(raw):
+        try:
+            parts = [p for p in os.path.abspath(raw).split(os.sep) if p]
+        except (TypeError, ValueError):
+            return False
+        try:
+            i = parts.index("wiki")
+        except ValueError:
+            return False
+        return len(parts) > i + 2 and parts[i + 2] == "scripts"
+
+    drop = []
+    for name, mod in list(modules.items()):
+        try:
+            if name == "parts_lib" or (isinstance(name, str) and name.startswith("parts_lib.")):
+                drop.append(name)
+                continue
+            try:
+                file = getattr(mod, "__file__", None)
+            except Exception:
+                continue
+            if not isinstance(file, str) or not file:
+                continue
+            if os.path.basename(file) == "parts_lib.py" or under_building_scripts(file):
+                drop.append(name)
+        except Exception:
+            continue
+    for name in drop:
+        modules.pop(name, None)
+    kept = []
+    for entry in list(path):
+        try:
+            drop_entry = bool(entry) and under_building_scripts(entry)
+        except Exception:
+            drop_entry = False
+        if not drop_entry:
+            kept.append(entry)
+    path[:] = kept
+    invalidate_caches()
+
+
+def reset_prefix():
+    """Source of purge_scene_modules plus a call, for RESET_CODE.
+
+    The blender-mcp add-on runs that string itself and does not import this file.
+    """
+    import inspect
+    return inspect.getsource(purge_scene_modules) + "\npurge_scene_modules()\n"
+
+
+# A clean, empty, unsaved scene (bpy.data.filepath == ""): nothing of the previous row can leak into the next
+# .blend, and a bare save cannot overwrite the previous row's file. read_homefile keeps the user's preferences
 # and add-ons (read_factory_settings would reset them in a live GUI) and runs from the bridge's timer as well as
 # headless; whatever an app template or startup file brings along is removed afterwards. The prefix drops parts_lib
-# and any module loaded from wiki/<id>/scripts (scene_modules.py): a fresh globals dict does not clear sys.modules.
+# and any module loaded from wiki/<id>/scripts: a fresh globals dict does not clear sys.modules.
 # Prints RESET_OK or fails.
-RESET_CODE = scene_modules.reset_prefix() + """import bpy
+RESET_CODE = reset_prefix() + """import bpy
 _wm = bpy.context.window_manager
 _win = _wm.windows[0] if (_wm is not None and len(_wm.windows)) else None
 if _win is not None:
@@ -64,18 +128,11 @@ print("RESET_OK objects=0 file=''")
 
 
 def claim_building(port, building_id, directory, timeout=60, token=None):
-    """Tell the Blender on `port` that saves belong to this building. -> (ok, message).
+    """Round-trip to the Blender on `port`. A Blender that is down fails the claim.
 
-    session_guard.install records the claim, guards bpy.ops save calls and arms save_pre.
+    The factory lease is .claim.json. Saves are refused by save_new.check_save, not by a second claim inside Blender.
     """
-    here = os.path.dirname(os.path.abspath(__file__))
-    code = (
-        "import sys\n"
-        f"sys.path.insert(0, {here!r})\n"
-        "import session_guard\n"
-        f"session_guard.install({str(building_id)!r}, {str(directory)!r})\n"
-        "print(session_guard.claim_line())\n"
-    )
+    code = "print('CLAIM_OK')\n"
     req = {"type": "execute_code", "params": {"code": code}}
     if token:
         req["token"] = token

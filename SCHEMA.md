@@ -49,13 +49,13 @@ Adapted from Andrej Karpathy's *LLM Wiki* pattern: instead of re-deriving everyt
 
 ## Operations
 
-**Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data when the frames are exterior (see `360-outline-fit`), or from a recorded reference distance when they are interior (see `360-interior`). Run `360-scene-classify` so each frame is tagged interior, exterior or mixed, write `wiki/frame_scene.json`, add one row per building to `index.md` with its photo count (photos taken < 25 m away) and its `scene_type`, update `neighbors.md`, append to `log.md`.
+**Ingest** — new footage or frames arrive. Put them in `raw/` (never edit). Reconstruct from the drone's own data (`360-outline-fit`). When the photos are indoors, scale from a recorded reference (`360-interior`, `scale.json`). Add one row per object to `index.md` with its photo count (original frames that see it at <= 0.10 m/px), update `neighbors.md`, append to `log.md`. The factory does not read `scene_type`.
 
-**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, then branch on `scene_type`: exterior runs `outline-fit → metric-grid → staged-modelling → visual-qa`; interior runs `360-interior` instead of outline-fit; mixed runs both and joins rooms through doorways. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / `log.md` so the next building starts smarter.
+**Build** — claim the next `todo`/`IN PROGRESS` row, mark it `RUNNING`, and run one session: model freely in `bpy`, render one photo-versus-render sheet, run the geometric checks, fix a mismatch, repeat. Update `HANDOFF.md` and the row after every part. Run `artifact_gate.py`; only a pass allows `DONE`. Add new shared facts (a material colour, a recurring defect) to `materials.md` / `log.md` so the next row starts smarter.
 
 **Query** — answer questions from the wiki first (index → HANDOFF → qa images). Good answers (a comparison, a decision, a discovered failure mode) are filed back into the wiki rather than lost in chat.
 
-**Lint** — run `wiki_lint.py` regularly and after each batch. It reports: missing `HANDOFF.md` fields, stale `RUNNING` rows, 0-photo rows, orphan folders, broken QA image links. Also look for cross-building drift: sibling parts built differently (all downpipes, hoods, roofs of one type must come from one shared `parts_lib` function), contradictions with `materials.md`, and buildings that touch but disagree on heights.
+**Review** — `artifact_gate.py` is what says a row is done. Also look for drift across rows: sibling parts built differently (parts of one type must come from one shared `parts_lib` function), contradictions with `materials.md`, and objects that touch but disagree on heights.
 
 ## Rules that keep the wiki honest
 

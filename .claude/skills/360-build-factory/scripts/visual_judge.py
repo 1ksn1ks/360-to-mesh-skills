@@ -162,29 +162,6 @@ def _content(data):
     return content or ""
 
 
-def _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, priority, model, path):
-    """Same reply parsing as ask(), but the HTTP call holds the shared slot and yields to a judge."""
-    import vlm_slot
-    try:
-        raw = vlm_slot.post(slot_dir, priority, url, json.dumps(body).encode("utf-8"), headers, timeout)
-        data = json.loads(raw.decode("utf-8", errors="replace"))
-    except vlm_slot.Preempted:
-        raise
-    except vlm_slot.HttpStatus as exc:
-        if _retry_seed and seed is not None and exc.code in (400, 422) and b"seed" in exc.body.lower():
-            body = dict(body)
-            body.pop("seed", None)
-            return _ask_slotted(url, body, headers, timeout, None, False, slot_dir, priority, model, path)
-        raise http_failure(exc.code, exc.body)
-    except vlm_slot.Gone as exc:
-        raise Unreachable(str(exc))
-    except TimeoutError:
-        raise RuntimeError(f"no answer within {timeout} s")
-    except ValueError as exc:
-        raise RuntimeError(f"judge reply is not JSON ({exc})")
-    return _content(data)
-
-
 MODES = ("off", "advisory", "block")
 NOTE_FILE = "JUDGE_NOTE.md"
 
@@ -226,8 +203,7 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir
 
     temperature is 0. `seed` is the OpenAI Chat Completions seed (also accepted by vLLM); a 400/422 that
     mentions the field is retried once without it, so an endpoint that has no seed still answers.
-    slot_dir / priority only schedule the request against other users of the same endpoint (0 = the gate).
-    With no slot_dir the HTTP call is unchanged.
+    slot_dir and priority are ignored: the call is one HTTP POST.
     """
     body = {"model": model, "temperature": 0, "max_tokens": 600,
             "messages": [{"role": "system", "content": SYSTEM},
@@ -239,8 +215,6 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir
     key = os.environ.get("VISUAL_JUDGE_API_KEY")
     if key:
         headers["Authorization"] = "Bearer " + key
-    if slot_dir:
-        return _ask_slotted(url, body, headers, timeout, seed, _retry_seed, slot_dir, priority, model, path)
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -264,8 +238,8 @@ def ask(url, model, path, timeout, seed=DEFAULT_SEED, _retry_seed=True, slot_dir
 
 
 def complete(url, model, path, system, prompt, timeout, slot_dir="", priority=1, max_tokens=800, seed=DEFAULT_SEED):
-    """One image, a prompt of the caller's own, the same endpoint and the same slot. Used by the two reviewers
-    (review_common.py). The gate's ask() does not call this."""
+    """One image and a prompt of the caller's own, on the same endpoint. Used by the two reviewers
+    (review_common.py). The gate's ask() does not call this. slot_dir and priority are ignored."""
     body = {"model": model, "temperature": 0, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": [{"type": "text", "text": prompt},
@@ -276,8 +250,6 @@ def complete(url, model, path, system, prompt, timeout, slot_dir="", priority=1,
     key = os.environ.get("VISUAL_JUDGE_API_KEY")
     if key:
         headers["Authorization"] = "Bearer " + key
-    if slot_dir:
-        return _ask_slotted(url, body, headers, timeout, seed, True, slot_dir, priority, model, path)
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -427,7 +399,7 @@ def apply_to_report(rep, bdir, url, model="qa-judge", max_fail_ratio=DEFAULT_FAI
     become a warning. mode advisory: the result is recorded (rep['visual_judge'], mode 'advisory', listed in
     rep['advisory_checks']) and JUDGE_NOTE.md is written next to HANDOFF.md; ok, missing, FAILURE.md, the queue and
     the locks are untouched. mode off: nothing runs.
-    slot_dir puts the request on the queue of a shared endpoint at `priority` (0 = first; vlm_slot.py)."""
+    slot_dir and priority are ignored."""
     if mode not in MODES:
         raise ValueError(f"visual judge mode {mode!r} not in {MODES}")
     if mode == "off":

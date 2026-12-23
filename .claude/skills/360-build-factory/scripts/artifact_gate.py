@@ -700,8 +700,6 @@ def main(argv=None):
     ap.add_argument("--judge-min-px", type=float, default=64,
                     help="smallest longest side of the building's box in the full render, px (default 64)")
     ap.add_argument("--judge-max-cover", type=float, default=0.85)
-    ap.add_argument("--vlm-slot-dir", default="",
-                    help="queue folder shared by gates that use one vision endpoint at the same time. Empty = no queue.")
     a = ap.parse_args(argv)
     bdir = Path(a.building_dir).expanduser()
     if not bdir.is_dir():
@@ -710,7 +708,7 @@ def main(argv=None):
     review_infra = []
     if a.visual_judge_url and a.visual_judge_mode != "off" and a.review_audit != "off" and a.parts_check != "off":
         review_infra = run_review(bdir, a.visual_judge_url, a.visual_judge_model, a.visual_judge_timeout,
-                                  a.blender, a.vlm_slot_dir, a.fresh_slack)
+                                  a.blender, "", a.fresh_slack)
     rep = check_building(bdir, a.min_blends, a.min_qa, a.strict, a.min_dim, a.fresh_slack,
                          a.mesh_check, a.blender, a.max_tris, a.collection, a.queue, a.outlier_m,
                          a.colour_check, a.colour_max_de, a.require_fit_pass, a.parts_check, a.review_audit)
@@ -729,7 +727,7 @@ def main(argv=None):
             a.visual_judge_timeout, blender=a.blender, n=a.judge_frames, min_frames=a.min_judge_frames,
             seed=a.visual_judge_seed, collection=a.collection, uniform_frac=a.judge_uniform_frac,
             flat_frac=a.judge_flat_frac, black_frac=a.judge_black_frac, black_level=a.judge_black_level,
-            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, min_px=a.judge_min_px, slot_dir=a.vlm_slot_dir,
+            min_cover=a.judge_min_cover, max_cover=a.judge_max_cover, min_px=a.judge_min_px,
             mode=a.visual_judge_mode)
     if a.json:
         print(json.dumps(rep, indent=2))

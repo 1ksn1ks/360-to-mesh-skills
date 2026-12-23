@@ -7,8 +7,7 @@ No blend yet. The room cloud is raw/room.npz (4 m by 3 m by 2.5 m).
 ## 2. Script rebuild order
 
 1. examples/synthetic_interior/make_room.py writes the frames, the cloud and scale.json.
-2. 360-scene-classify/scripts/classify_scene.py tags the frames and fills scene_type.
-3. 360-interior/scripts/scale_ref.py then room_planes.py.
+2. 360-interior/scripts/scale_ref.py then room_planes.py.
 
 ## 3. Locked parameters and why
 
@@ -18,7 +17,7 @@ No blend yet. The room cloud is raw/room.npz (4 m by 3 m by 2.5 m).
 
 ## 4. Exact next step
 
-Run classify_scene.py --scene on this folder, then room_planes.py on raw/room.npz. Status: not built.
+Run room_planes.py on raw/room.npz. Status: not built.
 
 ## 5. QA images
 

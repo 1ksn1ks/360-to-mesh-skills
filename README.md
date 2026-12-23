@@ -85,7 +85,7 @@ The alternative is single cut frames (one perspective image per position), align
 
 This repo does not cut a 360 mp4 into frames, and it does not run the alignment. Scaffold the scene, then copy your video into `my_scene/raw/footage/`. After you have aligned frames (`raw/frames.json`) and a cloud (`raw/reconstruction/`) scaled from the drone's GPS, the skills take over. Camera JSON shape: [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md). Scene layout: [SCHEMA.md](SCHEMA.md).
 
-Scaffold a wiki and lint it:
+Scaffold a wiki:
 
 ```bash
 mkdir -p my_scene/raw/footage my_scene/raw/frames my_scene/raw/reconstruction my_scene/wiki
@@ -93,16 +93,9 @@ cp .claude/skills/360-scene-wiki/templates/index.md my_scene/wiki/index.md
 cp .claude/skills/360-scene-wiki/templates/log.md my_scene/wiki/log.md
 cp .claude/skills/360-scene-wiki/templates/materials.md my_scene/wiki/materials.md
 printf '# Neighbors\n\n' > my_scene/wiki/neighbors.md
-python3 .claude/skills/360-scene-wiki/scripts/wiki_lint.py my_scene
 ```
 
-Expected:
-
-```text
-result: 0 error(s), 0 warning(s) -> PASS
-```
-
-That PASS only means the markdown pages exist. The template queue is three placeholder rows (a house with 42 photos, a shed with 17, a shed with 0). Those photos are not on disk. Replace the rows in `my_scene/wiki/index.md` with your buildings before a factory run. `photos` is the count of original frames taken within 25 m. A row with 0 photos stays `SKIP no photos`.
+The template queue is three placeholder rows. Those photos are not on disk. Replace the rows in `my_scene/wiki/index.md` with your objects before a factory run. `photos` is the count of original frames that see the object at <= 0.10 m/px. A row with 0 photos stays `SKIP no photos`. Whether a row is done is `artifact_gate.py`.
 
 Then point any agent at [AGENTS.md](AGENTS.md) and [SCHEMA.md](SCHEMA.md) and tell it the scene directory is `my_scene`. Per-building state lives in `my_scene/wiki/<id>/HANDOFF.md`.
 
@@ -197,13 +190,13 @@ disown
 
 ## How long
 
-The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, lint, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.
+The 3-photo sample, without Blender, finished in about 3 seconds on one run (fit, grids, gate). Regenerating it inside Blender is the CI job: Blender 4.2.0, Cycles, 8 samples. That time is not published as a number.
 
 The factory kills a single-session building at `timeout_sec` 5400 (90 minutes). A per-stage run uses a building budget of 10074 seconds (the measured stage maxima, with the unfinished final stage bounded by the longest measured stage) and does not start a stage when less than 522 seconds remain. Each repair or stage call is capped at 2400 seconds (40 minutes), and `max_attempts` is 3 (the first build counts). Those are ceilings. This repo does not record how long COLMAP takes on a real flight.
 
 ## Troubleshooting
 
-1. **`ModuleNotFoundError: No module named 'PIL'`** (or `cv2`, or `scipy`) on the sample. `wiki_lint.py`, `artifact_gate.py`, and `factory_runner.py` are stdlib. The sample, the outline fit, and the wall grid are not. Run `python3 -m pip install -r requirements.txt`.
+1. **`ModuleNotFoundError: No module named 'PIL'`** (or `cv2`, or `scipy`) on the sample. `artifact_gate.py` and `factory_runner.py` are stdlib. The sample, the outline fit, and the wall grid are not. Run `python3 -m pip install -r requirements.txt`.
 
 2. **`blender: command not found`**, or the client reports it cannot reach `127.0.0.1:9876`. Install Blender 4.2.0 and start the bridge in [blender-bridge.md](.claude/skills/360-staged-modelling/references/blender-bridge.md). If the factory cannot reset Blender, the row becomes `NEEDS_REVIEW blender-reset-failed` and that building is not started.
 

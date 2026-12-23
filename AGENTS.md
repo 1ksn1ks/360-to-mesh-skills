@@ -5,12 +5,7 @@ This repo is a set of modular skills for turning **drone 360 video into faithful
 ## Session start (every agent, every tool)
 1. Read [SCHEMA.md](SCHEMA.md) — the scene-wiki layout (`raw/` immutable, `wiki/` maintained by you).
 2. Open the scene's `wiki/index.md` (the queue) and the `HANDOFF.md` of the building you were assigned. Continue from its **exact next step**. Never pause to ask which building is next.
-3. Load the skills in `.claude/skills/` and follow each one's checklist. Classify first, then branch on the row's `scene_type` (empty = exterior):
-   `360-scene-wiki` → `360-scene-classify` →
-   exterior: `360-outline-fit` → `360-metric-grid` → `360-staged-modelling` → `360-visual-qa` → `360-build-factory` → `360-scene-merge` (once buildings are DONE)
-   interior: `360-interior` instead of `360-outline-fit`, then the same grid → modelling → QA → factory → merge
-   mixed: `360-outline-fit` and `360-interior`, then the same tail
-   (If your tool has no skill loader, just open each `SKILL.md` as a plain file.)
+3. Load the skills in `.claude/skills/` and follow each one's checklist. One queue row is one session in `360-build-factory`: model freely in `bpy` for any object, render one photo-versus-render sheet, run the geometric checks, fix a mismatch, and repeat. The runner does not read `scene_type`. Indoor photos use `360-interior` (a recorded scale). (If your tool has no skill loader, open each `SKILL.md` as a plain file.)
 4. Before building or proposing anything new, search for whether someone already solved it (tools, papers, repos) and cite it. Prefer thin glue around existing tools over home-made monoliths.
 
 ## Research first
@@ -43,12 +38,12 @@ Rules:
 - Colour is checked in code: keep `qa/materials_<id>.json` from `360-visual-qa/scripts/sample_materials.py` and set each material's Base Color to its measured colour; the gate fails a material more than dE 13 away.
 - If the gate runs a **blind visual judge** in block mode (`--visual-judge-url`, off by default), it picks the best-aligned fit frames itself, renders `gate_judge/` and sends those sheets alone (temperature 0, fixed seed), with no builder text. Files in `qa/` are not the judged set; moving or renaming them does not change it. A frame is dropped only by `judge_exclude.json` with a reason and a sentence, and never below 3. Fix what the judge names (colour, alignment) in the model; never argue with it in `HANDOFF.md`, which it never reads.
 - Measured colours are sRGB. Assign them with `color_mgmt.apply_measured_color` (or `assign_linear` on the sampler's linear field). QA renders use view transform Standard. Clean PBR only: no photo-projected or baked textures.
-- Save only through `save_new.py`. The bridge refuses the save when the open file or an object name belongs to another building.
-- Repair loop ([@m4lkxx, *Harness, Loops, Graphs*](https://x.com/i/status/2114338456750997922)): a failed judge or hygiene check writes `FAILURE.md` next to `HANDOFF.md` with **EXPECTED**, **SAW**, **FENCE** and **DEAD ENDS**, and that note is what the next repair attempt reads. The same failure twice in a row, or `max_attempts`, stops the row as `NEEDS_REVIEW needs-human`. Parts that passed stay locked in `repair_state.json`; an attempt that changes one is reverted. Unlock with `factory_runner.py --unlock <dir> [--part NAME]`.
+- Save only through `save_new.py`. `check_save` refuses a path outside the row folder or an object whose name belongs to another row. A `bpy.ops` save is not intercepted.
+- Session loop ([024-clean-session-loop](docs/research/024-clean-session-loop.md)): a failed check writes `FAILURE.md` next to `HANDOFF.md` with **EXPECTED**, **SAW** and **DEAD ENDS**. The same mismatch again, or `max_attempts` (3), stops the row as `NEEDS_REVIEW needs-human`. A pass removes the note. There are no part locks.
 - **Every settings change or experiment must append an entry** to [docs/SETTINGS_AND_EXPERIMENTS_LOG.md](docs/SETTINGS_AND_EXPERIMENTS_LOG.md) (date, what was tried, result, decision, reason), and update its current-settings table when a setting changes.
 - After every part: update `HANDOFF.md` (all 5 fields) and the queue row. Commit only files that belong to your task.
 - **Never touch a building folder that holds a live `.claim.json`** (another worker's lease). Check with `factory_runner.py --claim-status <dir>`, take one with `--claim <dir> --owner NAME`, release with `--release`. Never edit or delete a `.claim.json` yourself. Across machines without a shared folder, claim with a `bld/<id>` git branch instead.
-- Queue column `scene_type`: `exterior` (default when the cell is empty), `interior`, or `mixed` (a doorway, or both). `mixed/needs-review` is a frame or a building the classifier would not commit to.
+- Queue column `scene_type` is not read by the runner. Scale comes from `scale.json` when that file exists, otherwise from the drone GPS.
 
 ## Running in parallel
 Every worker needs its own folder (guarded by its `.claim.json` lease), temp dir, and Blender port. Pass paths as CLI arguments; never find-and-replace hard-coded OS paths into scripts. See `.claude/skills/360-build-factory/references/execution-modes.md`.

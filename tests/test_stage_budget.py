@@ -22,8 +22,8 @@ OUTLINE = ROOT / ".claude" / "skills" / "360-outline-fit" / "scripts"
 sys.path.insert(0, str(FACTORY))
 sys.path.insert(0, str(OUTLINE))
 sys.path.insert(0, str(STAGED))
+import blender_client  # noqa: E402
 import metrics_file  # noqa: E402
-import scene_modules  # noqa: E402
 import stage_sessions as ss  # noqa: E402
 
 
@@ -309,7 +309,7 @@ def test_stale_parts_lib_must_not_leak():
             importlib.import_module("scene_part")
             assert first.MARK == "a01"
             ns = {}
-            exec(scene_modules.reset_prefix(), ns)          # pasted source must run with no surrounding imports
+            exec(blender_client.reset_prefix(), ns)          # pasted source must run with no surrounding imports
             assert "parts_lib" not in sys.modules
             assert "scene_part" not in sys.modules
             assert str(a1) not in sys.path
@@ -320,7 +320,7 @@ def test_stale_parts_lib_must_not_leak():
             skill.__file__ = str(root / ".claude" / "skills" / "mesh_check.py")
             sys.modules["parts_lib_other"] = lib
             sys.modules["mesh_check"] = skill
-            scene_modules.purge_scene_modules()
+            blender_client.purge_scene_modules()
             assert sys.modules.get("parts_lib_other") is lib
             assert sys.modules.get("mesh_check") is skill
             sys.path.insert(0, str(a2))
@@ -370,7 +370,6 @@ def test_bridge_execute_purges_before_the_script():
             staged = os.path.normcase(os.path.abspath(str(STAGED)))
             sys.path[:] = [p for p in sys.path
                            if os.path.normcase(os.path.abspath(p or ".")) != staged]
-            sys.modules.pop("scene_modules", None)
             code = (
                 "import json, sys\n"
                 f"sys.path.insert(0, {str(a2)!r})\n"
@@ -394,7 +393,6 @@ def test_bridge_execute_purges_before_the_script():
             sys.modules.pop(name, None)
         sys.modules.pop("blender_bridge_startup", None)
         sys.modules.pop("blender_client", None)
-        sys.modules.pop("scene_modules", None)
         if had_bpy:
             sys.modules["bpy"] = old_bpy
         else:

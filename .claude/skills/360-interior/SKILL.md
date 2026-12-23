@@ -9,8 +9,6 @@ Exterior buildings still use [`360-outline-fit`](../360-outline-fit/SKILL.md) (d
 
 **Inspect the input first.** Before any alignment, inspect the frames and set the camera setup from them (image size, FOV or focal and its source, equirectangular or cut views, rig or single view per position, file-name order, EXIF present or not), recorded in `raw/input_profile.json`. Never run COLMAP or GLOMAP on their defaults. Views are a rig only when several were taken at the same position. See [docs/research/input-camera-setup.md](../../../docs/research/input-camera-setup.md).
 
-Tools and why they were not vendored: [`360-scene-classify/references/sources.md`](../360-scene-classify/references/sources.md).
-
 ## 1. Scale — a recorded distance, not GPS
 COLMAP without GPS is only up to a similarity. Record the reference in `wiki/<id>/scale.json` before any metric grid:
 
@@ -100,14 +98,12 @@ The synthetic room does not test these. Check them before blaming the fit.
 
 | problem | what to do |
 |---|---|
-| Frames are blurry (drone or walking motion) | `classify_scene.py` records `sharpness` and flags `blurry` against the batch median, and `dark` frames. Drop them before SfM and never use them for colours or grids. Fly or walk slower; lock exposure; turn the room lights on. |
+| Frames are blurry (drone or walking motion) | Drop blurry and dark frames before SfM and never use them for colours or grids. Fly or walk slower; lock exposure; turn the room lights on. |
 | Plain walls: SfM matches nothing, dense depth has holes | Undistort 360 frames into overlapping pinhole views as a rig (COLMAP `panorama_sfm.py`, `doc/rigs.rst`). If the model still breaks into pieces, try a dense matcher (MASt3R-SfM) for poses. For dense depth on plain walls, a planar-prior MVS (ACMP / ACMMP) fills where PatchMatch leaves holes. |
 | Rooms reconstruct as separate models | Capture slow passes through every doorway that see both rooms. Separate models with no shared images cannot be merged safely; re-capture the doorway, do not hand-align. |
 | No gravity | `colmap model_orientation_aligner`, or `room_planes.py --up cameras`. |
 | Scale is wrong or drifts | Two or more tape distances in `scale.json`, far apart in the house: `scale_ref.py` exits 1 when they disagree. |
-| A one-panorama room | HorizonNet / LGT-Net layout (see sources) is a cross-check of the floor polygon, not a replacement. |
-
-Sources and licences: [`360-scene-classify/references/sources.md`](../360-scene-classify/references/sources.md).
+| A one-panorama room | A layout network is a cross-check of the floor polygon, not a replacement. |
 
 ## 6. Hand off
 HANDOFF field 3 locks the scale reference, ceiling height, shell thickness and doorway swings, each with why. Field 4 names any `mixed/needs-review` frame instead of guessing it. Then the usual gate (`artifact_gate.py`). An interior building is not DONE because the room is a box; the gate and the checklist both have to pass.

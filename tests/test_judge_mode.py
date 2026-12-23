@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
 import factory_runner as fr  # noqa: E402
-import repair_loop as rl  # noqa: E402
 import visual_judge as vj  # noqa: E402
 
 CALLS = []
@@ -44,12 +43,9 @@ def test_advisory_never_fails_or_touches_failure_note_or_locks():
         assert any("advisory" in w for w in rep["warnings"])
         note = (bdir / vj.NOTE_FILE).read_text(encoding="utf-8")
         assert "advisory" in note and "misaligned roof line" in note
-        assert not [f for f in rl.failures_from_report(rep) if f["source"] == "visual_judge"]
-        snap = {"b01_wall": {"location": [0, 0, 0], "mesh_hash": "a"}}
-        rl.record(bdir, dict(rep, passed_objects={"b01_wall": ["visual_judge"]}), snapshot=snap,
-                  lock_checks=("visual_judge",))
-        assert not (bdir / rl.NOTE_FILE).exists(), "advisory must not write FAILURE.md"
-        assert rl.load_state(bdir)["locked"] == {}, "advisory checks never lock"
+        step = fr.session_step(bdir, rep, 1, 3)
+        assert step["stop"] is None and not step["again"]
+        assert not (bdir / fr.NOTE_FILE).exists(), "advisory must not write FAILURE.md"
 
 
 def test_block_fails_and_off_does_not_call():
@@ -60,7 +56,9 @@ def test_block_fails_and_off_does_not_call():
         assert rep == base_rep() and CALLS == []
         rep = vj.apply_to_report(base_rep(), tmp, "http://judge", mode="block")
         assert rep["ok"] is False and rep["missing"] and CALLS == ["http://judge"]
-        assert [f for f in rl.failures_from_report(rep) if f["source"] == "visual_judge"]
+        step = fr.session_step(tmp, rep, 1, 3)
+        note = (Path(tmp) / fr.NOTE_FILE).read_text(encoding="utf-8")
+        assert step["again"] and "EXPECTED" in note and "SAW" in note
 
 
 def test_runner_default_is_off_and_flags_follow_the_mode():
@@ -83,7 +81,8 @@ def test_a_config_with_the_keys_of_removed_features_still_works():
     old = json.loads(json.dumps(tpl))
     old["gate"].update(edge_gate_mode="block", card_check="require", card_stage="roof", support_evidence=True)
     old.update(judge_gpu={"enabled": True, "scout": True, "url": "http://judge"}, detail_level="low",
-               detail_levels={"low": {"max_tris": 1}}, structure={"review_pause": True})
+               detail_levels={"low": {"max_tris": 1}}, structure={"review_pause": True},
+               repair={"lock_checks": ["splat_check"]})
     with tempfile.TemporaryDirectory() as tmp:
         cmds = []
         for name, doc in (("new", tpl), ("old", old)):

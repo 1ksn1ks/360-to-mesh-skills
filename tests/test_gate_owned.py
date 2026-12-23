@@ -2,14 +2,13 @@
 """The judged set is the gate's, and a wrong scene cannot be saved.
 
     python tests/test_gate_owned.py
-    python tests/test_gate_owned.py --blender /path/to/blender     # also refuses a live save
+    python tests/test_gate_owned.py --blender /path/to/blender     # accepted; check_save does not open Blender
 
 Fails on the old behaviour:
   * sheets moved to qa_dropped/, history/, archive/ or hist_* do not change the judged frames
   * a flat-colour model panel is a FAIL
   * fewer than 3 aligned frames is a FAIL
-  * saving while the open scene holds another building's objects is refused (empty filepath included)
-  * install() raises when it cannot intercept the save operators, and a guarded ops save does not call through
+  * saving while the open scene holds another row's objects is refused (empty filepath included)
   * an sRGB 0.5 grey is not stored as linear 0.5
   * 3 failing frames out of 7 fail the default ratio (0.34); the old 0.5 let them pass
   * a small building far away (3 % of the frame, 70 px wide) is judged; the old 4 % cover rule failed it
@@ -18,9 +17,7 @@ Fails on the old behaviour:
 from __future__ import annotations
 
 import json
-import os
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -39,7 +36,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import color_mgmt  # noqa: E402
 import judge_evidence as je  # noqa: E402
 import sample_materials as sm  # noqa: E402
-import session_guard  # noqa: E402
+import save_new  # noqa: E402
 import test_visual_judge as tv  # noqa: E402
 import visual_judge as vj  # noqa: E402
 
@@ -292,258 +289,35 @@ def test_srgb_is_not_stored_as_linear():
 # ----------------------------------------------------------------------------- session
 def test_wrong_scene_save_is_refused():
     # empty filepath + another building's objects: the old prefix check allowed this
-    why = session_guard.check_save("b01", "/scene/wiki/b01", "", ["b02_wall", "Camera"])
+    why = save_new.check_save("b01", "/scene/wiki/b01", "", ["b02_wall", "Camera"])
     assert why and "b02" in why, why
-    why = session_guard.check_save("b01", "/scene/wiki/b01", "/scene/wiki/b02/b02_v3.blend", ["b02_wall"])
+    why = save_new.check_save("b01", "/scene/wiki/b01", "/scene/wiki/b02/b02_v3.blend", ["b02_wall"])
     assert why and "b02" in why, why
-    why = session_guard.check_save("b01", "/scene/wiki/b01", "/tmp/other/b01_v3.blend", ["b01_wall"])
+    why = save_new.check_save("b01", "/scene/wiki/b01", "/tmp/other/b01_v3.blend", ["b01_wall"])
     assert why and "outside" in why, why
-    why = session_guard.check_save("b02", "/scene/wiki/b02", "", ["b01_wall"], env_id="b01", env_dir="/scene/wiki/b01")
+    why = save_new.check_save("b02", "/scene/wiki/b02", "", ["b01_wall"], env_id="b01", env_dir="/scene/wiki/b01")
     assert why and "assigned b01" in why, why
     # b10 is not b1; a matching unsaved scene is allowed
-    assert session_guard.leading_id("b10_wall") == "b10"
-    assert session_guard.leading_id("B02.roof") == "B02"
-    assert session_guard.leading_id("wall_b02") is None
-    assert session_guard.leading_id("Cube") is None
-    why = session_guard.check_save("b1", "/scene/wiki/b1", "", ["b10_wall"])
+    assert save_new.leading_id("b10_wall") == "b10"
+    assert save_new.leading_id("B02.roof") == "B02"
+    assert save_new.leading_id("wall_b02") is None
+    assert save_new.leading_id("Cube") is None
+    why = save_new.check_save("b1", "/scene/wiki/b1", "", ["b10_wall"])
     assert why and "b10" in why, why
-    assert session_guard.check_save("b01", "/scene/wiki/b01", "", ["b01_wall", "Camera", "sun"]) is None
+    assert save_new.check_save("b01", "/scene/wiki/b01", "", ["b01_wall", "Camera", "sun"]) is None
     # a kept scene of an earlier building would be saved into this file
-    why = session_guard.check_save("b01", "/scene/wiki/b01", "", ["b01_wall"], other_scenes={"E13": ["wall", "roof"]})
+    why = save_new.check_save("b01", "/scene/wiki/b01", "", ["b01_wall"], other_scenes={"E13": ["wall", "roof"]})
     assert why and "E13 (2 meshes)" in why, why
-    assert session_guard.check_save("B01", "/scene/wiki/b01", "/scene/wiki/b01/b01_v2.blend",
+    assert save_new.check_save("B01", "/scene/wiki/b01", "/scene/wiki/b01/b01_v2.blend",
                                     ["B01_wall"]) is None
 
-
-class _Obj:
-    def __init__(self, name):
-        self.name = name
-        self.type = "MESH"
-        self.users_scene = []
-
-
-class _Call:
-    def __init__(self, owner, name):
-        self.owner = owner
-        self.name = name
-
-    def __call__(self, *args, **kwargs):
-        self.owner.calls.append(self.name)
-        return {"FINISHED"}
-
-    def poll(self, *_args):
-        return True
-
-
-class _Wm:
-    def __init__(self):
-        self.calls = []
-        self.save_as_mainfile = _Call(self, "save_as_mainfile")
-        self.save_mainfile = _Call(self, "save_mainfile")
-        self.read_factory_settings = _Call(self, "read_factory_settings")
-
-
-class _FakeBpy:
-    """Enough of bpy for install() and refusal_now() without a Blender process."""
-
-    def __init__(self, names):
-        objects = [_Obj(name) for name in names]
-        self.ops = type("_Ops", (), {"wm": _Wm()})()
-        self.app = type("_App", (), {})()
-        self.app.driver_namespace = {}
-        self.app.handlers = type("_Handlers", (), {"save_pre": [], "save_post": []})()
-        scene = type("_Scene", (), {})()
-        scene.collection = type("_Col", (), {"all_objects": objects})()
-        self.data = type("_Data", (), {})()
-        self.data.objects = objects
-        self.data.filepath = ""
-        self.data.scenes = [scene]
-        self.context = type("_Ctx", (), {"scene": scene})()
-
-
-class _FrozenBpy:
-    """bpy.ops cannot be replaced, the way a read-only attribute fails the install."""
-
-    def __init__(self):
-        object.__setattr__(self, "ops", object())
-        app = type("_App", (), {})()
-        app.driver_namespace = {}
-        app.handlers = type("_Handlers", (), {"save_pre": [], "save_post": []})()
-        object.__setattr__(self, "app", app)
-
-    def __setattr__(self, name, value):
-        if name == "ops":
-            raise TypeError("cannot set 'ops'")
-        object.__setattr__(self, name, value)
-
-
-class _GuardEnv:
-    def __init__(self, bpy):
-        self.bpy = bpy
-        self.had = "bpy" in sys.modules
-        self.old_bpy = sys.modules.get("bpy")
-        self.old_id = os.environ.get("FACTORY_BUILDING_ID")
-        self.old_dir = os.environ.get("FACTORY_BUILDING_DIR")
-
-    def __enter__(self):
-        sys.modules["bpy"] = self.bpy
-        return self.bpy
-
-    def __exit__(self, *_exc):
-        if self.had:
-            sys.modules["bpy"] = self.old_bpy
-        else:
-            sys.modules.pop("bpy", None)
-        if self.old_id is None:
-            os.environ.pop("FACTORY_BUILDING_ID", None)
-        else:
-            os.environ["FACTORY_BUILDING_ID"] = self.old_id
-        if self.old_dir is None:
-            os.environ.pop("FACTORY_BUILDING_DIR", None)
-        else:
-            os.environ["FACTORY_BUILDING_DIR"] = self.old_dir
-        session_guard._ATTEMPT["started"] = 0.0
-        session_guard._ATTEMPT["before"] = set()
-
-
-def test_install_fails_loudly_when_save_ops_stay_unwrapped():
-    # docs/research/session-guard-fix.md: a swallowed TypeError used to make install() return True
-    frozen = _FrozenBpy()
-    original = frozen.ops
-    with tempfile.TemporaryDirectory() as tmp:
-        with _GuardEnv(frozen):
-            try:
-                session_guard.install("b01", tmp)
-            except RuntimeError as exc:
-                assert "could not install" in str(exc), exc
-            else:
-                raise AssertionError("install reported success with no save interception")
-    assert frozen.ops is original
-
-
-def test_guarded_ops_save_is_refused():
-    # docs/research/session-guard-fix.md: a foreign ops save must not reach the operator
-    bpy = _FakeBpy(["b02_wall"])
-    wm = bpy.ops.wm
-    with tempfile.TemporaryDirectory() as tmp:
-        with _GuardEnv(bpy):
-            assert session_guard.install("b01", tmp) is True
-            assert session_guard.install("b01", tmp) is True
-            assert bpy.app.handlers.save_pre.count(session_guard._on_save_pre) == 1
-            assert bpy.app.handlers.save_post.count(session_guard._on_save_post) == 1
-            assert bpy.ops.wm.save_as_mainfile.poll() is True
-            try:
-                bpy.ops.wm.save_as_mainfile(filepath="stolen.blend")
-            except RuntimeError as exc:
-                assert "refusing to save" in str(exc), exc
-            else:
-                raise AssertionError("foreign save was not refused")
-            assert wm.calls == [], wm.calls
-            assert bpy.ops.wm.read_factory_settings(use_empty=True) == {"FINISHED"}
-            assert wm.calls == ["read_factory_settings"]
-            bpy.data.objects[0].name = "b01_wall"
-            assert bpy.ops.wm.save_as_mainfile(filepath="b01_v1.blend") == {"FINISHED"}
-            assert wm.calls == ["read_factory_settings", "save_as_mainfile"]
-            bpy.data.objects[0].name = "b02_wall"
-            try:
-                bpy.ops.wm.save_mainfile()
-            except RuntimeError as exc:
-                assert "refusing to save" in str(exc), exc
-            else:
-                raise AssertionError("save_mainfile was not refused")
-            assert "save_mainfile" not in wm.calls
-
-
-def test_save_post_drops_a_foreign_blend_and_keeps_the_claimed_one():
-    # docs/research/session-guard-fix.md: save_pre does not cancel; save_post removes only the new blend
-    bpy = _FakeBpy(["b02_wall"])
-    with tempfile.TemporaryDirectory() as tmp:
-        with _GuardEnv(bpy):
-            session_guard.install("b01", tmp)
-            directory = Path(bpy.app.driver_namespace[session_guard.CLAIM_KEY]["dir"])
-            kept = directory / "b01_v1.blend"
-            kept.write_bytes(b"BLENDER")
-            pre = bpy.app.handlers.save_pre[-1]
-            post = bpy.app.handlers.save_post[-1]
-            try:
-                pre(str(kept))
-            except RuntimeError as exc:
-                assert "refusing to save" in str(exc), exc
-            else:
-                raise AssertionError("save_pre stayed quiet on a foreign scene")
-            stolen = directory / "stolen_ops.blend"
-            stolen.write_bytes(b"BLENDER")
-            post(str(stolen))
-            assert kept.is_file()
-            assert not stolen.exists()
-            later = directory / "later.blend"
-            later.write_bytes(b"BLENDER")
-            post(str(later))
-            assert later.is_file(), "a save_post with no snapshot must not delete blends"
-            bpy.data.objects[0].name = "b01_wall"
-            pre(str(kept))
-            fresh = directory / "b01_v2.blend"
-            fresh.write_bytes(b"BLENDER")
-            post(str(fresh))
-            assert fresh.is_file()
-            assert kept.is_file()
-
-
-BLENDER_SAVE = r'''
-import os, sys
-scripts, outdir = sys.argv[sys.argv.index("--") + 1:]
-sys.path.insert(0, scripts)
-import bpy
-import save_new
-import session_guard
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 1))
-bpy.context.object.name = "b02_wall"
-os.environ["FACTORY_BUILDING_ID"] = "b01"
-os.environ["FACTORY_BUILDING_DIR"] = outdir
-try:
-    save_new.save(outdir, "b01")
-    print("SAVE_NOT_REFUSED")
-except RuntimeError as exc:
-    print("SAVE_REFUSED", exc)
-stolen = os.path.join(outdir, "b01_v1.blend")
-print("EXISTS_AFTER_REFUSAL", os.path.exists(stolen))
-bpy.context.object.name = "b01_wall"
-path = save_new.save(outdir, "b01")
-print("SAVE_OK", os.path.basename(path), os.path.isfile(path))
-session_guard.install("b01", outdir)
-bpy.context.object.name = "b02_wall"
-ops_dest = os.path.join(outdir, "stolen_ops.blend")
-try:
-    bpy.ops.wm.save_as_mainfile(filepath=ops_dest)
-    print("OPS", "WROTE" if os.path.exists(ops_dest) else "NOFILE")
-except RuntimeError as exc:
-    print("OPS_REFUSED", "EXISTS" if os.path.exists(ops_dest) else "NOFILE")
-'''
-
-
-def test_live_save_refused(blender):
-    with tempfile.TemporaryDirectory() as tmp:
-        script = Path(tmp) / "save_check.py"
-        script.write_text(BLENDER_SAVE, encoding="utf-8")
-        proc = subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", str(script),
-                               "--", str(STAGED), tmp], capture_output=True, text=True, timeout=180)
-        out = proc.stdout + proc.stderr
-        assert proc.returncode == 0, out[-2000:]
-        assert "SAVE_REFUSED" in out and "EXISTS_AFTER_REFUSAL False" in out, out[-2000:]
-        assert "SAVE_OK b01_v1.blend True" in out, out[-2000:]
-        assert "OPS_REFUSED NOFILE" in out or "OPS NOFILE" in out, out[-2000:]
 
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    blender = None
     if "--blender" in argv:
-        blender = argv[argv.index("--blender") + 1]
-    tests = [(k, v) for k, v in sorted(globals().items())
-             if k.startswith("test_") and callable(v) and k != "test_live_save_refused"]
-    if blender:
-        tests.append(("test_live_save_refused", lambda: test_live_save_refused(blender)))
+        pass  # check_save does not open Blender; the flag stays so the Blender job can call this file
+    tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     fails = 0
     for name, t in tests:
         try:

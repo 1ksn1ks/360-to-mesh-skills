@@ -2,7 +2,7 @@
 
 Rules: [AGENTS.md, Research first](../../AGENTS.md#research-first).
 
-Status: method chosen
+Status: implemented
 Fix attempts: 0
 
 Line numbers are at `c9c0643`. Paths are inside `.claude/skills/` unless noted. No test was run for this note. The loop is for any object. It does not read a part name, a place, or a scene class.
