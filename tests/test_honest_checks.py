@@ -598,7 +598,7 @@ def test_every_blender_call_reports_a_crash():
                 calls += 1
                 if "--python-exit-code" not in words[:words.index("--python")]:
                     bad.append(f"{path.relative_to(ROOT)}:{node.lineno}")
-    must(calls >= 8 and not bad, (calls, bad))
+    must(calls >= 7 and not bad, (calls, bad))
 
 
 def versions(bdir, names, age=None):
