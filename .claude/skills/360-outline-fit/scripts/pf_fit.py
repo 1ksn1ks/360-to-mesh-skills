@@ -13,6 +13,9 @@ building's own points removed). Each sample searches along its projected normal 
 edge's orientation and one polarity per edge; the matches of one edge in one frame must lie on one straight photo line
 (RANSAC, 1.5 px). Robust least squares (soft L1) over all active parameters on the point-to-line residuals of all
 frames at once; re-match with the next, smaller search radius.
+A curved edge (name, group, N x 3 points; curves.py) is sampled along its whole projected length. Its matches must
+follow one affine motion of the curve instead of one straight line, with the same 1.5 px.
+A thin part's width comes from thin_width.py through the model's THIN_WIDTHS; under 2.5 px radius it stays pinned.
 Score per frame: edge = median distance of the visible model edge samples to the nearest photo Canny edge of the same
 orientation (+-34 deg); IoU = model silhouette vs the building's silhouette from the point cloud, or from your own
 masks (--sil-dir DIR/<frame>.png, white = building).
@@ -60,8 +63,8 @@ from scipy.optimize import least_squares
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pflib import (convex_hull_2d, ground_z, in_convex, load_frames, load_ground, load_model, model_lint,  # noqa: E402
-                   load_points, ModelError, proj)
+from pflib import (convex_hull_2d, CURVE_SEP, curve_of, ground_z, in_convex, load_frames, load_ground,  # noqa: E402
+                   load_model, model_lint, load_points, ModelError, PIN, proj)
 from metrics_file import write_metrics  # noqa: E402
 import view_budget  # noqa: E402
 import fit_diag  # noqa: E402
@@ -430,10 +433,54 @@ class Fit:
         return (a[y0, x0] * (1 - fx) * (1 - fy) + a[y0, x0 + 1] * fx * (1 - fy) + a[y0 + 1, x0] * (1 - fx) * fy
                 + a[y0 + 1, x0 + 1] * fx * fy)
 
+    @staticmethod
+    def curve_samples(fd, pieces, step):
+        """samples along the projected polyline of one curved edge [(piece name, A, B)]: names, t, S, normals, or
+        None. Lengths are measured on the whole curve, so a piece may be shorter than a pixel."""
+        X = np.array([pieces[0][1]] + [B for _, _, B in pieces])
+        uv, z = proj(fd, X)
+        if (z < 0.5).any():
+            return None
+        d = np.diff(uv, axis=0)
+        L = np.linalg.norm(d, axis=1)
+        s = np.r_[0.0, np.cumsum(L)]
+        if s[-1] < 6:
+            return None
+        n = max(2, int(s[-1] / step))
+        if np.linalg.norm(X[0] - X[-1]) < 1e-9:      # closed: no ends to keep clear of
+            q = (np.arange(n) + 0.5) / n
+        else:
+            q = np.linspace(0.03, 0.97, n) if s[-1] > 30 else np.linspace(0.15, 0.85, n)
+        q = q * s[-1]
+        k = np.clip(np.searchsorted(s, q, side="right") - 1, 0, len(L) - 1)
+        t = np.clip((q - s[k]) / np.maximum(L[k], 1e-9), 0, 1)
+        # direction: blended between neighbouring pieces of a smooth curve; a corner of 30 deg or more stays a corner
+        u = d / np.maximum(L[:, None], 1e-9)
+        smooth = (u[:-1] * u[1:]).sum(1) > np.cos(np.radians(30))
+        a, b = u.copy(), u.copy()
+        a[1:][smooth] = b[:-1][smooth] = (u[:-1] + u[1:])[smooth] / 2
+        dd = a[k] * (1 - t[:, None]) + b[k] * t[:, None]
+        dd /= np.maximum(np.linalg.norm(dd, axis=1, keepdims=True), 1e-9)
+        A, B = X[:-1][k], X[1:][k]
+        return [pieces[i][0] for i in k], t, A + t[:, None] * (B - A), np.stack([-dd[:, 1], dd[:, 0]], 1)
+
     def samples(self, fd, Ew, Tr, step=4.0):
         C = fd["c2w"][:3, 3]
         names, ts, Ss, nrms = [], [], [], []
+        curves = {}
         for nm, (g, Aw, Bw) in Ew.items():
+            if CURVE_SEP in nm:
+                curves.setdefault(curve_of(nm), []).append((nm, Aw, Bw))
+        for pieces in curves.values():
+            got = self.curve_samples(fd, pieces, step)
+            if got is not None:
+                names += got[0]
+                ts.append(got[1])
+                Ss.append(got[2])
+                nrms.append(got[3])
+        for nm, (g, Aw, Bw) in Ew.items():
+            if CURVE_SEP in nm:
+                continue
             uv, z = proj(fd, np.array([Aw, Bw]))
             if (z < 0.5).any():
                 continue
@@ -454,6 +501,7 @@ class Fit:
         S = np.vstack(Ss)
         nr = np.vstack(nrms)
         names = np.array(names)
+        cid = np.array([curve_of(n) for n in names])
         uv, z = proj(fd, S)
         d = np.linalg.norm(S - C, axis=1)
         W, H = fd["W"], fd["H"]
@@ -470,12 +518,45 @@ class Fit:
             hitm = np.zeros(len(q), bool)
             hitm[okq] = fd["pm"][q[okq, 1], q[okq, 0]]
             vis_scene &= ~hitm
-        return dict(names=names, t=t, S=S, uv=uv, nr=nr, ins=ins, vis=ins & vis_scene & vis_self)
+        return dict(names=names, cid=cid, t=t, S=S, uv=uv, nr=nr, ins=ins, vis=ins & vis_scene & vis_self)
+
+    @staticmethod
+    def curve_agree(uv, nr, off, tol=1.5):
+        """the matches of one curved edge that follow one affine motion of the curve: off = n . (t + M p), off = signed
+        shift along the sample's normal. RANSAC on shift + turn + scale, then the affine fit on the agreeing samples.
+        For a straight edge this is the straight-line rule. None when fewer than 40 % (and 10) agree."""
+        need = max(PART_MIN_SAMPLES, 0.4 * len(uv))
+        if len(uv) < need:
+            return None
+        p = uv - uv.mean(0)
+        p = p / max(float(np.abs(p).max()), 1.0)
+        nx, ny, x, y = nr[:, 0], nr[:, 1], p[:, 0], p[:, 1]
+        S4 = np.stack([nx, ny, nx * x + ny * y, ny * x - nx * y], 1)
+        A6 = np.stack([nx, ny, nx * x, nx * y, ny * x, ny * y], 1)
+        rng = np.random.default_rng(len(uv))
+        best = None
+        for _ in range(100):
+            i = rng.choice(len(uv), 4, replace=False)
+            c = np.linalg.lstsq(S4[i], off[i], rcond=1e-3)[0]
+            inl = np.abs(S4 @ c - off) < tol
+            if best is None or inl.sum() > best.sum():
+                best = inl
+        for _ in range(10):
+            if best.sum() < 6:
+                return None
+            c = np.linalg.lstsq(A6[best], off[best], rcond=1e-3)[0]
+            inl = np.abs(A6 @ c - off) < tol
+            if (inl == best).all():
+                break
+            best = inl
+        return best if best.sum() >= need else None
 
     def match(self, fd, sm, R):
-        """gradient peak along the normal; one polarity per edge; matches of an edge on one straight line."""
+        """gradient peak along the normal; one polarity per edge; matches of an edge on one straight line (a curved
+        edge: one affine motion of the curve)."""
         m = sm["vis"]
-        uv, nr, names = sm["uv"][m], sm["nr"][m], sm["names"][m]
+        uv, nr, names = sm["uv"][m], sm["nr"][m], sm["cid"][m]
+        bent = np.array([CURVE_SEP in n for n in sm["names"][m]], bool)
         out = np.full((len(sm["uv"]), 2), np.nan)
         if not len(uv):
             return out
@@ -516,6 +597,10 @@ class Fit:
             kk = np.flatnonzero((names == nm) & has)
             if len(kk) < 3:
                 tgt[kk] = np.nan
+                continue
+            if bent[kk[0]]:
+                agree = self.curve_agree(uv[kk], nr[kk], sb[kk])
+                tgt[kk if agree is None else kk[~agree]] = np.nan
                 continue
             p = tgt[kk]
             best_in = None
@@ -693,8 +778,8 @@ class Fit:
                 ev = np.array([n.startswith(M.EVIDENCE_ONLY) for n in sm["names"]])
                 if ev.any():
                     tg = self.match(fd, dict(sm, vis=sm["vis"] & ev), 4.0)
-                    for n in np.unique(sm["names"][ev & m]):
-                        k = sm["names"] == n
+                    for n in np.unique(sm["cid"][ev & m]):
+                        k = sm["cid"] == n
                         if np.isfinite(tg[k, 0]).mean() < 0.5:
                             m &= ~k
             r_br = None
@@ -747,8 +832,8 @@ class Fit:
             r["pass"] = bool(r["edge_med"] is not None and r["edge_med"] <= a.edge_ok and iou >= a.iou_ok
                              and not r["volumes_bad"])
             r["why"] = fit_diag.frame_why(r)
-            r["edges"] = {nm: round(float(np.median(dor[m & (sm["names"] == nm)])), 2)
-                          for nm in np.unique(sm["names"][m]) if (m & (sm["names"] == nm)).sum() >= 5}
+            r["edges"] = {nm: round(float(np.median(dor[m & (sm["cid"] == nm)])), 2)
+                          for nm in np.unique(sm["cid"][m]) if (m & (sm["cid"] == nm)).sum() >= 5}
             res[fd["nm"]] = r
             if overlays:
                 self.overlay(fd, r, tag, uvl, inside, m, dor, msil, ssil)
@@ -842,6 +927,17 @@ class Fit:
                 print(f"pf_fit: {pj} not found (run a fit first)"); return 2
             pp = json.load(open(pj, encoding="utf-8"))["P"]
             x0 = np.array([pp.get(n, v) for n, v in zip(M.NAMES, M.X0)], float)
+            for n, v in M.PINNED.items():
+                i = list(M.NAMES).index(n)
+                if a.eval_only and abs(x0[i] - v) > 2 * PIN * v + 5e-5:       # params.json keeps 4 decimals
+                    print(f"pf_fit: params.json has {n} = {x0[i]:.4f} but the measured, pinned width gives {v:.4f}: "
+                          "fit again before scoring")
+                    return 2
+                if a.resume and not a.eval_only:
+                    x0[i] = v
+        if M.PINNED:
+            self.log("pinned to the measured width (thin_width.py): "
+                     + ", ".join(f"{n}={v:.4f}" for n, v in M.PINNED.items()))
         self.load_cloud(x0)
         fj = os.path.join(self.wd, "frames_used.json")
         if os.path.exists(fj) and not a.reselect and not a.init:

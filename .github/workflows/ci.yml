@@ -117,6 +117,12 @@ jobs:
         run: python tests/test_parts_gate.py
       - name: Held-out frames (deterministic proof / held-out split, 30 deg proof spread, held-out scores in the gate)
         run: python tests/test_held_out_frames.py
+      - name: Thin-part width (known width at several blurs, pin under 2.5 px, axis found, blank / wrong axis / wrong section refused)
+        run: python tests/test_thin_width.py
+      - name: Curved metric grid (cylinder and dome markers back in 3D, any axis, inside, hidden parts, bad surfaces refused)
+        run: python tests/test_curved_grid.py
+      - name: Curved edges in pf_fit (capped shaft, arch, disc recovered in proof and held-out frames; wrong radius / shape over 4 px)
+        run: python tests/test_curved_edges.py
       - name: Planted defects and blind naming (reviewer audit, blinding, noun match, gate records; judge and Blender injected)
         run: python tests/test_review_audit.py
       - name: CI workflow (YAML syntax, concurrency, udecomp path filter on push / new branch / PR / dispatch)

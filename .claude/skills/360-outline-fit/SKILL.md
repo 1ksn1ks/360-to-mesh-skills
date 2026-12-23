@@ -21,6 +21,8 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
 | [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px + IoU, overlays, BOUND warnings, optional `--push-blender` | numpy, scipy, opencv |
 | [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
+| [`thin_width.py`](scripts/thin_width.py) | metric width of a thin part from photo profiles, with `pin_width` (section 4b) | numpy, scipy, opencv |
+| [`curves.py`](scripts/curves.py) | circles, arches and outlines of turned shapes for a model's curved edges (section 4b) | numpy |
 | [`structure_card.py`](scripts/structure_card.py) | `structure.json`: volumes, roof type per volume, ridge direction, eave/ridge heights, attached parts, from roof planes of the sparse cloud (cropped, chunked); `--approve` after the human review | numpy, scipy |
 | [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
 
@@ -121,6 +123,35 @@ Write `wiki/<id>/structure.json` with `structure_card.py` (schema: [references/s
 - `BOUND` on a size = the part is absent or has another family: go back to PARTS.md. `BOUND` on a position = measure
   it in the section, pin it, write why in HANDOFF, refit.
 - Never edit a threshold, a pinned parent value or another part's model to make this part pass.
+
+### Thin part (pipe, post, rail, leg, mast): measure the width first
+Under about 2.5 px radius a fitted width is wrong (measured: 30 % too thin at 2.2 px). Measure it, then fit the axis:
+```bash
+python3 .claude/skills/360-outline-fit/scripts/thin_width.py --frames raw/frames.json --p0=X,Y,Z --p1=X,Y,Z --part <part> \
+        --points raw/reconstruction/points.ply --out wiki/<id>/scripts/planefit/<part>.thin.json      # exit 0 = measured
+```
+- `--p0`, `--p1` = the two ends of the centre line, world metres (from the cloud sections or the parent's fit). Write
+  `--p0=-1,2,0` with `=`. A square or flat bar needs `--section box --side-dir=x,y,z --aspect <other side / this side>`.
+- Then put this line into `<part>.py`: `THIN_WIDTHS = {"r": ("<part>.thin.json", "radius")}` (`"width"` for a full
+  width). pf_fit takes the measured value; with `pin_width` true it holds it and fits only the axis.
+- Exit 1 = no trustworthy width. Read the reason per frame: fix the axis, the section type or the frames. Never type a
+  width. `axis_shift_m` says how far the real bar is from your line.
+
+### Curved edge (rim, arch, dome, wheel, vase outline)
+- An edge may be a polyline: `(name, group, N x 3 points)` instead of `(name, group, A, B)`. Never write a curve as
+  separate straight edges: short ones are dropped.
+- Use `curves.py` in `<part>.py`, with the same number of points for every parameter value:
+```python
+from curves import arch, circle, dome_profile, revolve_faces, revolve_outline
+VIEW_PREFIXES = ("cap_outline",)                       # edges that depend on the camera
+def build(P):                                          # rims and arches are fixed edges
+    F = revolve_faces("cap", dome_profile(P["r"], P["h"], P["z0"]))
+    return F, [("cap_rim", "eave", circle((0, 0, P["z0"]), P["r"]))]
+def view_edges(P, C, f):                               # the outline of a round shape: one call per smooth piece
+    return [("cap_outline" + t, "ridge", p) for t, p in revolve_outline(dome_profile(P["r"], P["h"], P["z0"]), C)]
+```
+- Fit and score with the same `pf_fit.py` commands as above. The pass rule is the same: every proof frame and every
+  held-out frame <= 4 px. One good frame proves nothing: a circle that is too large can touch the true one on one side.
 
 ## 5. Critic pass (after the numbers pass)
 Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.

@@ -26,6 +26,7 @@ def pose(P):            # local -> world: X_world = X_local @ R.T + T
 def build(P):           # faces + edges in LOCAL coordinates (metres)
     return F, E         # F = [(face_name, Nx3 array of a planar polygon)]
                         # E = [(edge_name, group, A (3,), B (3,))]   straight 3D segments the photos should show
+                        #  or  (edge_name, group, N x 3 points)       one curved edge (see Curved edges)
 ```
 (Or give `NAMES`, `X0`, `LO`, `HI` arrays and `todict(x)` instead of `PARAMS`.)
 
@@ -46,8 +47,20 @@ def build(P):           # faces + edges in LOCAL coordinates (metres)
 | `OCCLUDERS` | `[]` | `[(u, v, r, z0, z1)]` thin things the cloud misses (poles, posts): added to the occlusion cloud as cylinders |
 | `exclude_points(local_xyz) -> bool[]` | none | cloud points that are NOT this building (ivy, a tree, the neighbour's lean-to): left out of the silhouette and masked in the photos |
 | `pixel_mask(crop_bgr) -> bool[h, w]` | none | photo pixels that are neither matched nor scored |
-| `view_edges(P, C_local, f)` + `VIEW_PREFIXES` | none | camera-dependent edges (silhouettes of round things: towers, pipes) |
+| `view_edges(P, C_local, f)` + `VIEW_PREFIXES` | none | camera-dependent edges (silhouettes of round things: towers, pipes, domes, vases), straight or curved; `VIEW_PREFIXES` = the start of their names |
+| `THIN_WIDTHS` | `{}` | `{parameter: ("<part>.thin.json", "radius" or "width")}`: a width measured by [thin_width.py](../scripts/thin_width.py), path relative to model.py. The measurement replaces the initial value; with `pin_width` the bounds close to ±0.5 % |
 | `ASYMMETRIC` | `{}` | `{parameter: photo reason}`: a tilt or a side pair the photos really show (see Rules) |
+
+## Curved edges
+`(name, group, points)` is one edge that follows a polyline, in `build` and in `view_edges`.
+- pf_fit samples it along its whole projected length, so use enough points for a smooth curve (about 48 for a circle);
+  their spacing does not matter. Keep the number of points the same for every parameter value.
+- Its photo matches must follow one affine motion of the curve within 1.5 px (a straight edge: one straight line).
+- `corners.json` lists it in pieces, `<name>~000`, `<name>~001`, ...; `metrics.json` scores it under its own name.
+- [curves.py](../scripts/curves.py) writes the points: `circle` (also part of one), `arch`, `dome_profile`,
+  `revolve_faces` (facets for `build`), `revolve_outline` (what the camera sees as the outline of a turned shape).
+- The outline of a turned shape belongs in `view_edges`: it moves with the camera. A rim or an arch belongs in `build`.
+- [docs/research/thin-curved-tools.md](../../../../docs/research/thin-curved-tools.md)
 
 ## Rules (from the skill)
 - Measure first ([bld_sections.py](../scripts/bld_sections.py)). The initial values are those measurements, and the bounds stay tight around what the cloud allows.

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: In progress
+**Status**: Done (branch pushed; testing and merge on Ubuntu)
 
 **Input**: Later step 1 of spec 020: a thin-part width tool, an unrolled metric grid for curved parents, and curved-edge
 matching in `pf_fit.py`. `edge_gate_mode` stays `warn`.

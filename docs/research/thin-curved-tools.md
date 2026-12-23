@@ -1,6 +1,6 @@
 # Thin-part width, curved metric grid, curved edges in pf_fit
 
-Status: method chosen
+Status: implemented (spec 021)
 Fix attempts: 0
 
 ## 1. Root cause
@@ -101,7 +101,7 @@ Input: `raw/frames.json`, a 3D axis segment, optionally a trial radius and the p
 7. Width = median over the clean frames (at least 3).
 
 `pin_width` is true when the median pixel radius is under 2.5, and whenever no width was measured.
-pf_fit enforces it: a model lists `THIN_WIDTHS = {"r_pipe": "r_pipe.thin.json"}`. A pinned parameter is set to the
+pf_fit enforces it: a model lists `THIN_WIDTHS = {"r": ("pipe.thin.json", "radius")}`. A pinned parameter is set to the
 measurement and its bounds close to +-0.5 %, whatever the model file says; a file without a valid measurement is
 refused.
 
@@ -126,7 +126,7 @@ One surface type inside: an axis and a profile r(z) as straight pieces (frusta).
 - **Sampling** runs along the whole projected polyline every 4 px (2 px for the score), so piece length no longer
   matters. Each sample keeps its piece and its own normal.
 - **Matching** is the same normal search with one polarity per curve. The straight-line test is replaced, for curves
-  only, by one affine motion: offset = n . (t + M p), RANSAC on growth + shift, then the affine fit on the agreeing
+  only, by one affine motion: offset = n . (t + M p), RANSAC on shift, turn and scale, then the affine fit on the agreeing
   samples, 1.5 px as for lines. On a straight edge this reduces to the old rule, one straight line.
 - **Why not chamfer in the fit:** its residual goes to the nearest edge, so it does not reject clutter and has a
   small capture range. pf_fit would need a second residual type next to the point-to-line one. The oriented distance
@@ -144,7 +144,7 @@ One surface type inside: an axis and a profile r(z) as straight pieces (frusta).
 | 8 deg | the width error of a slanted cut is 1 - cos(8 deg) = 1 % |
 | 3 stations, half of the stations | the fewest that can outvote one; majority |
 | 3 clean frames | a median of 2 cannot reject an outlier |
-| 10 % spread | a square bar measured as round varies as cos + sin: its robust spread over all directions is 10.4 % of the median, so a wrong section type shows |
+| 5 % spread between frames, but not finer than 0.5 px | the accuracy asked of the width, and one profile sample. A square bar measured as round varies as cos + sin: its robust spread over all directions is 10.4 % of the median, so a wrong section type shows. The first draft used 10 %, which is no margin at all against 10.4 %, and the known-bad square bar passed at 9.7 %. A bar under about 5 px cannot be told square from round this way |
 | 10 samples per curve | pf_fit `PART_MIN_SAMPLES`; more than the 6 affine numbers |
 | 0.10 m off-surface | the lower end of the repo's 10-20 cm tolerance |
 
@@ -176,6 +176,8 @@ Known-bad (must fail):
 - A pinned width with no valid measurement, or an old `params.json` that disagrees with it.
 - Zero or negative radius, an empty range, a point off the surface, a ray that misses, a reading beyond the arc, a
   feature read in one frame only.
-- A wrong radius and a wrong shape (a flatter cap, a flatter arch) stay > 4 px in pf_fit.
+- A wrong radius and a wrong shape (a flatter cap, a flatter arch) stay > 4 px in pf_fit. With a free centre a
+  too-large circle slides until it touches the true one on one side, and single frames then read under 4 px (measured:
+  2 of 8). Only the every-frame rule of section 4b and the held-out frames catch it; a median over frames would not.
 
 Heavy runs: `HANDOFF.md`, "Run on Ubuntu".

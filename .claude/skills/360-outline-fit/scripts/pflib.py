@@ -114,6 +114,82 @@ class ModelError(ValueError):
     (docs/research/detail-levels-systemexit.md)."""
 
 
+CURVE_SEP = "~"          # pieces of a curved edge: <edge name>~000, ~001, ...
+
+
+def curve_of(name):
+    """the edge a piece belongs to; a straight edge is its own."""
+    return str(name).split(CURVE_SEP, 1)[0]
+
+
+def expand_edges(E):
+    """Edges as straight pieces (name, group, A, B). A curved edge is given as (name, group, N x 3 points)."""
+    if all(len(e) == 4 for e in E):
+        return E
+    out = []
+    for e in E:
+        if len(e) == 4:
+            out.append(e)
+            continue
+        if len(e) != 3:
+            raise ModelError(f"edge {e[0] if e else '?'}: give (name, group, A, B) or (name, group, N x 3 points)")
+        p = np.asarray(e[2], float)
+        if p.ndim != 2 or p.shape[1] != 3 or len(p) < 2 or not np.isfinite(p).all():
+            raise ModelError(f"curved edge '{e[0]}': needs at least 2 finite 3D points, got shape {p.shape}")
+        out += [(f"{e[0]}{CURVE_SEP}{k:03d}", e[1], p[k], p[k + 1]) for k in range(len(p) - 1)]
+    return out
+
+
+def _wrap_curves(M):
+    """build, view_edges and part_of as every script here reads them: straight pieces, parts by the edge's name."""
+    build, part_of = M.build, M.part_of
+
+    def build_(P):
+        F, E = build(P)
+        return F, expand_edges(E)
+    M.build, M.part_of = build_, lambda name: part_of(curve_of(name))
+    if hasattr(M, "view_edges"):
+        view = M.view_edges
+        M.view_edges = lambda P, C, f: expand_edges(view(P, C, f))
+
+
+PIN = 0.005              # half width of a pinned parameter's bounds (model-format.md: 1-2 % apart)
+
+
+def _apply_thin_widths(M, path):
+    """THIN_WIDTHS = {param: ("<part>.thin.json", "radius" or "width")}: sizes measured by thin_width.py. The start
+    value becomes the measurement. With pin_width the bounds close to +-0.5 %, whatever the model file says, so the
+    fit moves only the axis (docs/research/thin-curved-tools.md). M.PINNED = {param: value}."""
+    M.PINNED = {}
+    want = getattr(M, "THIN_WIDTHS", None) or {}
+    if not want:
+        return
+    M.X0, M.LO, M.HI = (np.array(v, float) for v in (M.X0, M.LO, M.HI))
+    for name, spec in want.items():
+        if name not in list(M.NAMES):
+            raise ModelError(f"{path}: THIN_WIDTHS names '{name}', which is not a parameter")
+        if not isinstance(spec, (tuple, list)) or len(spec) != 2 or spec[1] not in ("radius", "width"):
+            raise ModelError(f"{path}: THIN_WIDTHS['{name}'] must be (json file, 'radius' or 'width')")
+        fp = os.path.join(os.path.dirname(os.path.abspath(path)), spec[0])
+        try:
+            with open(fp, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise ModelError(f"{path}: THIN_WIDTHS['{name}']: cannot read {fp} ({exc}); run thin_width.py first")
+        v = doc.get(spec[1] + "_m")
+        if doc.get("status") != "ok" or not isinstance(v, (int, float)) or not v > 0:
+            raise ModelError(f"{path}: THIN_WIDTHS['{name}']: {fp} holds no valid measurement (status "
+                             f"{doc.get('status')!r}); a thin width is measured, never fitted from a guess")
+        i = list(M.NAMES).index(name)
+        M.X0[i] = v
+        if doc.get("pin_width", True):
+            M.LO[i], M.HI[i] = v * (1 - PIN), v * (1 + PIN)
+            M.PINNED[name] = float(v)
+        elif not M.LO[i] <= v <= M.HI[i]:
+            raise ModelError(f"{path}: the measured {spec[1]} {v:.4f} m of '{name}' is outside its bounds "
+                             f"{M.LO[i]:g}..{M.HI[i]:g}; correct the bounds")
+
+
 def load_model(path):
     """Import a parametric outline model (see 360-outline-fit/references/model-format.md) and fill optional defaults."""
     spec = importlib.util.spec_from_file_location("pf_model", os.path.abspath(path))
@@ -137,6 +213,8 @@ def load_model(path):
         if not hasattr(M, k):
             setattr(M, k, v)
     M.EVIDENCE_ONLY = tuple(M.EVIDENCE_ONLY)
+    _wrap_curves(M)
+    _apply_thin_widths(M, path)
     return M
 
 

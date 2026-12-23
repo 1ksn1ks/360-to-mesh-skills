@@ -56,13 +56,18 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
 ### C. Shape kinds
 - Prism / extrusion: corners are plane intersections, never free points. Mirror pairs share one parameter.
 - Revolve: fit the axis, then the radius profile r(z) from outlines in frames all around the axis
-  (`view_edges` in the model). Curved photo edges are short segments marked `EVIDENCE_ONLY`.
-- Thin: measure the width from photo profiles across the part (photo width / projected model width at a known
-  size), fix it at the median of clean frames, then fit only the axis. Never fit a width under ~2.5 px radius.
-  Pin both ends to the parts it joins.
+  (`view_edges` in the model). A curved photo edge is ONE edge given as a polyline, from
+  `360-outline-fit/scripts/curves.py` (`circle`, `arch`, `revolve_outline`); section 4b of `360-outline-fit` has the
+  code. Never cut it into separate straight edges.
+- Thin: measure the width with `360-outline-fit/scripts/thin_width.py --frames raw/frames.json --p0=x,y,z --p1=x,y,z
+  --part <part> --out wiki/<id>/scripts/planefit/<part>.thin.json`, name the file in the model's `THIN_WIDTHS`, then
+  fit only the axis. Never fit a width under ~2.5 px radius: pf_fit holds it when `pin_width` is true. Exit 1 = no
+  width, never a guess. Pin both ends to the parts it joins.
 - Array: lock the count, build ONE base part, fit only total size and position, and add the end edge (the last
   member's foot or edge) so a one-step shift costs something.
-- Openings and recesses: a real cut with real depth, placed from `openings.json` or the metric grid on the parent.
+- Openings and recesses: a real cut with real depth, placed from `openings.json` or the metric grid on the parent. On a
+  curved parent use `360-metric-grid/scripts/curved_grid.py` (`--surface`, `--frame`, then `--readings` from 2-3
+  frames): it gives the 3D position and the direction the opening faces.
 - Organic: overall size and position fitted to the outline and the cloud box; inner form from a standard generator
   for that class (tree generator, surface-grown ivy, leaf cards), never blobs or squashed spheres. A figure or
   statue is a fitted block-out with relief detail; if blind naming (360-visual-qa check 3, `blind_naming.py`) fails

@@ -20,6 +20,20 @@ Copy the five helpers from [scripts/](scripts/) into the building's `scripts/` f
 
 Requires `numpy` and `Pillow`. They are small, readable reference implementations — adapt them to your scene, don't fork a big program (prefer thin glue around existing tools).
 
+### Curved parent (round wall, tower, dome, cone, vase, column): `curved_grid.py`
+`grid.py` is for flat faces only. On a curved face run [scripts/curved_grid.py](scripts/curved_grid.py) from the skill folder:
+```bash
+G=.claude/skills/360-metric-grid/scripts/curved_grid.py
+python3 $G --surface wiki/<id>/scripts/surf_<part>.json --frames raw/frames.json --frame <name> --step 1 --sub 0.25 \
+        --out wiki/<id>/qa/grid_<part>_<name>.jpg --unrolled wiki/<id>/qa/unroll_<part>_<name>.jpg      # prints a0
+python3 $G --surface wiki/<id>/scripts/surf_<part>.json --readings readings.json --out features.json     # median, 3D, normal
+python3 $G --surface wiki/<id>/scripts/surf_<part>.json --a0 <a0> --at=X,S                               # one reading to 3D
+```
+- Surface file, numbers from the part's fitted `params.json` (never typed from a photo): `{"type":"cylinder","center":[x,y,z],"axis":[0,0,1],"radius":3.0,"z_range":[0,8]}`, `{"type":"dome","center":[x,y,z],"radius":3.0,"height":2.4}`, or `{"type":"revolve","center":[x,y,z],"profile":[[r,z],...]}`. Optional: `"arc_deg":[from,to]` for a part of the round, `"side":"inside"` for an inner face.
+- `x` = metres round the surface from the angle `a0`, to the right; `s` = metres up along the surface from its bottom edge. Read the MIDDLE of each feature in 2-3 frames into `readings.json`: `[{"name":"window_1","frame":"<name>","a0":-75,"x":0.8,"s":2.1,"w":0.6,"h":1.0}, ...]`.
+- On a dome or cone, shapes far from `x = 0` lean. To read a width or height, run again with `--a0` at the feature.
+- First check the red rim against the photo: a wrong radius or axis makes a wrong grid. The unrolled picture is for reading only, never evidence and never a texture.
+
 ## Scene type
 Exterior walls: `normal` (or `u × v`) points out of the building, toward the drone. Interior walls: set `normal` toward the room, the side the camera is on, and lower `--min-dist` (a room is not a 25 m orbit). `views.py --mode room --planes wiki/<id>/planes.json` is the inside walk-around (24 looks at the walls from the most open point of the fitted floor polygon, plus ceiling and floor; without `--planes` it is a ring around `--center`, which can leave an L-shaped room). A `mixed/needs-review` frame is not used as evidence.
 
