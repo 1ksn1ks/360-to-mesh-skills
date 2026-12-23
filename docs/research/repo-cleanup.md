@@ -17,6 +17,8 @@ tell the two apart, and CI pays for both. Measured on `4649966`:
 - `site/street_measure.py`: no skill calls it. It was the only user of Open3D in CI.
 - `.github/scripts/ci_changes.py` and the `changes` job: existed only to skip the udecomp jobs.
 - Two `HANDOFF.md` files inside skill folders: notes of finished work, not templates.
+- Spec Kit's `assess` and `bug` extensions: no report of either was ever committed on any branch. They were named in
+  `docs/WORKFLOW.md` and the constitution, so they are removed in a commit of their own.
 
 ## 2. Prior art
 

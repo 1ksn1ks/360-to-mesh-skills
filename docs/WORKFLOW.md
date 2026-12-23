@@ -17,31 +17,11 @@ A research note for a code change stays in `docs/research/<topic>.md`. A bug ver
 
 Amend the constitution with `/speckit-constitution`.
 
-## Bug
-
-1. `/speckit-bug-assess` with the symptom and `slug=<name>`.
-2. `/speckit-bug-fix slug=<name>`.
-3. `/speckit-bug-test slug=<name>`.
-
-The report stays in `.specify/bugs/<name>/`. The verdict `valid`, and the result `verified`, need an Ubuntu run. A Windows CI result is not that evidence.
-
-## Idea
-
-1. `/speckit-assess-intake` with the idea and `slug=<name>`.
-2. `/speckit-assess-research slug=<name>`.
-3. `/speckit-assess-define slug=<name>`.
-4. `/speckit-assess-shape slug=<name>`.
-5. `/speckit-assess-decide slug=<name>`.
-
-The decision is `go`, `needs-clarification`, or `kill`. A `go` continues at `/speckit-specify`. These steps do not implement the idea.
-
 ## Grok and Claude
 
 | Step | Grok | Claude |
 |---|---|---|
 | Feature | `/speckit-specify` `/speckit-plan` `/speckit-tasks` `/speckit-implement` | `/speckit-specify` `/speckit-plan` `/speckit-tasks` `/speckit-implement` |
-| Bug | `/speckit-bug-assess` `/speckit-bug-fix` `/speckit-bug-test` | `/speckit-bug-assess` `/speckit-bug-fix` `/speckit-bug-test` |
-| Idea | `/speckit-assess-intake` `/speckit-assess-research` `/speckit-assess-define` `/speckit-assess-shape` `/speckit-assess-decide` | `/speckit-assess-intake` `/speckit-assess-research` `/speckit-assess-define` `/speckit-assess-shape` `/speckit-assess-decide` |
 
 Optional feature steps, on either agent: `/speckit-clarify`, `/speckit-checklist`, `/speckit-analyze`, `/speckit-converge`.
 

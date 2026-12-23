@@ -24,11 +24,11 @@ One rule for every building. A fix is a universal rule, with no exception for on
 
 A real run of Blender, the pipeline, or a measurement on drone data happens on Ubuntu. On a Windows authoring machine, GitHub CI is the only check. CI runs the full check on Ubuntu and the lease tests on Windows. A Windows CI result is not Ubuntu evidence.
 
-A bug verdict needs Ubuntu evidence. In `/speckit-bug-assess`, the verdict `valid` requires an Ubuntu run that shows the symptom. A reading of the code, or a Windows CI result, stays `likely valid, needs reproduction`. In `/speckit-bug-test`, the result `verified` requires an Ubuntu run that shows the original symptom is gone. Short of that, the result stays `partial` or `failed`.
+A bug verdict needs Ubuntu evidence. The verdict `valid` requires an Ubuntu run that shows the symptom. A reading of the code, or a Windows CI result, stays `likely valid, needs reproduction`. The result `verified` requires an Ubuntu run that shows the original symptom is gone. Short of that, the result stays `partial` or `failed`.
 
 ## Evidence
 
-The research note for a code change stays at `docs/research/<topic>.md`. Spec Kit keeps its process files where it writes them: `specs/<feature>/` for a feature, `.specify/bugs/<slug>/` for a bug, and `.specify/assessments/<slug>/` for an idea. Heavy runs are written up under "Run on Ubuntu", with the pass rule.
+The research note for a code change stays at `docs/research/<topic>.md`. Spec Kit keeps its process files in `specs/<feature>/`. Heavy runs are written up under "Run on Ubuntu", with the pass rule.
 
 ## Merge
 
@@ -44,4 +44,4 @@ Versioning follows Spec Kit. MAJOR removes or redefines a principle. MINOR adds 
 
 A review before a fast-forward checks the research note, the licence column, the source of each new threshold, the Ubuntu evidence for a bug verdict, and a green CI run.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-15
+**Version**: 1.0.1 | **Ratified**: 2026-12-15 | **Last Amended**: 2026-12-23
