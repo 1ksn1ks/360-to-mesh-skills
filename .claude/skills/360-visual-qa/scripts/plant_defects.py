@@ -8,7 +8,7 @@ mesh object that renders (world box after modifiers; fixed-count Array modifiers
 --apply reads [{"out": path, "delete": [names], "scale": {"objects", "factor", "centre"}, "move": {"object", "offset"},
 "array": {"object", "modifier", "count"}}, ...]: for each entry the original file is opened again, that one change is
 made, and the result is saved as a copy (save_as_mainfile copy=True) at "out". The original is never written.
-Planning (which part, how far) is planted_defects.py's, in plain Python. docs/research/planted-defects-blind-naming.md.
+Planning (which part, how far) is review_common.py planted, in plain Python. docs/research/planted-defects-blind-naming.md.
 Exit 0 ok, 2 usage error. bpy + mathutils only.
 """
 import json

@@ -25,7 +25,7 @@ import artifact_gate as ag  # noqa: E402
 import mesh_check  # noqa: E402
 import metrics_file  # noqa: E402
 import parts_gate as pg  # noqa: E402
-import stage_sessions as ss  # noqa: E402
+import factory_runner as ss  # noqa: E402
 
 HEAD = ("| id | noun (what a stranger calls it) | parent | family | count | symmetry | held by | proof frames | "
         "size source | status |\n|---|---|---|---|---|---|---|---|---|---|\n")

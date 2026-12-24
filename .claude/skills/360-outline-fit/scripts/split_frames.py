@@ -29,7 +29,55 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from view_budget import SAME_CENTRE_M, SECTOR_DEG  # noqa: E402
+### view budget (was view_budget.py): 12 sectors of 30 deg, 2 each, 24 views, 1 mm
+SECTOR_DEG = 30.0
+N_SECTORS = int(round(360.0 / SECTOR_DEG))
+PER_SECTOR = 2
+VIEW_BUDGET = N_SECTORS * PER_SECTOR
+SAME_CENTRE_M = 0.001
+
+def sector_of(az_deg):
+    return int(math.floor(float(az_deg) % 360.0 / SECTOR_DEG)) % N_SECTORS
+
+def _same_place(a, b, tol=SAME_CENTRE_M):
+    if a is None or b is None:
+        return False
+    return math.sqrt(sum(((float(x) - float(y)) ** 2 for x, y in zip(a, b)))) < tol
+
+def select(items, budget=VIEW_BUDGET, name=lambda it: it['name'], az=lambda it: it['az'], score=lambda it: it['score'], centre=lambda it: it.get('centre')):
+    """At most `budget` of `items`, in the caller's order.
+
+    budget or fewer items -> the same list. Otherwise round-robin over azimuth sectors (fixed order, sector 0 first):
+    each pass takes the best-scoring item left in every sector, preferring one whose centre is not already chosen.
+    Ties break by name. No randomness.
+    """
+    items = list(items)
+    budget = int(budget)
+    if budget <= 0 or len(items) <= budget:
+        return items
+    sectors = {}
+    for idx, it in enumerate(items):
+        sectors.setdefault(sector_of(az(it)), []).append(idx)
+    for s in sectors:
+        sectors[s].sort(key=lambda i: (-float(score(items[i])), str(name(items[i]))))
+    chosen, centres = ([], [])
+    while len(chosen) < budget:
+        progressed = False
+        for s in sorted(sectors):
+            if len(chosen) >= budget:
+                break
+            pool = sectors[s]
+            if not pool:
+                continue
+            pick = next((i for i in pool if not any((_same_place(centre(items[i]), c) for c in centres))), pool[0])
+            pool.remove(pick)
+            chosen.append(pick)
+            centres.append(centre(items[pick]))
+            progressed = True
+        if not progressed:
+            break
+    keep = set(chosen)
+    return [it for i, it in enumerate(items) if i in keep]
 
 SCHEMA = "frame-split/1"
 SPLIT_FILE = "split.json"
@@ -317,7 +365,7 @@ def _floats(text, n, flag):
     return vals
 
 
-def main(argv=None):
+def _split_main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--frames", required=True, help="raw/frames.json (solved cameras)")
     ap.add_argument("--frames-used", help="the part's pf_fit frames_used.json (pf_fit --init on the part model)")
@@ -368,5 +416,207 @@ def main(argv=None):
     return 1 if doc["status"] == "narrow" else 0
 
 
+
+
+# --- photo count (was photo_index.py). Thresholds unchanged: 0.10 m/px, 24 px.
+ZS = 4
+
+def sample_face(v, step):
+    """points every ~step metres over a planar polygon (fan triangulation)."""
+    import numpy as np
+    out = [v]
+    for i in range(1, len(v) - 1):
+        a, b, c = (v[0], v[i], v[i + 1])
+        n = int(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - a)) / step)) + 1
+        for s in range(n + 1):
+            for t in range(n + 1 - s):
+                out.append((a + (b - a) * s / n + (c - a) * t / n)[None])
+    return np.vstack(out)
+
+def zbuffer(f, cloud):
+    import numpy as np
+    from pflib import proj
+    W, H = (f['W'], f['H'])
+    zb = np.full((H // ZS + 1, W // ZS + 1), np.inf, np.float32)
+    if cloud is None or not len(cloud):
+        return zb
+    uv, z = proj(f, cloud)
+    ok = (z > 0.3) & (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
+    np.minimum.at(zb, ((uv[ok, 1] // ZS).astype(int), (uv[ok, 0] // ZS).astype(int)), z[ok].astype(np.float32))
+    return zb
+
+def pi_main(argv=None):
+    import numpy as np
+    from pflib import load_frames, load_model, load_params, load_points, model_world, proj
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--frames', required=True)
+    ap.add_argument('--model')
+    ap.add_argument('--params')
+    ap.add_argument('--parts', help='JSON {part: [[x,y,z], ...]} instead of a model')
+    ap.add_argument('--points', help='point cloud for occlusion')
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--merge', action='store_true')
+    ap.add_argument('--prefix', default='')
+    ap.add_argument('--max-gsd', type=float, default=0.1, help='largest ground sample distance in m/px (default 0.10)')
+    ap.add_argument('--min-px', type=float, default=24.0, help='smallest part box side in px (default 24)')
+    ap.add_argument('--max-dist', type=float, default=None, help='optional extra cap on camera distance (m)')
+    ap.add_argument('--min-inside', type=float, default=0.6)
+    ap.add_argument('--min-vis', type=float, default=0.4)
+    ap.add_argument('--step', type=float, default=0.25)
+    a = ap.parse_args(argv)
+    if bool(a.model) == bool(a.parts):
+        print('photo_index: give --model (with --params) or --parts')
+        return 2
+    if a.model:
+        M = load_model(a.model)
+        Fw, _, _, _ = model_world(M, load_params(M, a.params))
+        parts = {}
+        for nm, v in Fw:
+            parts.setdefault(M.part_of(nm), []).append(sample_face(v, a.step))
+        parts = {k: np.vstack(v) for k, v in parts.items()}
+    else:
+        with open(a.parts, 'r', encoding='utf-8') as fh:
+            parts = {k: np.asarray(v, float).reshape(-1, 3) for k, v in json.load(fh).items()}
+    allp = np.vstack(list(parts.values()))
+    cen = allp.mean(0)
+    FR = load_frames(a.frames)
+    reach = a.max_gsd * max((max(f['fx'], f['fy']) for f in FR.values()))
+    if a.max_dist is not None:
+        reach = min(reach, a.max_dist)
+    cloud = None
+    if a.points:
+        cloud = load_points(a.points)
+        cloud = cloud[np.linalg.norm(cloud[:, :2] - cen[:2], axis=1) < reach + 30]
+    index = {}
+    if a.merge and os.path.exists(a.out):
+        with open(a.out, 'r', encoding='utf-8') as fh:
+            index = json.load(fh)
+        for k in list(index):
+            index[k] = {p: b for p, b in index[k].items() if not (a.prefix and p.startswith(a.prefix))}
+    counts = {p: 0 for p in parts}
+    photos = 0
+    best = (np.inf, '')
+    for name, f in FR.items():
+        key = os.path.basename(f['file']) or name
+        C = f['c2w'][:3, 3]
+        zb = None
+        shown = {}
+        for part, X in parts.items():
+            dist = float(np.linalg.norm(X.mean(0) - C))
+            if a.max_dist is not None and dist > a.max_dist:
+                continue
+            gsd = dist / max(f['fx'], f['fy'])
+            uv, z = proj(f, X)
+            if (z <= 0.3).mean() > 0.5:
+                continue
+            W, H = (f['W'], f['H'])
+            ins = (z > 0.3) & (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
+            if ins.mean() < a.min_inside:
+                continue
+            q = uv[ins]
+            if max(np.ptp(q[:, 0]), np.ptp(q[:, 1])) < a.min_px:
+                continue
+            best = min(best, (gsd, key))
+            if gsd > a.max_gsd:
+                continue
+            if cloud is not None:
+                zb = zbuffer(f, cloud) if zb is None else zb
+                ii, jj = ((uv[ins, 1] // ZS).astype(int), (uv[ins, 0] // ZS).astype(int))
+                vis = zb[ii, jj] >= z[ins] - (0.3 + 0.01 * z[ins])
+                if vis.mean() < a.min_vis:
+                    continue
+            box = [q[:, 0].min() / W, q[:, 1].min() / H, q[:, 0].max() / W, q[:, 1].max() / H]
+            shown[a.prefix + part] = [round(float(np.clip(b, 0, 1)) * 100, 1) for b in box]
+            counts[part] += 1
+        if shown:
+            photos += 1
+            index.setdefault(key, {}).update(shown)
+    index = {k: v for k, v in sorted(index.items()) if v}
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, 'w', encoding='utf-8') as fh:
+        json.dump(index, fh, indent=1)
+    cap = f', <= {a.max_dist:g} m' if a.max_dist is not None else ''
+    seen = f'best GSD {best[0]:.3f} m/px in {best[1]}' if best[1] else 'no frame shows any part'
+    print(f'photo_index: photos={photos} (frames with GSD <= {a.max_gsd:g} m/px{cap} showing any part; {seen}) -> {a.out}')
+    if photos == 0 and best[1]:
+        print(f'photo_index: seen only from far away ({seen}): build as mass only (fringe) or raise --max-gsd')
+    for p, n in sorted(counts.items()):
+        print(f'   {a.prefix}{p:20s} {n} frame(s)')
+    return 0
+
+# --- wall ranking (was pick_sides.py). facing > 0.15, aim > 0.5, 3 m to 25 m.
+def score_frames(frames, wall, min_dist=3.0, max_dist=25.0):
+    import numpy as np
+    sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '360-metric-grid', 'scripts')))
+    from frame import camera_center, look_dir, project
+    o = np.array(wall['origin'], float)
+    u = np.array(wall['u'], float)
+    v = np.array(wall['v'], float)
+    n = np.array(wall['normal'], float) if 'normal' in wall else np.cross(u, v)
+    n /= np.linalg.norm(n)
+    centre = o + u * wall['width'] / 2.0 + v * wall['height'] / 2.0
+    out = []
+    for name, f in frames.items():
+        c = camera_center(f)
+        to_cam = c - centre
+        dist = float(np.linalg.norm(to_cam))
+        if dist < 1e-06 or not min_dist <= dist <= max_dist:
+            continue
+        facing = float(np.dot(to_cam / dist, n))
+        if facing <= 0.15:
+            continue
+        aim = float(np.dot(look_dir(f), -to_cam / dist))
+        if aim <= 0.5:
+            continue
+        px, z = project(f, [centre])
+        inside = 0 <= px[0][0] < f['width'] and 0 <= px[0][1] < f['height'] and (z[0] > 0)
+        if not inside:
+            continue
+        s = 0.5 * facing + 0.35 * aim + 0.15 * (1.0 - abs(dist - (min_dist + max_dist) / 3.0) / max_dist)
+        out.append({'frame': name, 'score': round(s, 4), 'distance_m': round(dist, 2), 'facing': round(facing, 3), 'aim': round(aim, 3)})
+    return sorted(out, key=lambda r: -r['score'])
+
+def ps_main(argv=None):
+    sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '360-metric-grid', 'scripts')))
+    from frame import load_frames
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--frames', required=True)
+    ap.add_argument('--wall', required=True)
+    ap.add_argument('--top', type=int, default=5)
+    ap.add_argument('--min-dist', type=float, default=3.0)
+    ap.add_argument('--max-dist', type=float, default=25.0)
+    ap.add_argument('--json', action='store_true')
+    a = ap.parse_args(argv)
+    with open(a.wall, 'r', encoding='utf-8') as fh:
+        wall = json.load(fh)
+    ranked = score_frames(load_frames(a.frames), wall, a.min_dist, a.max_dist)[:a.top]
+    if a.json:
+        print(json.dumps(ranked, indent=2))
+    else:
+        for r in ranked:
+            print(f"{r['frame']:<24} score={r['score']:.3f} dist={r['distance_m']}m facing={r['facing']} aim={r['aim']}")
+        if not ranked:
+            print('no camera qualifies; widen --min-dist/--max-dist or check the wall normal')
+    return 0
+
+def main(argv=None):
+    """split_frames, the photo count, or --wall to rank cameras."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--wall" in argv:
+        return ps_main(argv)
+    flags = {a for a in argv if str(a).startswith("--")}
+    photo_flags = {"--parts", "--max-gsd", "--prefix", "--merge", "--points", "--min-px",
+                   "--max-dist", "--min-inside", "--min-vis", "--step"}
+    split_flags = {"--frames-used", "--box", "--visible", "--center", "--part", "--min-spread", "--out-dir"}
+    if flags & photo_flags or ("--model" in flags and not (flags & split_flags)):
+        return pi_main(argv)
+    return _split_main(argv)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        if exc.__class__.__name__ == "ModelError":
+            raise SystemExit(str(exc))
+        raise

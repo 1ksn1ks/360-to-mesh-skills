@@ -62,8 +62,7 @@ from pflib import (convex_hull_2d, CURVE_SEP, curve_of, ground_z, in_convex, loa
                    load_model, model_lint, load_points, ModelError, PIN, proj)
 from metrics_file import displaced_ok, DISPLACED, write_metrics  # noqa: E402
 import displaced  # noqa: E402
-import view_budget  # noqa: E402
-import fit_diag  # noqa: E402
+import split_frames as view_budget  # noqa: E402
 import sil_ref  # noqa: E402
 
 ZS = 4                                   # occlusion z-buffer cell (px)
@@ -118,7 +117,7 @@ def parse(argv):
     ap.add_argument("--reselect", action="store_true")
     ap.add_argument("--tag", default=None)
     ap.add_argument("--max-frames", type=int, default=view_budget.VIEW_BUDGET,
-                    help="view budget: above it, frames are picked across 30 deg azimuth sectors (view_budget.py)")
+                    help="view budget: above it, frames are picked across 30 deg azimuth sectors (split_frames.py)")
     ap.add_argument("--min-size", type=float, default=380, help="min projected building diagonal (px)")
     ap.add_argument("--max-dist", type=float, default=75, help="max camera distance from the building (m, horizontal)")
     ap.add_argument("--min-vis", type=float, default=0.5, help="min unoccluded share of edge samples")
@@ -741,7 +740,7 @@ class Fit:
                      edge_med_unoriented=round(float(np.median(dun[m])), 2) if m.any() else None,
                      support4=round(float((dor[m] <= 4).mean()), 3) if m.any() else None, n_vis=int(m.sum()),
                      n_all=int(len(m)), iou=iou, groups={}, parts={}, branch_frac=r_br,
-                     sil=fit_diag.sil_diag(msil, ssil) if ssil is not None else {},
+                     sil=sil_diag(msil, ssil) if ssil is not None else {},
                      limits=[float(a.edge_ok), float(a.iou_ok)], cloud=cloud)
             for gname in sorted(set(GROUPS) | set(groups.tolist())):
                 k = m & (groups == gname)
@@ -753,7 +752,7 @@ class Fit:
                 k = m & (parts == pn)
                 if k.sum() >= PART_MIN_SAMPLES:
                     r["parts"][pn] = [round(float(np.median(dor[k])), 2), int(k.sum()), round(float((dor[k] <= 4).mean()), 3)]
-            r["why"] = fit_diag.frame_why(r)
+            r["why"] = frame_why(r)
             r["pass"] = not r["why"]
             r["edges"] = {nm: round(float(np.median(dor[m & (sm["cid"] == nm)])), 2)
                           for nm in np.unique(sm["cid"][m]) if (m & (sm["cid"] == nm)).sum() >= 5}
@@ -804,7 +803,7 @@ class Fit:
             med = [q[0] for q in v]
             self.log(f"   part {pn:16s} frames {len(v):2d} | median {np.median(med):.2f} px | worst {max(med):.2f} | "
                      f"<= 4 px in {sum(q <= 4 for q in med)}/{len(v)}")
-        for ln in fit_diag.summary(res) or fit_diag.cloud_lines(next(iter(res.values()))["cloud"]):
+        for ln in summary(res) or cloud_lines(next(iter(res.values()))["cloud"]):
             self.log("   why: " + ln if npass < len(res) else "   " + ln)
         table = getattr(self, "displaced", None) or {}
         weak = [k for k in table if k != "all" and displaced_ok({DISPLACED: table}, k)[0] is not True]
@@ -945,6 +944,164 @@ class Fit:
 
 def main(argv=None):
     return Fit(parse(argv)).run()
+
+
+
+
+# --- fit diagnostics (was fit_diag.py). EDGE_OK 4 px, IOU_OK 0.9.
+import statistics
+EDGE_OK = 4.0
+IOU_OK = 0.9
+FIT_SCOPE_NOTE = 'fit scores the outline model (model.py + params.json) in pf_fit, not the Blender shell: a passing mesh check does not make the outline fit. Fix model.py or its bounds, re-run pf_fit, then rebuild the shell from params.json'
+
+def sil_diag(model, ref):
+    """Model outline against the object's mask. Both are boolean images of one size."""
+    import numpy as np
+    m = np.asarray(model, bool)
+    r = np.asarray(ref, bool)
+    out = {'model_px': int(m.sum()), 'ref_px': int(r.sum())}
+    out['ref_empty'] = out['ref_px'] == 0
+    if not (out['model_px'] and out['ref_px']):
+        return out
+    my, mx = np.nonzero(m)
+    ry, rx = np.nonzero(r)
+    out['area_ratio'] = round(out['model_px'] / float(out['ref_px']), 3)
+    out['top'] = int(ry.min() - my.min())
+    out['bottom'] = int(my.max() - ry.max())
+    out['left'] = int(rx.min() - mx.min())
+    out['right'] = int(mx.max() - rx.max())
+    out['dx'] = round(float(mx.mean() - rx.mean()), 1)
+    out['dy'] = round(float(my.mean() - ry.mean()), 1)
+    return out
+
+def limits_of(rec):
+    lim = rec.get('limits') if isinstance(rec, dict) else None
+    if isinstance(lim, (list, tuple)) and len(lim) == 2:
+        try:
+            return (float(lim[0]), float(lim[1]))
+        except (TypeError, ValueError):
+            pass
+    return (EDGE_OK, IOU_OK)
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and (not isinstance(v, bool)) else None
+
+def _flags(rec):
+    eo, io = limits_of(rec)
+    e, i = (_num(rec.get('edge_med')), _num(rec.get('iou')))
+    scored = 'edge_med' in rec
+    edge_bad = scored and (e is None or e > eo)
+    iou_bad = i is not None and i < io
+    return (edge_bad, iou_bad)
+
+def frame_why(rec):
+    """Which limit failed, with the numbers."""
+    eo, io = limits_of(rec)
+    e, i = (_num(rec.get('edge_med')), _num(rec.get('iou')))
+    edge_bad, iou_bad = _flags(rec)
+    out = []
+    if edge_bad:
+        out.append('no visible model edges' if e is None else 'edge {:g} > {:g} px'.format(e, eo))
+    if iou_bad:
+        out.append('IoU {:g} < {:g}'.format(i, io))
+    return out
+
+def frame_cause(rec):
+    """mask: the object's mask is empty. mask?: edges pass, IoU fails. edge / both / pass."""
+    if (rec.get('sil') or {}).get('ref_empty'):
+        return 'mask'
+    edge_bad, iou_bad = _flags(rec)
+    if iou_bad and (not edge_bad):
+        return 'mask?'
+    if edge_bad and iou_bad:
+        return 'both'
+    if edge_bad:
+        return 'edge'
+    return 'pass'
+
+def _systematic(values, n, limit):
+    """(+1 | -1, count, median) when more than half of n values are beyond the limit with one sign, else None."""
+    pos = [v for v in values if v > limit]
+    neg = [v for v in values if v < -limit]
+    if n and 2 * len(pos) > n:
+        return (1, len(pos), statistics.median(pos))
+    if n and 2 * len(neg) > n:
+        return (-1, len(neg), statistics.median(neg))
+    return None
+
+def _badness(rec):
+    eo, io = limits_of(rec)
+    e, i = (_num(rec.get('edge_med')), _num(rec.get('iou')))
+    a = e / eo if e is not None else 99.0
+    b = io / max(i, 0.001) if i is not None else 0.0
+    return max(a, b)
+
+def _sides_text(sil):
+    if 'top' not in sil:
+        return ''
+    return ' | model against mask: top {:+d}, bottom {:+d}, left {:+d}, right {:+d} px, area x{}'.format(sil['top'], sil['bottom'], sil['left'], sil['right'], sil.get('area_ratio'))
+
+def cloud_lines(cloud):
+    """pf_fit's size and coverage lines (a list; records of an older run hold something else)."""
+    return ['3D: ' + line for line in cloud] if isinstance(cloud, list) else []
+
+def summary(frames, worst=5):
+    """Lines that say why the failing frames failed. frames: {name: record}. Empty when nothing fails."""
+    recs = {k: v for k, v in (frames or {}).items() if isinstance(v, dict) and 'pass' in v}
+    bad = {k: v for k, v in recs.items() if not v.get('pass')}
+    if not bad:
+        return []
+    n, first = (len(bad), next(iter(bad.values())))
+    eo, io = limits_of(first)
+    masks = _num(first.get('iou')) is not None
+    flags = [_flags(r) for r in bad.values()]
+    lines = ['limits: edge > {:g} px in {}{} of {} failing frame(s)'.format(eo, sum((f[0] for f in flags)), ', IoU < {:g} in {}'.format(io, sum((f[1] for f in flags))) if masks else '', n)]
+    causes = {}
+    for r in bad.values():
+        c = frame_cause(r)
+        causes[c] = causes.get(c, 0) + 1
+    if causes.get('mask'):
+        lines.append("mask: the object's mask (--sil-dir) is EMPTY in {}/{}: fix the masks before editing model.py".format(causes['mask'], n))
+    if 2 * causes.get('mask?', 0) > n:
+        lines.append('silhouette suspect: edges pass but IoU fails in {}/{}: the model lines sit on photo lines, so check the magenta (mask) contour in the overlays first: a tree or a neighbour in the mask; correct the mask before moving the model'.format(causes['mask?'], n))
+    if masks and 2 * causes.get('edge', 0) > n:
+        lines.append('edges only: IoU passes but edges fail in {}/{}: the area is right and the outline lines are off: check yaw, footprint offset and the parts below'.format(causes['edge'], n))
+    lines += cloud_lines(first.get('cloud'))
+    sils = [r.get('sil') or {} for r in bad.values()]
+    sils = [s for s in sils if 'top' in s]
+    if sils:
+        k = len(sils)
+        top = _systematic([s['top'] for s in sils], k, eo)
+        bot = _systematic([s['bottom'] for s in sils], k, eo)
+        wid = _systematic([s['left'] + s['right'] for s in sils], k, eo)
+        dx = _systematic([s['dx'] for s in sils], k, eo)
+        if top and bot and (top[0] != bot[0]):
+            word = 'shifted UP (model too high)' if top[0] > 0 else 'shifted DOWN (model too low)'
+            lines.append('direction: {} in {}/{}: top {:+.0f} px, bottom {:+.0f} px (median)'.format(word, min(top[1], bot[1]), k, top[2], bot[2]))
+        else:
+            if top:
+                word = 'TOO TALL (top above the mask)' if top[0] > 0 else 'TOO SHORT (top below the mask)'
+                lines.append('direction: {} in {}/{}, median {:+.0f} px'.format(word, top[1], k, top[2]))
+            if bot:
+                word = 'base BELOW the mask' if bot[0] > 0 else 'base ABOVE the mask'
+                lines.append('direction: {} in {}/{}, median {:+.0f} px'.format(word, bot[1], k, bot[2]))
+        if wid:
+            word = 'TOO WIDE' if wid[0] > 0 else 'TOO NARROW'
+            lines.append('direction: {} in the image in {}/{}, median {:+.0f} px (left + right)'.format(word, wid[1], k, wid[2]))
+        if dx:
+            lines.append('direction: shifted sideways in {}/{} (median centroid {:+.0f} px; + = right): footprint position or yaw'.format(dx[1], k, dx[2]))
+    off = {}
+    for r in bad.values():
+        for pn, v in (r.get('parts') or {}).items():
+            if isinstance(v, (list, tuple)) and v and (_num(v[0]) is not None) and (v[0] > eo):
+                off.setdefault(pn, []).append(float(v[0]))
+    parts = sorted(((pn, v) for pn, v in off.items() if 2 * len(v) > n), key=lambda kv: (-len(kv[1]), -max(kv[1])))
+    if parts:
+        lines.append('parts off: ' + ', '.join(('{} > {:g} px in {}/{} (median {:.1f})'.format(pn, eo, len(v), n, statistics.median(v)) for pn, v in parts[:4])))
+    for name, r in sorted(bad.items(), key=lambda kv: -_badness(kv[1]))[:worst]:
+        why = ', '.join(frame_why(r)) or 'FAIL'
+        lines.append('{}: {}{}'.format(name, why, _sides_text(r.get('sil') or {})))
+    return lines
 
 
 if __name__ == "__main__":

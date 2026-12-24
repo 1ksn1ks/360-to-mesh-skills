@@ -81,7 +81,7 @@ Follow [`360-staged-modelling`](../360-staged-modelling/SKILL.md). The stage nam
 
 Triangle budget, `nm 0`, empty Blender scene, `<id>_<part>` names: unchanged. Materials are measured PBR only. Never photo-project or bake the photos onto the mesh.
 
-Metric grid: the wall `normal` points toward the cameras (into the room). `pick_sides.py --min-dist` can be under a metre; a room is not a 25 m orbit. Grid the original uncropped frames before placing openings.
+Metric grid: the wall `normal` points toward the cameras (into the room). `split_frames.py --wall --min-dist` can be under a metre; a room is not a 25 m orbit. Grid the original uncropped frames before placing openings.
 
 ## 5. QA — the two questions, plus this list
 [`360-visual-qa`](../360-visual-qa/SKILL.md) still applies: right place and size versus the photo, and would a stranger recognise it in a straight-on eye-level close-up. A defect from one angle fails the building. Shadows, stains and lighting are never geometry.

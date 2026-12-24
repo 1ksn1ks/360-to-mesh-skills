@@ -10,8 +10,7 @@
     "frame.py",
     "grid.py",
     "sbs.py",
-    "views.py",
-    "pick_sides.py"
+    "views.py"
   ],
   "locked_ids": [],
   "qualities": [
@@ -21,7 +20,7 @@
   "repair_timeout_sec": 2400,
   "_max_attempts": "Attempts for one row (the first build counts). The same SAW twice in a row stops earlier, as needs-human. A different SAW stops at this count.",
   "max_attempts": 3,
-  "_sessions": "The template runs one session per row (model, photo-versus-render sheet, geometric checks, fix). Set per_stage true to use the stage machine in stage_sessions.py instead: one fresh agent call for the inventory, then one per build stage. That machine is off unless this key is true. stage_timeout_sec 0 = repair_timeout_sec. building_timeout_sec 0 uses the measured low-detail per-stage budget (10074 s). A stage does not start when less than 522 s of that budget remains.",
+  "_sessions": "The template runs one session per row (model, photo-versus-render sheet, geometric checks, fix). Set per_stage true to use the stage machine in factory_runner.py instead: one fresh agent call for the inventory, then one per build stage. That machine is off unless this key is true. stage_timeout_sec 0 = repair_timeout_sec. building_timeout_sec 0 uses the measured low-detail per-stage budget (10074 s). A stage does not start when less than 522 s of that budget remains.",
   "sessions": {"per_stage": false, "stage_timeout_sec": 0, "building_timeout_sec": 10074, "stages": []},
   "min_blends": 3,
   "min_qa_images": 12,
@@ -41,7 +40,7 @@
     "require_fit_pass": true,
     "_parts_check": "Universal method checks from wiki/<id>/PARTS.md (parts_gate.py): every mesh maps to one row (an object without a row is an invented part), every row names what holds it down to the ground, instance counts equal the locked counts (fixed-count arrays and mirrors counted), a PASS row has its object, >= 2 proof frames per row, no negative word (360-visual-qa check 5) on a HANDOFF/review line about a PASS part, and every `fit` part's per-part fit <= 4 px with >= 10 samples in >= 2 frames, newer than the newest .blend. off | auto (when PARTS.md exists) | require (also region.json, when there are solved photos and a cloud).",
     "parts_check": "require",
-    "_review_audit": "360-visual-qa checks 3 and 4 with the parts check (blind_naming.py, planted_defects.py): qa/blind_naming.json (every PASS part named blind as its PARTS.md noun from its current close-up; an organic part failing twice in a row must be NEEDS_REVIEW) and qa/planted_audit.json (the newest reviewer audit PASSED on the newest .blend, run at >= 5 * floor((PASS rows - 1) / 5) PASS rows; a FAILED audit voids every PASS verdict). auto = enforced when the records exist, missing ones are warnings; require = missing fails; off. With visual_judge_url and visual_judge_mode not off, the gate runs both reviewers itself when a record is missing or stale.",
+    "_review_audit": "360-visual-qa checks 3 and 4 with the parts check (review_common.py blind-naming, review_common.py planted): qa/blind_naming.json (every PASS part named blind as its PARTS.md noun from its current close-up; an organic part failing twice in a row must be NEEDS_REVIEW) and qa/planted_audit.json (the newest reviewer audit PASSED on the newest .blend, run at >= 5 * floor((PASS rows - 1) / 5) PASS rows; a FAILED audit voids every PASS verdict). auto = enforced when the records exist, missing ones are warnings; require = missing fails; off. With visual_judge_url and visual_judge_mode not off, the gate runs both reviewers itself when a record is missing or stale.",
     "review_audit": "auto",
     "_visual_judge": "Optional blind VLM judge, OFF by default. visual_judge_mode: off (no call) | advisory (writes JUDGE_NOTE.md next to HANDOFF.md and a warning; never FAILURE.md, the queue or the locks) | block (fails the gate as before). visual_judge_url = any OpenAI-compatible /v1/chat/completions endpoint; visual_judge_prompt = optional prompt file (JSON {system, prompt} or plain text). The gate (not the agent) picks the best-aligned outline-fit frames, renders gate_judge/ itself and sends one sheet per request with temperature 0 and visual_judge_seed. In block mode the gate fails when failing frames / all frames >= visual_judge_max_fail_ratio, or when fewer than visual_judge_min_frames can be judged. A small local GPU is better spent on the desktop and Blender than on a judge: colour is checked in code (gate.colour_check).",
     "visual_judge_mode": "off",

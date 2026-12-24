@@ -1,6 +1,6 @@
 ---
 name: 360-metric-grid
-description: Project a numbered 1 m x 1 m metric wall grid onto every visible facade in the original, uncropped, solved drone photos BEFORE placing any door, window, gate, vent or other opening, and copy the Step-0 starter toolkit (frame.py, grid.py, sbs.py, views.py, pick_sides.py) into each new building. Use after the outline fit and before Stage 2 (Infill) of modelling.
+description: Project a numbered 1 m x 1 m metric wall grid onto every visible facade in the original, uncropped, solved drone photos BEFORE placing any door, window, gate, vent or other opening, and copy the Step-0 starter toolkit (frame.py, grid.py, sbs.py, views.py) into each new building. Use after the outline fit and before Stage 2 (Infill) of modelling.
 ---
 
 # 360-metric-grid
@@ -8,7 +8,7 @@ description: Project a numbered 1 m x 1 m metric wall grid onto every visible fa
 Eyeballing proportions on bare walls is the #1 cause of misplaced openings. A numbered metric grid lets you read real coordinates from the photo.
 
 ## Step 0 — starter toolkit (mandatory, every building)
-Copy the five helpers from [scripts/](scripts/) into the building's `scripts/` folder (the factory does this automatically). Workers must **not skip or reinvent** them.
+Copy the four helpers from [scripts/](scripts/) into the building's `scripts/` folder (the factory does this automatically). Workers must **not skip or reinvent** them.
 
 | script | job |
 |---|---|
@@ -16,14 +16,13 @@ Copy the five helpers from [scripts/](scripts/) into the building's `scripts/` f
 | `grid.py` | draw a numbered 1 m × 1 m grid for a wall plane onto an original photo |
 | `sbs.py` | tight-framed side-by-side: photo \| model \| 50 % blend |
 | `views.py` | emit camera rigs for close-ups and walk-arounds (8+ around, 2 above, 1 low; 24 × 15°) |
-| `pick_sides.py` | rank which cameras see a wall best (outward side, facing it, distance, incidence) |
 
 Requires `numpy` and `Pillow`. They are small, readable reference implementations — adapt them to your scene, don't fork a big program (prefer thin glue around existing tools).
 
-### Curved parent (round wall, tower, dome, cone, vase, column): `curved_grid.py`
-`grid.py` is for flat faces only. On a curved face run [scripts/curved_grid.py](scripts/curved_grid.py) from the skill folder:
+### Curved parent (round wall, tower, dome, cone, vase, column): `grid.py --surface`
+On a curved face run [scripts/grid.py](scripts/grid.py) with `--surface`:
 ```bash
-G=.claude/skills/360-metric-grid/scripts/curved_grid.py
+G=.claude/skills/360-metric-grid/scripts/grid.py
 python3 $G --surface wiki/<id>/scripts/surf_<part>.json --frames raw/frames.json --frame <name> --step 1 --sub 0.25 \
         --out wiki/<id>/qa/grid_<part>_<name>.jpg --unrolled wiki/<id>/qa/unroll_<part>_<name>.jpg      # prints a0
 python3 $G --surface wiki/<id>/scripts/surf_<part>.json --readings readings.json --out features.json     # median, 3D, normal
@@ -39,7 +38,7 @@ Exterior walls: `normal` (or `u × v`) points out of the building, toward the dr
 
 ## Procedure
 1. **Define each wall plane** from the outline fit/RANSAC: an origin (bottom-left corner seen from outside), unit `u` (along the wall), unit `v` (up), `width`, `height`. Store as `wall_<name>.json`.
-2. **Pick the best original frames** per wall: `pick_sides.py --frames frames.json --wall wall_south.json --top 3`.
+2. **Pick the best original frames** per wall: `360-outline-fit/scripts/split_frames.py --frames frames.json --wall wall_south.json --top 3`.
 3. **Project the grid** onto each: `grid.py --frames frames.json --frame <name> --wall wall_south.json --out qa/grid_south_<frame>.jpg`. Numbers along the left/bottom edges show metres from the wall origin.
 4. **Read coordinates, don't guess.** Read `(u, v, width, height)` off the grid into `HANDOFF.md` and cross-check a second photo.
 5. Model Stage 2 (Infill) from those numbers (see `360-staged-modelling`).

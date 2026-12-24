@@ -56,25 +56,21 @@ jobs:
             .claude/skills/360-build-factory/templates/factory.config.json
       - name: Gate the committed example (must PASS)
         run: python .claude/skills/360-build-factory/scripts/artifact_gate.py examples/synthetic_scene/scene/wiki/b01 --strict
-      - name: Tools on the example (ground, sections, pick_sides, grid, pf_fit to the truth, critic, photo_index, wiki, lint, gate)
+      - name: Tools on the example (ground, sections, wall rank, grid, pf_fit to the truth, critic, photo count, wiki, lint, gate)
         run: python examples/synthetic_scene/run_example.py
       - name: Gate must FAIL on broken copies
         run: python examples/synthetic_scene/run_example.py --negative
       - name: Queue parsing (photo column headers such as "photos <25 m")
         run: python tests/test_queue_photos.py
-      - name: Photo count by GSD, not a fixed 25 m radius (far-only buildings get the fringe hint)
-        run: python tests/test_photo_index_gsd.py
       - name: Splat check (offset, stretched part, missing geometry, a marked row is resent)
         run: python tests/test_splat_check.py
       - name: Swarm safety (leases, 8-process race, two runners on one queue normal + --pass2, crash recovery)
         run: python tests/test_claims.py
       - name: LLM circuit breaker (dead server pauses the worker, rows go back, breaker stops it)
         run: python tests/test_llm_breaker.py
-      - name: Blind visual judge (mock /v1/chat/completions, gate-owned sheets, shared endpoint, factory wiring)
-        run: python tests/test_visual_judge.py
       - name: Gate-owned judge (hidden sheets, flat colour, min frames, save guard, colour)
         run: python tests/test_gate_owned.py
-      - name: Judge modes (off default, advisory note only, block, old config keys) and colour check in code
+      - name: Judge modes and the blind judge (off default, advisory note only, block, old config keys, mock endpoint) and colour check in code
         run: |
           python tests/test_judge_mode.py
           python tests/test_colour_check.py
@@ -82,13 +78,11 @@ jobs:
         run: python tests/test_stage_sessions.py
       - name: Universal method gate (PARTS.md registry and counts, holders, proof frames, negative words, per-part fits)
         run: python tests/test_parts_gate.py
-      - name: Held-out frames (deterministic proof / held-out split, 30 deg proof spread, held-out scores in the gate)
+      - name: Held-out frames and the view budget (proof / held-out split, 30 deg spread, 24 azimuth-spread views, cached 90-frame list capped)
         run: python tests/test_held_out_frames.py
       - name: Thin-part width (known width at several blurs, pin under 2.5 px, axis found, blank / wrong axis / wrong section refused)
         run: python tests/test_thin_width.py
-      - name: Curved metric grid (cylinder and dome markers back in 3D, any axis, inside, hidden parts, bad surfaces refused)
-        run: python tests/test_curved_grid.py
-      - name: Curved edges in pf_fit (capped shaft, arch, disc recovered in proof and held-out frames; wrong radius / shape over 4 px)
+      - name: Curved grid and curved edges (cylinder and dome markers, bad surfaces refused; capped shaft, arch, disc; wrong radius over 4 px)
         run: python tests/test_curved_edges.py
       - name: Planted defects and blind naming (reviewer audit, blinding, noun match, gate records; judge and Blender injected)
         run: python tests/test_review_audit.py
@@ -98,17 +92,13 @@ jobs:
         run: |
           python -m pip install pyyaml
           python tests/test_ci_workflow.py
-      - name: Fit diagnostics (limit failed, direction, empty mask, edges pass but IoU fails, no mask, stage line, bad model refused)
-        run: python tests/test_fit_diag.py
       - name: Stage budget hygiene (module purge, stale metrics, measured budget, stage cap is an attempt)
         run: python tests/test_stage_budget.py
-      - name: View budget (24 azimuth-spread views, small list unchanged, cached 90-frame list capped)
-        run: python tests/test_view_budget.py
       - name: Check rules (unseen part unconfirmed, misplaced part fails)
         run: python tests/test_check_rules.py
       - name: Session loop (one prompt, stop on a repeated mismatch, budget, not-run is not a pass)
         run: python tests/test_session_loop.py
-      - name: Honest checks (cameras moved 1 m, missing volume, texture, no cloud, moved .blend, equal file times; never a silent PASS)
+      - name: Honest checks and fit diagnostics (cameras moved 1 m, no cloud, bad model refused, empty mask, edges pass while IoU fails)
         run: python tests/test_honest_checks.py
       - name: Terrain stage (synthetic ground, DTM holdout, base gap, shifted DTM must fail)
         run: python tests/test_terrain.py
@@ -118,7 +108,7 @@ jobs:
         run: python tests/test_scene_classify.py
       - name: Georeference from drone GPS, pure parts (SRT, time map, ENU, gate, rig readers, frame count, siblings, time sync)
         run: python tests/test_georef_sparse.py
-      - name: Georeferenced model to frames.json (rig views with unique names, single frames, unaligned/equirect/broken rig refused)
+      - name: Georeferenced model to frames.json and the photo count (rig views, photo count by GSD, unaligned/equirect/broken rig refused)
         run: python tests/test_sparse_to_frames.py
       - name: Factory dry-run on the example
         run: |

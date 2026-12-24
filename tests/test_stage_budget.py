@@ -24,7 +24,7 @@ sys.path.insert(0, str(OUTLINE))
 sys.path.insert(0, str(STAGED))
 import blender_client  # noqa: E402
 import metrics_file  # noqa: E402
-import stage_sessions as ss  # noqa: E402
+import factory_runner as ss  # noqa: E402
 
 
 def _building(root, bid="b01"):
@@ -149,7 +149,7 @@ def test_stage_cap_with_failing_checks_is_repaired_then_reviewed():
 def test_build_in_stages_uses_call_outcome():
     src = (FACTORY / "factory_runner.py").read_text(encoding="utf-8")
     assert 'return "timeout" if timed_out else "ok"' not in src
-    assert "stage_sessions.call_outcome(timed_out, limit, stage_limit)" in src
+    assert "def call_outcome(" in src and "call_outcome(timed_out, limit, stage_limit)" in src
 
 
 def test_check_fail_does_not_carry_the_timeout_count():

@@ -50,7 +50,7 @@ Usage:  artifact_gate.py BUILDING_DIR [--min-blends 3] [--min-qa 12] [--min-dim 
 Exit:   0 pass, 1 fail (report lists exactly what is missing), 2 usage error
 Python 3.8+, stdlib only; Pillow is optional but recommended (real image decode).
 
-Optional BLIND visual judge (visual_judge.py + judge_evidence.py; skipped unless --visual-judge-url is given):
+Optional BLIND visual judge (review_common.py judge; skipped unless --visual-judge-url is given):
   --visual-judge-url URL            OpenAI-compatible /v1/chat/completions endpoint of a vision model, ideally of a
                                     DIFFERENT family than the builder (e.g. http://127.0.0.1:8084/v1/chat/completions)
   --visual-judge-model qa-judge     model name sent in the request
@@ -65,6 +65,7 @@ FAIL. A frame is skipped only via judge_exclude.json (reason + a sentence), and 
 It asks for the roof/wall colours of photo and model and an alignment note BEFORE the verdict, and prints every
 failing frame's reason plus a deterministic model-vs-photo colour delta. An unreachable endpoint fails the gate.
 """
+import review_common  # noqa: F401,E402
 import argparse
 import functools
 import hashlib
@@ -284,7 +285,7 @@ def mesh_check_files(building_dir):
 def _fit_folders(bdir):
     """The folder of every metrics.json that the gate may judge: <scene>/work/planefit/<id>, its <part>/ folders, and the
     building's own folder."""
-    import stage_sessions
+    import factory_runner as stage_sessions
     return sorted({p.parent for p in stage_sessions.part_metrics_files(Path(bdir).resolve())})
 
 
@@ -389,7 +390,7 @@ def cover_input_problem(building_dir):
 @functools.lru_cache(maxsize=8)
 def _cloud_problem(path, _mtime, _size):
     """Why this cloud cannot be used, else None: it is read once, and again when the file changes."""
-    import stage_sessions  # noqa: F401  puts the outline-fit scripts on the path
+    import factory_runner as stage_sessions  # noqa: F401  puts the outline-fit scripts on the path
     import pflib
     try:
         n = len(pflib.load_points(path))
@@ -574,7 +575,7 @@ def check_building(bdir, min_blends=3, min_qa=12, strict=False, min_dim=200, fre
     checks["fit_pass"] = None
     parts_only = False
     if require_fit_pass:                                    # the critic RESULT, not only a critic image
-        import stage_sessions
+        import factory_runner as stage_sessions
         parts_only = run_parts and has_parts and stage_sessions.metrics_choice(bdir)[0] is None
         if parts_only:
             warnings.append("fit_pass: no whole-model metrics.json; the per-part fits (parts check) are the verdict")
@@ -618,7 +619,6 @@ def run_review(bdir, url, model, timeout=120, blender=None, slot_dir="", fresh_s
     import blind_naming
     import parts_gate
     import planted_defects
-    import review_common
     rows, _probs = parts_gate.load(bdir)
     if not rows or not any(parts_gate.row_pass(r) for r in rows):
         return []
@@ -663,7 +663,7 @@ def main(argv=None):
                          "object list)")
     ap.add_argument("--review-audit", choices=("off", "auto", "require"), default="auto",
                     help="with the parts check: 360-visual-qa checks 3 and 4 from qa/blind_naming.json and "
-                         "qa/planted_audit.json (blind_naming.py, planted_defects.py). auto = enforced when the records "
+                         "qa/planted_audit.json (review_common.py blind-naming and planted). auto = enforced when the records "
                          "exist, missing = warning (default); require = missing fails; off. With --visual-judge-url and "
                          "a visual judge mode other than off the gate runs both reviewers first when a record is "
                          "missing or stale")

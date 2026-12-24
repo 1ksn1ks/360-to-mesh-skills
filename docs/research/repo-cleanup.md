@@ -165,3 +165,33 @@ Known-bad (must fail):
 
 Heavy runs: the full suite on Ubuntu before the merge, including the `--blender` tests. Pass rule: every suite ends with its own
 pass line, and no step names a removed file.
+
+## 6. Third cut: thirteen scripts into the forty-one that stay (2026-12-24)
+
+### Root cause
+
+On `27d398b` the skill tree still had 54 scripts (16,917 lines). Thirteen of them were a second entry point for behaviour the live path already reaches:
+
+- `photo_index.py`, `view_budget.py` and `pick_sides.py` sit beside `split_frames.py` (outline-fit and metric-grid).
+- `curved_grid.py` sits beside `grid.py`. `fit_diag.py` sits beside `pf_fit.py`.
+- `blind_naming.py`, `planted_defects.py`, `visual_judge.py` and `judge_evidence.py` sit beside `review_common.py`. `pf_critic.py` and `contact_sheet.py` sit beside `sbs.py`.
+- `stage_sessions.py` sits beside `factory_runner.py`. The template already has `sessions.per_stage` false.
+- `terrain_attach.py` sits beside `terrain_mesh.py`.
+
+The live factory path is unchanged: one queue row, one session, Qwen models in bpy, one photo-versus-render sheet, the same geometric checks. `sessions.per_stage` stays false. No threshold moved (edge 4 px, IoU 0.9, 24 views, 30° sectors, 1 mm, GSD 0.10 m/px, 24 px, colour dE 13, fail ratio 0.34, at least 3 judge frames). This cut does not try to fix the overnight modelling misses. The next end-to-end run has to stay comparable with `27d398b`.
+
+### Prior art
+
+Same three tools as section 2, same licences already recorded there: Vulture (MIT), actionlint (MIT), Ruff (MIT). No new scanner. The search was `rg` for imports and command paths, plus Ruff's F rules on the tree after the move.
+
+### What changed
+
+Each of the thirteen was folded into the script that already owns that job, or dropped where nothing on the live path called it. Callers import the kept module (`import split_frames as view_budget`, `import pf_fit as fit_diag`, `import factory_runner as stage_sessions`, `import grid as cg`, `import sbs as pf_critic`). The review scripts register under their old module names when `review_common` loads, so `import visual_judge` still reaches the same functions. Commands: `split_frames.py` (photo count, and `--wall` for the side rank), `grid.py --surface`, `sbs.py` (critic flags, or a leading image path for a contact sheet), `review_common.py judge|blind-naming|planted`, `terrain_mesh.py --village`. The stage machine stays in `factory_runner.py` and runs only when `per_stage` is true. The toolkit copied into a building is `frame.py`, `grid.py`, `sbs.py`, `views.py`.
+
+Known-bad that must still fail: a `model.py` that breaks the rules exits 1 from `pf_fit.py` and from `sbs.py`, with the message and no traceback; a photo `sbs.py` cannot read exits 1; a judge HTTP 503 is infra, not a frame FAIL; the 24-view cap still cuts a cached 90-frame list; a curved surface is still refused without the libraries it needs; a lamp, a vehicle and a statue still fail the same geometric checks.
+
+Stale documents that only described removed code are gone with this cut: the leftover scene-classify skill page, `street-measure.md`, `outline-model-lookup.md`, and the three tree notes. Historical settings rows are left as they were.
+
+### Tests
+
+On this machine: `python -m compileall` and `ruff check --select F,E9 --target-version py38` only. No Python suite, no COLMAP, no Blender. The full suite, including known-good and known-bad and the non-building objects, runs once on Ubuntu before `main`. A step that names a removed file, or a test file that no step runs, fails `tests/test_ci_workflow.py`.

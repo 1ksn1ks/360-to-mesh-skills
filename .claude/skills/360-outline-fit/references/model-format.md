@@ -1,4 +1,4 @@
-# Parametric outline model format (pf_fit.py, pf_critic.py, photo_index.py)
+# Parametric outline model format (pf_fit.py, sbs.py, split_frames.py)
 
 A model is one Python file per building, for example `wiki/b01/scripts/planefit/model.py`. It describes the shell with a few **bounded** parameters. The fitter only moves parameters inside their bounds. A complete example is in [examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py](../../../../examples/synthetic_scene/scene/wiki/b01/scripts/planefit/model.py).
 

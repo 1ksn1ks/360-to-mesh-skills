@@ -70,11 +70,11 @@ Write one row per part. Build nothing that has no row. A row with fewer than 2 p
 - Array: lock the count, build ONE base part, fit only total size and position, and add the end edge (the last
   member's foot or edge) so a one-step shift costs something.
 - Openings and recesses: a real cut with real depth, placed from the metric grid on the parent. On a
-  curved parent use `360-metric-grid/scripts/curved_grid.py` (`--surface`, `--frame`, then `--readings` from 2-3
+  curved parent use `360-metric-grid/scripts/grid.py` (`--surface`, `--frame`, then `--readings` from 2-3
   frames): it gives the 3D position and the direction the opening faces.
 - Organic: overall size and position fitted to the outline and the cloud box; inner form from a standard generator
   for that class (tree generator, surface-grown ivy, leaf cards), never blobs or squashed spheres. A figure or
-  statue is a fitted block-out with relief detail; if blind naming (360-visual-qa check 3, `blind_naming.py`) fails
+  statue is a fitted block-out with relief detail; if blind naming (360-visual-qa check 3, `review_common.py blind-naming`) fails
   twice in a row on an `organic` row, set it to NEEDS_REVIEW (the gate fails the row while it is PASS).
 
 ### D. HANDOFF.md between sessions (short)

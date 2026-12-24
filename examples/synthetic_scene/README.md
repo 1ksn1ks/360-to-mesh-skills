@@ -9,19 +9,19 @@ scene/
 │   ├── frames.json               toolkit camera format (fx, fy, cx, cy, width, height, c2w OpenCV)
 │   ├── reconstruction/points.npz surface point cloud (xyz, 1 cm noise), standing in for COLMAP/MVS output
 │   ├── truth.json                ground truth: footprint, heights, every b01 vertex
-│   └── photo_index.json          which frame shows which part (photo_index.py)
+│   └── photo_index.json          which frame shows which part (split_frames.py)
 └── wiki/                         index.md (queue), log.md, materials.md, neighbors.md
     └── b01/                      b01_v1 (shell), v2 (infill), v3 (roof) .blend, HANDOFF.md
         ├── scripts/planefit/     model.py (hand-written parametric outline), ground.json (ground.py)
-        ├── scripts/walls/        wall planes for grid.py / pick_sides.py
+        ├── scripts/walls/        wall planes for grid.py / split_frames.py --wall
         └── qa/                   section_b01, grid_*, fit_* + fit_critic_1, sbs_*, walk_sheet, closeup_* (gate PASS)
 ```
 
 ## Run
 ```bash
 pip install -r ../../requirements.txt
-python3 run_example.py                                    # no Blender: ground, sections, pick_sides, grid, pf_fit,
-                                                          # pf_critic, photo_index, wiki pages, gate --strict
+python3 run_example.py                                    # no Blender: ground, sections, wall rank, grid, pf_fit,
+                                                          # critic sheet, photo count, wiki pages, gate --strict
 python3 run_example.py --blender /path/to/blender         # + regenerate the scene (make_scene.py), exact-camera
                                                           # renders, sbs, render-accuracy test, walk + close-ups,
                                                           # gate --mesh-check

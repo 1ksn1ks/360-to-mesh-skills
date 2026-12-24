@@ -35,8 +35,9 @@ Reads wiki/<id>/PARTS.md (360-staged-modelling "Universal method", row rule A) a
              newest .blend and was run at >= 5 * floor((PASS rows - 1) / 5) PASS rows, else every PASS verdict is void
              (planted_defects.gate_lines). auto = missing records are warnings (docs/research/planted-defects-blind-naming.md).
 Stdlib only (region_lines: numpy). No threshold here is new: 4 px and 10 samples are pf_fit's --edge-ok and PART_MIN_SAMPLES, 2 frames and
-30 deg are the method's proof-frame rule, 1 mm is view_budget's same-centre test, fresh_slack is the gate's own.
+30 deg are the method's proof-frame rule, 1 mm is split_frames' same-centre test, fresh_slack is the gate's own.
 """
+import review_common  # noqa: F401,E402
 import json
 import re
 import sys
@@ -307,7 +308,7 @@ def negative_lines(bdir, rows, bid=""):
 
 # ----------------------------------------------------------------------------- per-part fits
 def _metrics_docs(bdir):
-    import stage_sessions
+    import factory_runner as stage_sessions
     out = []
     for p in stage_sessions.part_metrics_files(bdir):
         try:
@@ -504,7 +505,7 @@ def cameras(bdir):
 
 
 def _fit_dirs(bdir):
-    import stage_sessions
+    import factory_runner as stage_sessions
     return stage_sessions._work_dirs(bdir)
 
 

@@ -124,7 +124,6 @@ Frames and the cloud come from COLMAP or GLOMAP, after the inspect-input step. E
 | Stage | Skill | Output |
 |---|---|---|
 | Scene wiki | [360-scene-wiki](.claude/skills/360-scene-wiki/SKILL.md) | `wiki/index.md`, `log.md`, `materials.md`, `neighbors.md`, `wiki/<id>/HANDOFF.md` |
-| Classify | [360-scene-classify](.claude/skills/360-scene-classify/SKILL.md) | `wiki/frame_scene.json`: each frame is `interior`, `exterior` or `mixed`. Low confidence is `mixed/needs-review` |
 | Outline fit | [360-outline-fit](.claude/skills/360-outline-fit/SKILL.md) | exterior shell: `ground.json`, `qa/section_*.jpg`, fit overlays, `raw/photo_index.json` |
 | Interior | [360-interior](.claude/skills/360-interior/SKILL.md) | rooms, when `scene_type` is `interior` or `mixed`: recorded scale, inward shell, doorways |
 | Metric grid | [360-metric-grid](.claude/skills/360-metric-grid/SKILL.md) | `qa/grid_*.jpg` on the original photos, before any opening |

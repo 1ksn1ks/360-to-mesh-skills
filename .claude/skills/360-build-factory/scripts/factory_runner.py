@@ -56,8 +56,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from artifact_gate import check_building  # noqa: E402
+import review_common  # noqa: F401,E402  registers visual_judge, judge_evidence, blind_naming, planted_defects
 import visual_judge  # noqa: E402
-import stage_sessions  # noqa: E402  one fresh agent session per build stage, only when sessions.per_stage is true
 
 try:
     import fcntl  # POSIX; elsewhere the queue lock falls back to an O_EXCL lock file
@@ -468,7 +468,7 @@ def queue_status(stop, pass2, wid, mins):
 # ----------------------------------------------------------------------------- config
 DEFAULTS = {
     "scene_root": ".", "wiki_dir": "wiki", "queue_path": "wiki/index.md", "report_path": "qa_report.html",
-    "log_dir": "factory_logs", "toolkit_dir": "", "toolkit_files": ["frame.py", "grid.py", "sbs.py", "views.py", "pick_sides.py"],
+    "log_dir": "factory_logs", "toolkit_dir": "", "toolkit_files": ["frame.py", "grid.py", "sbs.py", "views.py"],
     "locked_ids": [], "qualities": ["sharp"], "timeout_sec": 5400, "repair_timeout_sec": 2400,
     "max_attempts": DEFAULT_MAX_ATTEMPTS,
     "min_blends": 3, "min_qa_images": 12, "command": [], "prompt_via_stdin": False,
@@ -1106,7 +1106,7 @@ ISOLATION (strict):
 
 Scale from {wiki}/{low}/scale.json when that file exists. Otherwise scale from the drone GPS. Never city/GIS data and never an assumed size. Use the sparse GLOMAP cloud (points.ply) only. Do not run a dense reconstruction. Materials are procedural PBR: do not project or bake photos onto the mesh.
 
-STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py, pick_sides.py).
+STEP 0 - starter toolkit already copied to {wiki}/{low}/scripts/ref/ (frame.py, grid.py, sbs.py, views.py).
 
 1. Model freely in bpy. Name every object {bid}_<part>. Stay at or under {max_tris} triangles. Save every version with save_new.py (a new file, never an overwrite). A save is refused when the open file or an object name belongs to another row.
 2. Render one photo | render | blend sheet with {wiki}/{low}/scripts/ref/sbs.py into {wiki}/{low}/qa/. The red model edges must lie on the photo edges. A long photo edge with no red line is a missing part.
@@ -1337,7 +1337,7 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
     if "CLAIM_OK" in str(cmsg):
         log(f"[W{wid}] Blender :{worker.get('blender_port')} claimed for {bid}")
     max_attempts = max(1, int(cfg.get("max_attempts") or DEFAULT_MAX_ATTEMPTS))
-    if stage_sessions.enabled(cfg):                         # pass 2 rebuilds through the same stages (resumes)
+    if enabled(cfg):                         # pass 2 rebuilds through the same stages (resumes)
         return build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts)
     worker["tmp"].mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -1397,30 +1397,30 @@ def build_one(cfg, queue, worker, row, lease, timeout_sec, pass2):
 
 
 def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_attempts):
-    """one fresh agent session per stage (stage_sessions.py); the factory checks each stage before the next."""
+    """one fresh agent session per stage (in this file, only when per_stage is true); the factory checks each stage before the next."""
     import artifact_gate
     wid, bid, low = worker["id"], row["id"], row["id"].lower()
     wiki = os.path.relpath(cfg["_wiki"], cfg["_root"])
-    stages = stage_sessions.stages_of(cfg)
+    stages = stages_of(cfg)
     header = (f"You are autonomous worker {wid} of a 360-to-mesh build factory, running in {cfg['_root']}. Your ONLY "
               f"assigned building is {bid}. Never ask questions; never work on another building.\nISOLATION (strict):\n"
               + "\n".join(isolation_lines(cfg, worker, bid)))
     ccfg = dict(cfg, _gate_check=lambda b: gate_check(cfg, b))
-    check = stage_sessions.make_checker(bdir, artifact_gate, ccfg)
+    check = make_checker(bdir, artifact_gate, ccfg)
     stage_limit = int((cfg.get("sessions") or {}).get("stage_timeout_sec") or cfg["repair_timeout_sec"])
-    budget = stage_sessions.building_budget(timeout_sec, int((cfg.get("sessions") or {}).get("building_timeout_sec") or 0))
+    budget = building_budget(timeout_sec, int((cfg.get("sessions") or {}).get("building_timeout_sec") or 0))
     log(f"[W{wid}] {bid} per-stage building budget {budget} s, stage call <= {stage_limit} s, "
-        f"no new stage under {stage_sessions.STAGE_START_FLOOR_SEC} s left")
+        f"no new stage under {STAGE_START_FLOOR_SEC} s left")
     t0, first = time.time(), [True]
 
     def start(stage, i, failures):
-        lines = stage_sessions.check_lines(stage, f"{wiki}/{low}", bid, gate_cmd(cfg, f"{wiki}/{low}"))
-        prompt = stage_sessions.stage_prompt(header, stage, i, len(stages), bdir, lines, failures)
+        lines = check_lines(stage, f"{wiki}/{low}", bid, gate_cmd(cfg, f"{wiki}/{low}"))
+        prompt = stage_prompt(header, stage, i, len(stages), bdir, lines, failures)
         left = budget - (time.time() - t0)
-        limit = stage_sessions.stage_call_seconds(left, stage_limit)
+        limit = stage_call_seconds(left, stage_limit)
         if limit is None:
             log(f"[W{wid}] {bid} stage {stage['name']} not started: {left:.0f} s of the building budget left "
-                f"(under {stage_sessions.STAGE_START_FLOOR_SEC} s)")
+                f"(under {STAGE_START_FLOOR_SEC} s)")
             return "timeout"
         with STATE_LOCK:
             RECORDS[bid]["state"] = f"STAGE {stage['name']}{' REPAIR' if failures else ''}"
@@ -1429,13 +1429,13 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         first[0] = False
         if rc == LLM_DOWN_RC:
             return "llm_down"
-        out = stage_sessions.call_outcome(timed_out, limit, stage_limit)
-        if out == stage_sessions.STAGE_CAP:
+        out = call_outcome(timed_out, limit, stage_limit)
+        if out == STAGE_CAP:
             log(f"[W{wid}] {bid} stage {stage['name']} call stopped at the {stage_limit} s call cap; "
                 f"{budget - (time.time() - t0):.0f} s of the building budget left: checking it as an attempt")
         return out
 
-    res = stage_sessions.run_building(bdir, stages, start, check, max_attempts,
+    res = run_building(bdir, stages, start, check, max_attempts,
                                       log=lambda m: log(f"[W{wid}] {bid} {m}"))
     if res["status"] == "llm_down":
         return give_back(cfg, queue, worker, row, lease, res["attempts"])
@@ -1443,9 +1443,9 @@ def build_in_stages(cfg, queue, worker, row, lease, lf, timeout_sec, bdir, max_a
         return infra_back(cfg, queue, worker, row, lease, res["attempts"], res["failures"])
     mins = (time.time() - t0) / 60.0
     if res["status"] == "timeout":
-        status = stage_sessions.timeout_queue_status(res["stage"], res["attempts"], max_attempts, wid, mins)
-        state = "IN PROGRESS" if status == stage_sessions.RESUME_STATUS else "TIMEOUT"
-        outcome = "resume" if status == stage_sessions.RESUME_STATUS else "timeout"
+        status = timeout_queue_status(res["stage"], res["attempts"], max_attempts, wid, mins)
+        state = "IN PROGRESS" if status == RESUME_STATUS else "TIMEOUT"
+        outcome = "resume" if status == RESUME_STATUS else "timeout"
     else:
         outcome = res["status"]
         state, status = ("DONE", f"DONE gated (W{wid}, {mins:.0f}m)") if outcome == "done" else (
@@ -1501,7 +1501,7 @@ def main(argv=None):
     if tk:
         for m in tk:
             log("ERROR: " + m)
-        log("ERROR: workers would start without the Step-0 toolkit (grid/sbs/views/pick_sides) -> refusing to run")
+        log("ERROR: workers would start without the Step-0 toolkit (frame/grid/sbs/views) -> refusing to run")
         return 1
     log(f"toolkit: {cfg['_toolkit']} ({len(cfg['toolkit_files'])} files OK)")
     warn_unattended(workers)
@@ -1538,9 +1538,9 @@ def main(argv=None):
                                      "worker_id": w["id"], "building_id": "<ID>", "building_dir": "<DIR>", "scene_root": cfg["_root"]})
             print(f"  worker {w['id']}: {' '.join(ex)} | llm={w.get('llm_endpoint')} blender={w.get('blender_port')} gpu={w.get('render_gpu')} tmp={w['tmp']}")
         write_report(cfg, queue)
-        if stage_sessions.enabled(cfg):
+        if enabled(cfg):
             print("sessions: one fresh agent call per stage: "
-                  + " -> ".join(f"{st['name']}[{','.join(st.get('checks') or [])}]" for st in stage_sessions.stages_of(cfg)))
+                  + " -> ".join(f"{st['name']}[{','.join(st.get('checks') or [])}]" for st in stages_of(cfg)))
         else:
             print("sessions: one agent call per building (sessions.per_stage false)")
         print("dry-run OK; report written to", cfg["_report"])
@@ -1610,6 +1610,449 @@ def manual_claim(a):
         HELD.pop(lease.token, None)                         # a manual lease outlives this process
     print(f"claimed {bdir} for {a.owner} (ttl {a.ttl} s; claim again to renew, --release when done)")
     return 0
+
+
+
+
+# --- stage machine (was stage_sessions.py). Off unless sessions.per_stage is true.
+ss_SKILLS = Path(__file__).resolve().parents[2]
+_OUTLINE = ss_SKILLS / '360-outline-fit' / 'scripts'
+if str(_OUTLINE) not in sys.path:
+    sys.path.insert(0, str(_OUTLINE))
+_STAGED = ss_SKILLS / '360-staged-modelling' / 'scripts'
+if str(_STAGED) not in sys.path:
+    sys.path.insert(0, str(_STAGED))
+import metrics_file
+import newest_blend
+STATE_FILE = 'stage_state.json'
+CARRY = ('HANDOFF.md', 'PARTS.md', 'region.json')
+UNIVERSAL = '360-staged-modelling#Universal method (every kind of object)'
+PER_PART_FIT = '360-outline-fit#4b. Per-part fit (every part whose size source is `fit`)'
+REVIEW = ('360-visual-qa#Part table (every part, before any verdict)', '360-visual-qa#Close-up rule for every part', '360-visual-qa#Checks that stop the builder approving its own work')
+REQUIRED_SECTIONS = {'inventory': (UNIVERSAL,), 'build': (UNIVERSAL, PER_PART_FIT) + REVIEW, 'review': (UNIVERSAL,) + REVIEW}
+STAGES_6 = '360-staged-modelling#The 6 stages (strict order)'
+_ROWS = "Build only the PARTS.md rows of this kind, each anchored to its parent's fitted numbers, one part at a time. "
+DEFAULT_STAGES = [{'name': 'inventory', 'role': 'inventory', 'goal': 'Stage 0 Inventory: describe the object in words, then write wiki/<id>/PARTS.md under the universal method (one row per part: noun, parent, family, locked count, held by, proof frames, size source) and wiki/<id>/region.json (where the object is in its photos, and what else stands in those boxes). Then the cross-sections of the cloud, the local ground and the compass and neighbour check. Do not build anything in Blender.', 'skills': [UNIVERSAL, '360-outline-fit#1. Point-cloud cross-sections FIRST', '360-outline-fit#1b. Where the object is in its photos: region.json', '360-outline-fit#2. Per-building local ground plane', '360-outline-fit#3. Compass & neighbor check (before building)'], 'checks': ['inventory']}, {'name': 'shell', 'role': 'build', 'goal': 'Stage 1 Main volumes. ' + _ROWS + 'Fit each with pf_fit.py and sbs.py, and build it from the fitted params.json. Save a new version.', 'skills': [UNIVERSAL, '360-outline-fit#4. Parametric outline fit', PER_PART_FIT, '360-outline-fit#5. Critic pass (after the numbers pass)', STAGES_6, *REVIEW], 'checks': ['fit', 'mesh']}, {'name': 'infill', 'role': 'build', 'goal': 'Stage 2 Openings and recesses. ' + _ROWS + 'Real cuts with real depth, placed from the 1 m metric grid on the parent face. Save a new version.', 'skills': [UNIVERSAL, '360-metric-grid', STAGES_6, PER_PART_FIT, *REVIEW], 'checks': ['mesh']}, {'name': 'roof', 'role': 'build', 'goal': 'Stage 3 Covers and caps (roof, dome, lid, canopy, seat). ' + _ROWS + 'Save a new version.', 'skills': [UNIVERSAL, STAGES_6, '360-staged-modelling#Symmetry and shared parts', PER_PART_FIT, *REVIEW], 'checks': ['fit', 'mesh']}, {'name': 'ends', 'role': 'build', 'goal': 'Stage 4 Secondary volumes (wings, annexes, bases, legs, plinths). ' + _ROWS + 'Save a new version.', 'skills': [UNIVERSAL, STAGES_6, PER_PART_FIT, *REVIEW], 'checks': ['mesh']}, {'name': 'attachments', 'role': 'build', 'goal': 'Stage 5 Attachments and thin parts (small attached, thin and organic parts; a repeated row goes with the stage of its base part). ' + _ROWS + 'Siblings through the shared parts_lib; then the measured materials. Save a new version.', 'skills': [UNIVERSAL, STAGES_6, '360-staged-modelling#Materials: measured sRGB, stored linear', PER_PART_FIT, *REVIEW], 'checks': ['mesh']}, {'name': 'final', 'role': 'review', 'goal': 'Stage 6 Walk-around and final QA: the part table for every PARTS.md row, close-ups, the walk-around, HANDOFF.md, then the artifact gate until it exits 0.', 'skills': ['360-visual-qa', UNIVERSAL, *REVIEW, '360-visual-qa#Mandatory views'], 'checks': ['gate']}]
+
+def stage_role(stage):
+    """inventory | build | review: the stage's own 'role', else from its checks (inventory, gate -> review)."""
+    role = stage.get('role')
+    if role in REQUIRED_SECTIONS:
+        return role
+    checks = stage.get('checks') or []
+    if 'inventory' in checks:
+        return 'inventory'
+    if 'gate' in checks:
+        return 'review'
+    return 'build'
+
+def required_sections(stage):
+    return REQUIRED_SECTIONS[stage_role(stage)]
+
+def prompt_sections(stage):
+    """The stage's own sections, then every required section it leaves out, each once."""
+    out = []
+    for spec in list(stage.get('skills') or []) + list(required_sections(stage)):
+        if spec not in out:
+            out.append(spec)
+    return out
+
+def missing_sections(stage, prompt=None, skills_dir=ss_SKILLS):
+    """Required sections the stage leaves out: not in its skills list, not found in its SKILL.md, or (with a prompt)
+    whose text is not in that prompt. [] = the stage carries everything its role needs."""
+    have = stage.get('skills') or []
+    out = []
+    for spec in required_sections(stage):
+        text = skill_section(spec, skills_dir)
+        if spec not in have or text.startswith('(') or (prompt is not None and text not in prompt):
+            out.append(spec)
+    return out
+
+def skill_section(spec, skills_dir=ss_SKILLS):
+    """'360-outline-fit#4. Parametric outline fit' -> that section's text (heading to the next heading of the same
+    or a higher level). A bare skill name -> the SKILL.md up to its second '## ' heading (the summary)."""
+    name, _, heading = spec.partition('#')
+    path = Path(skills_dir) / name / 'SKILL.md'
+    if not path.is_file():
+        return f'({name}: no SKILL.md)'
+    text = path.read_text(encoding='utf-8')
+    text = re.sub('^---\\n.*?\\n---\\n', '', text, flags=re.S)
+    lines = text.splitlines()
+    if not heading:
+        heads = [i for i, ln in enumerate(lines) if ln.startswith('## ')]
+        return '\n'.join(lines[:heads[1] if len(heads) > 1 else len(lines)]).strip()
+    for i, ln in enumerate(lines):
+        m = re.match('^(#+)\\s+(.*)$', ln)
+        if m and m.group(2).strip() == heading.strip():
+            level = len(m.group(1))
+            end = next((j for j in range(i + 1, len(lines)) if re.match('^(#+)\\s', lines[j]) and len(re.match('^(#+)', lines[j]).group(1)) <= level), len(lines))
+            return '\n'.join(lines[i:end]).strip()
+    return f"({name}: no section '{heading}')"
+
+def load_state(bdir):
+    p = Path(bdir) / STATE_FILE
+    try:
+        return json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {'stages': {}}
+
+def save_state(bdir, state):
+    p = Path(bdir) / STATE_FILE
+    tmp = p.with_suffix('.tmp')
+    tmp.write_text(json.dumps(state, indent=1), encoding='utf-8')
+    tmp.replace(p)
+
+def stages_of(cfg):
+    s = (cfg.get('sessions') or {}).get('stages')
+    return s if s else DEFAULT_STAGES
+
+def enabled(cfg):
+    return bool((cfg.get('sessions') or {}).get('per_stage'))
+
+def newest(paths):
+    paths = [p for p in paths if p.is_file()]
+    return max(paths, key=lambda p: p.stat().st_mtime) if paths else None
+
+def critic_log(bdir):
+    """the latest critic evidence: pf_fit's fit.log next to the chosen metrics.json, else the newest critic sheet."""
+    choice, _err = metrics_choice(bdir)
+    if choice is not None and (choice[0].parent / 'fit.log').is_file():
+        return choice[0].parent / 'fit.log'
+    return newest(list((Path(bdir) / 'qa').glob('*critic*')))
+
+def fit_metrics_files(bdir):
+    """pf_fit metrics.json for this building: inside its folder, or <scene>/work/planefit/<id>/ (the skill's
+    default --out-dir). The work folder is matched without regard to letter case (work/planefit/B01 for wiki/b01)."""
+    bdir = Path(bdir)
+    found = list(bdir.rglob('metrics.json'))
+    for d in _work_dirs(bdir):
+        found += list(d.glob('metrics.json'))
+    return found
+
+def part_metrics_files(bdir):
+    """fit_metrics_files plus the per-part fits of 360-outline-fit section 4b: work/planefit/<id>/<part>/metrics.json.
+    Only parts_gate reads these: a part's own model scores that part alone, so its frame verdict is never the
+    whole model's (docs/research/gate-checks-universal-method.md)."""
+    found = fit_metrics_files(bdir)
+    for d in _work_dirs(bdir):
+        found += list(d.glob('*/metrics.json'))
+    return found
+
+def fit_check(bdir, since=None, newest_mtime=None, fresh_slack=5.0):
+    """(ok, line) for the stage `fit` check: fit_result, and with a PARTS.md the per-part fit of every PASS `fit` row.
+    PARTS.md and no whole-model metrics.json: the per-part fits decide, and at least one PASS `fit` row must exist."""
+    import parts_gate
+    rows, _probs = parts_gate.load(bdir)
+    if rows is None:
+        return fit_result(bdir, since)
+    done = {r['id'] for r in rows if parts_gate.row_pass(r) and parts_gate.row_size(r) == 'fit'}
+    good = []
+    fails = parts_gate.part_fits(bdir, rows, done, newest_mtime, fresh_slack, good)
+    notes = [g for g in good if parts_gate.NOT_SHOWN in g]
+    whole = metrics_choice(bdir)[0] is not None or _attempt_file(bdir, since or 0) is not None
+    if whole:
+        ok, line = fit_result(bdir, since)
+        return (ok and (not fails), ' | '.join(([] if ok else [line]) + fails) or ' | '.join([line, *notes]))
+    if not done:
+        return (False, f'fit: no whole-model metrics.json and no PASS `fit` row with a per-part fit in PARTS.md (looked in {searched_places(bdir)} and its <part>/ folders)')
+    return (not fails, ' | '.join(fails) or ' | '.join([f'fit: {len(done)} PASS part(s), every per-part fit <= 4 px', *notes]))
+
+def _work_dirs(bdir):
+    root = Path(bdir).parent.parent / 'work' / 'planefit'
+    try:
+        return sorted((d for d in root.iterdir() if d.is_dir() and d.name.lower() == Path(bdir).name.lower()))
+    except OSError:
+        return []
+
+def searched_places(bdir):
+    """Where the factory looks for this building's metrics.json, for the failure line."""
+    bdir = Path(bdir)
+    return f"{bdir}/**/metrics.json or {bdir.parent.parent / 'work' / 'planefit' / bdir.name}/metrics.json"
+
+def _read_metrics(path):
+    try:
+        obj = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        return (None, None, exc)
+    if not isinstance(obj, dict):
+        return (None, None, ValueError('not a JSON object'))
+    raw = obj.get(metrics_file.STAMP)
+    stamp = float(raw) if isinstance(raw, (int, float)) and (not isinstance(raw, bool)) else None
+    return (obj, stamp, None)
+
+def _frame_map(obj):
+    return metrics_file.frames_of(obj)
+
+def _score_frames(path, frames, doc):
+    import pf_fit as fit_diag
+    if not frames:
+        return (False, f'fit: {path} has no scored frames')
+    bad = sorted((k for k, v in frames.items() if not v['pass']))
+    if bad:
+        head = f'fit: {len(bad)}/{len(frames)} frames FAIL in {Path(path).name}: ' + ', '.join(bad[:8])
+        why = fit_diag.summary(frames)
+        return (False, ' | '.join([head] + why + [fit_diag.FIT_SCOPE_NOTE]))
+    good, why = metrics_file.displaced_ok(doc)
+    if not good:
+        return (False, f'fit: {why} ({path})')
+    return (True, f'fit: {len(frames)}/{len(frames)} frames PASS, {why} ({path})')
+
+def _outline_newer(bdir, metrics, stamp):
+    """True when model.py or params.json is newer than the metrics stamp.
+
+    Those are the outline inputs pf_fit reads. A Blender-only roof edit does not touch them.
+    """
+    bdir = Path(bdir)
+    metrics = Path(metrics)
+    candidates = (metrics.parent / 'params.json', metrics.parent / 'model.py', bdir / 'scripts' / 'planefit' / 'model.py', bdir / 'scripts' / 'planefit' / 'params.json')
+    for p in candidates:
+        try:
+            if p.is_file() and p.stat().st_mtime > stamp:
+                return True
+        except OSError:
+            continue
+    return False
+
+def metrics_choice(bdir):
+    """The metrics.json a check should read, or (None, (path, error)).
+
+    A `_written_at` stamp beats a newer mtime. Among unstamped files, newest mtime wins.
+    Files with no scored frames are skipped.
+    """
+    rows = []
+    first_err = None
+    for path in fit_metrics_files(bdir):
+        obj, stamp, err = _read_metrics(path)
+        if err is not None:
+            if first_err is None:
+                first_err = (path, err)
+            continue
+        frames = _frame_map(obj)
+        if not frames:
+            continue
+        when = stamp if stamp is not None else path.stat().st_mtime
+        rows.append((path, obj, stamp, when, frames))
+    if not rows:
+        return (None, first_err)
+    stamped = [row for row in rows if row[2] is not None]
+    pool = stamped or rows
+    return (max(pool, key=lambda row: row[3]), None)
+
+def _attempt_file(bdir, since):
+    """The metrics file stamped at or after `since`, or None.
+
+    The greatest stamp wins, including a file with no scored frames. That file is
+    this attempt's verdict and must not fall through to an older PASS.
+    """
+    best = None
+    for path in fit_metrics_files(bdir):
+        obj, stamp, err = _read_metrics(path)
+        if err is not None or stamp is None or stamp < since:
+            continue
+        frames = _frame_map(obj)
+        if best is None or stamp >= best[0]:
+            best = (stamp, path, frames, obj)
+    if best is None:
+        return None
+    return (best[1], best[2], best[3])
+
+def fit_result(bdir, since=None):
+    """(ok, line) for the outline fit.
+
+    With `since` (a stage attempt): a file stamped at or after `since` is the verdict, pass or fail.
+    Otherwise an earlier all-PASS is accepted when model.py and params.json are not newer than its
+    stamp. A pre-existing failing file is not this attempt: the line is
+    "fit: no metrics written this attempt" and does not name the old frames.
+    Without `since` (the gate): the same chosen file is scored. A PASS older than the outline files
+    fails asking for a new pf_fit, and a real FAIL names its frames.
+    """
+    if since is not None:
+        fresh = _attempt_file(bdir, since)
+        if fresh is not None:
+            return _score_frames(*fresh)
+    choice, err = metrics_choice(bdir)
+    if choice is None:
+        if err is not None:
+            path, exc = err
+            return (False, f'fit: {path} unreadable ({exc})')
+        return (False, f'fit: no outline-fit metrics.json (pf_fit.py) for this building (looked in {searched_places(bdir)})')
+    path, obj, stamp, when, frames = choice
+    if since is not None and stamp is not None and (stamp >= since):
+        return _score_frames(path, frames, obj)
+    passed = all((v['pass'] for v in frames.values()))
+    if passed and (not _outline_newer(bdir, path, when)):
+        return _score_frames(path, frames, obj)
+    if since is not None:
+        return (False, f'fit: no metrics written this attempt (looked in {searched_places(bdir)}; pf_fit --eval-only without --tag or a full fit writes metrics.json there, --init and --tag do not)')
+    if passed:
+        return (False, 'fit: metrics.json is older than model.py or params.json: re-run pf_fit.py')
+    return _score_frames(path, frames, obj)
+STAGE_MAX_TENTHS = (('inventory', 210), ('shell', 433), ('infill', 170), ('roof', 153), ('ends', 123), ('attachments', 157), ('final', 433))
+BUILDING_BUDGET_SEC = sum((tenths for _name, tenths in STAGE_MAX_TENTHS)) * 6
+STAGE_START_FLOOR_SEC = 87 * 6
+RESUME_STATUS = 'IN PROGRESS'
+STAGE_CAP = 'stage_cap'
+STAGE_CAP_LINE = 'stage call cap reached: the session was stopped at its per-call time limit before these checks passed. Finish only what they name; do not redo work that is already saved'
+
+def building_budget(run_timeout_sec, configured=0):
+    """Seconds for one per-stage building: the measured sum, unless the run timeout is already longer."""
+    return max(int(run_timeout_sec), int(configured or BUILDING_BUDGET_SEC))
+
+def stage_call_seconds(left, stage_limit, floor=STAGE_START_FLOOR_SEC):
+    """Seconds to give the agent, or None when the building time left is under `floor`."""
+    if left < floor:
+        return None
+    return int(min(int(stage_limit), left))
+
+def call_outcome(timed_out, limit, stage_limit):
+    """What an agent call that ended means for the stage loop.
+
+    ok        the call returned by itself.
+    stage_cap it was stopped at the per-call cap (limit == stage_limit): the building budget still had time.
+    timeout   it was stopped at a limit below the cap, which is the building time left: the building clock ran out.
+    """
+    if not timed_out:
+        return 'ok'
+    return STAGE_CAP if int(limit) >= int(stage_limit) else 'timeout'
+
+def timeout_queue_status(stage, attempts, max_attempts, wid, mins):
+    """IN PROGRESS while a timed-out stage can still be resumed; otherwise NEEDS_REVIEW."""
+    if int(attempts) < int(max_attempts):
+        return RESUME_STATUS
+    return f'NEEDS_REVIEW timeout stage-{stage} (W{wid}, {mins:.0f}m)'
+
+def stage_prompt(header, stage, index, total, bdir, check_lines, failures=None, note=''):
+    bdir = Path(bdir)
+    sbs = newest(list((bdir / 'qa').glob('sbs*')))
+    log = critic_log(bdir)
+    carry = [str(bdir / f) for f in CARRY if (bdir / f).is_file()]
+    sections = '\n\n'.join((skill_section(s) for s in prompt_sections(stage)))
+    fix = ''
+    if failures:
+        fix = "\nREPAIR: the factory ran this stage's checks and they failed. Fix exactly these, nothing else:\n" + '\n'.join((f'- {f}' for f in failures)) + (f'\n{note}' if note else '') + '\n'
+    return f"{header}\n\nSTAGE {stage['name']} ({index}/{total}). This is a fresh session for this one stage. What earlier sessions did is in\nthese files only: {', '.join(carry) or '(none yet)'}; latest critic log: {log or '(none yet)'}.\nOpen first: the tight sbs crop {sbs or '(none yet)'} and the critic log above.\n{fix}\nGOAL: {stage.get('goal', '')}\n\nInstructions for this stage (only these sections; do not load whole skill files):\n{sections}\n\nWhen done: save a new version with save_new.py, update HANDOFF.md (all 5 fields), then run\n{chr(10).join(('   ' + c for c in check_lines)) or '   (no checks)'}\nThe factory re-runs these checks itself and does not start the next stage until they pass.\n"
+CHECK_HINTS = {'inventory': "(the factory reads {rel}/PARTS.md and {rel}/region.json: every row has a count, >= 2 proof frames, a size source and a `held by` that leads to the ground; the region's boxes agree on the cloud)", 'fit': "python3 {skills}/360-outline-fit/scripts/pf_fit.py --model {rel}/scripts/planefit/model.py ... --out-dir <scene>/work/planefit/{id_low} (or a folder inside {rel}/; the factory reads metrics.json only there). After a parameter edit, --eval-only (no --tag) re-scores params.json into metrics.json. Re-run it only if you changed model.py or params.json. An earlier PASS still counts when those files are unchanged. A metrics.json from another attempt is not this attempt's result.", 'mesh': 'blender -b <newest>.blend --python {skills}/360-staged-modelling/scripts/mesh_check.py -- --building-id {id} --parts {rel}/PARTS.md --ground terrain/dem.npz --frames raw/frames.json --points raw/reconstruction/points.ply --region {rel}/region.json (and --early while a later stage still adds parts)'}
+
+def check_lines(stage, rel, bid, gate_cmd='', skills=ss_SKILLS):
+    out = []
+    for k in stage.get('checks') or []:
+        if k == 'gate':
+            out.append(gate_cmd or "artifact_gate.py (see the factory's gate command)")
+        elif k in CHECK_HINTS:
+            out.append(CHECK_HINTS[k].format(skills=skills, rel=rel, id=bid, id_low=str(bid).lower()))
+    return out
+
+def run_building(bdir, stages, start_session, run_check, max_attempts, log=print, clock=time.time):
+    """Run every stage without a pass, in order. start_session(stage, index, failures) -> "ok" | "stage_cap" |
+    "timeout" | "llm_down" (the agent call). "stage_cap" (stopped at the per-call cap, building time left) is an
+    attempt: the checks run, and a failure is repaired with STAGE_CAP_LINE added. Only "timeout" (the building
+    clock) ends the building; run_check(kind, stage, since) -> (ok, line). Returns {"status": done|failed|timeout|
+    llm_down|infra_error, "stage", "failures", "attempts"}. A check that returns ok None is an infra_error (it did not run): the stage stops at once,
+    with no repair session and no attempt counted against the building (docs/research/model-load-infra-error.md)."""
+    state = load_state(bdir)
+    st = state.setdefault('stages', {})
+    for i, stage in enumerate(stages, 1):
+        name = stage['name']
+        if (st.get(name) or {}).get('passed'):
+            log(f'stage {name}: passed earlier, skipped')
+            continue
+        failures, attempt = (None, 0)
+        prev = st.get(name) or {}
+        if prev.get('result') == 'timeout':
+            attempt = int(prev.get('attempts') or 0)
+            if attempt >= max(1, int(max_attempts)):
+                log(f'stage {name}: timeout budget spent ({attempt})')
+                return {'status': 'timeout', 'stage': name, 'failures': [], 'attempts': attempt}
+        while attempt < max(1, int(max_attempts)):
+            attempt += 1
+            t0 = clock()
+            out = start_session(stage, i, failures)
+            if out in ('timeout', 'llm_down'):
+                st[name] = {'passed': False, 'attempts': attempt, 'result': out, 'at': clock()}
+                save_state(bdir, state)
+                return {'status': out, 'stage': name, 'failures': failures or [], 'attempts': attempt}
+            results = [(k, *run_check(k, stage, t0)) for k in stage.get('checks') or []]
+            infra = [line for _k, ok, line in results if ok is None]
+            if infra:
+                st[name] = {'passed': False, 'attempts': attempt - 1, 'result': 'infra_error', 'at': clock(), 'infra_errors': infra}
+                save_state(bdir, state)
+                log(f"stage {name}: infra_error {'; '.join(infra)[:300]} (no repair; status unchanged)")
+                return {'status': 'infra_error', 'stage': name, 'failures': infra, 'attempts': attempt - 1}
+            failures = [line for _k, ok, line in results if not ok]
+            if out == STAGE_CAP and failures:
+                failures.append(STAGE_CAP_LINE)
+            st[name] = {'passed': not failures, 'attempts': attempt, 'at': clock(), 'checks': {k: {'ok': ok, 'line': line} for k, ok, line in results}}
+            if out == STAGE_CAP:
+                st[name]['result'] = STAGE_CAP
+            save_state(bdir, state)
+            log(f"stage {name} attempt {attempt}: {('PASS' if not failures else 'FAIL ' + '; '.join(failures)[:300])}")
+            if not failures:
+                break
+        if failures:
+            return {'status': 'failed', 'stage': name, 'failures': failures, 'attempts': attempt}
+    return {'status': 'done', 'stage': stages[-1]['name'] if stages else None, 'failures': [], 'attempts': 0}
+
+def check_inventory(bdir, gate):
+    """(ok, line) of stage 0: PARTS.md, and region.json when the scene has solved photos and a cloud."""
+    import parts_gate
+    broken = gate.cover_input_problem(bdir)
+    if broken:
+        return (None, 'infra_error: ' + broken)
+    rows, fails = parts_gate.load(bdir)
+    if rows:
+        fails = fails + [x for x in parts_gate.registry(rows, None, Path(bdir).name) if 'no object list' not in x]
+    found = gate.mesh_check_files(bdir)
+    off, notes = parts_gate.region_lines(bdir, found['frames'], found['points'], found['ground'])
+    return (not fails + off, ' | '.join(fails + off or [f'inventory: {len(rows)} part(s)', *notes]))
+
+def later_mesh(stage, stages):
+    """True when a later stage still adds geometry and has its own mesh check. Until the last one, size, coverage and
+    the distance to the fit are notes: an unfinished model cannot cover the photos (docs/research/honest-checks.md B1)."""
+    names = [s.get('name') for s in stages]
+    if stage.get('name') not in names:
+        return False
+    return any(('mesh' in (s.get('checks') or []) for s in stages[names.index(stage['name']) + 1:]))
+
+def make_checker(bdir, gate, cfg):
+    """kind -> (ok, line) using the artifact gate's own runners. gate = the imported artifact_gate module.
+    ok is None when a check did not run (a model did not load, a scene input is missing, the check crashed): an
+    infra_error, not a failure."""
+    g = cfg.get('gate') or {}
+    blender = g.get('blender')
+    coll = g.get('collection')
+
+    def blend():
+        return gate_newest_blend(bdir, gate)
+
+    def run(kind, stage, since):
+        if kind == 'inventory':
+            return check_inventory(bdir, gate)
+        if kind == 'fit':
+            b = blend()
+            return fit_check(bdir, since, b.stat().st_mtime if b is not None else None, float(g.get('fresh_slack') or 5.0))
+        if kind == 'mesh':
+            b = blend()
+            if b is None:
+                return (False, 'mesh: no valid .blend saved')
+            early, no_cloud = (later_mesh(stage, stages_of(cfg)), gate.cover_input_problem(bdir))
+            ok, line, _p = gate.run_mesh_check(b, blender, g.get('max_tris') or 15000, coll, building_id=Path(bdir).name, building_dir=bdir, early=early, cover=not no_cloud)
+            if ok is None:
+                return (None, 'infra_error: ' + line)
+            if no_cloud and ok:
+                return (None, 'infra_error: ' + no_cloud)
+            return (ok, line if not ok else ' | '.join(['mesh: PASS'] + gate.mesh_notes(line)))
+        if kind == 'gate':
+            rep = cfg['_gate_check'](Path(bdir))
+            if rep.get('infra_errors'):
+                return (None, 'infra_error: ' + '; '.join(rep['infra_errors']))
+            return (bool(rep.get('ok')), '; '.join(rep.get('missing') or []) or 'gate: PASS')
+        return (False, f"unknown check kind '{kind}' (factory_runner.make_checker)")
+    return run
+
+def gate_newest_blend(bdir, gate):
+    bdir = Path(bdir)
+    blends = [p for p in set(bdir.glob('*.blend')) | set(bdir.glob('blends/*.blend')) if not gate.blend_problem(p)]
+    return newest_blend.pick(blends)
 
 
 if __name__ == "__main__":

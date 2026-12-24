@@ -40,7 +40,7 @@ wheel, cushion)? A placeholder never passes.
    held-out frame <= 4 px with >= 10 samples, disjoint from the proof frames, newer than the last fit and save.
 3. **Blind naming.** A fresh session with no HANDOFF, no PARTS.md and no file names gets only the part's close-up
    and writes one noun. It must match the PARTS.md noun (same thing, synonyms allowed). A mismatch = FAIL.
-   Run `360-build-factory/scripts/blind_naming.py wiki/<id> --url <judge>` (or `--prepare`, then a fresh session
+   Run `360-build-factory/scripts/review_common.py blind-naming wiki/<id> --url <judge>` (or `--prepare`, then a fresh session
    answers, then `--score answers.json`). It sends only `qa/closeup_<part>.png|jpg` under an opaque name with its
    metadata stripped. It matches the answer's head noun, or one of at most 3 alternatives in the noun cell
    (`post / pole`). With a judge it also asks a text-only synonym question. Generic answers (thing, object,
@@ -50,7 +50,7 @@ wheel, cushion)? A placeholder never passes.
    the current version with ONE planted defect each, in random order with the real one: a part removed, a part
    scaled by 1.2, a sibling moved, one array member missing. Every planted copy must be failed for the right reason.
    If one is passed, all PASS verdicts of that reviewer on this object are void until it catches them.
-   Run `360-build-factory/scripts/planted_defects.py wiki/<id> --url <judge>` (or `--prepare` / `--score
+   Run `360-build-factory/scripts/review_common.py planted wiki/<id> --url <judge>` (or `--prepare` / `--score
    verdicts.json` for a fresh review session). It plants every kind that applies (a kind that does not, e.g. no
    repeated part, is listed as skipped) and renders all copies with `render_cams.py` from the targeted parts'
    proof frames. The real copy must pass too. The gate reads `qa/planted_audit.json`:
@@ -84,7 +84,7 @@ wheel, cushion)? A placeholder never passes.
 
 ## Rendering the QA set (scripts in this skill)
 - **Photo-matched renders** use [scripts/render_cams.py](scripts/render_cams.py) `--frames frames.json --frame f0042`. The render comes from the EXACT solved camera (focal length, principal point as lens shift, pose, resolution) with a transparent background, so `sbs.py` can overlay it pixel for pixel on the original photo. The example in `examples/synthetic_scene` checks this against `frame.py`'s projection (≤ 1.5 px; currently 0.5 px). Undistort the photos first: the render has no lens distortion.
-- **Walk-arounds and close-ups:** `views.py` writes a rig, `render_cams.py --rig rig.json` renders it, and [scripts/contact_sheet.py](scripts/contact_sheet.py) tiles the walk into `qa/walk_sheet_vN.jpg`.
+- **Walk-arounds and close-ups:** `views.py` writes a rig, `render_cams.py --rig rig.json` renders it, and [../360-metric-grid/scripts/sbs.py](../360-metric-grid/scripts/sbs.py) tiles the walk into `qa/walk_sheet_vN.jpg` (the output path is the first argument).
 - `--collection B01` renders one building of a merged scene. `--engine workbench` is the fast default. Use `--engine cycles` on machines without a GPU (CI).
 - Run them headless (`blender -b file.blend --python render_cams.py -- ...`) or live through the bridge (`blender_client.py render_cams.py -- ...`).
 
@@ -123,8 +123,8 @@ Your own eyes share your blind spots. The gate can add a second opinion from a v
 family** than the builder, run blind: `artifact_gate.py ... --visual-judge-url http://127.0.0.1:8084/v1/chat/completions
 [--visual-judge-model qa-judge] [--visual-judge-max-fail-ratio 0.34] [--judge-frames 4] [--min-judge-frames 3]`
 (any OpenAI-compatible endpoint; see
-[../360-build-factory/scripts/visual_judge.py](../360-build-factory/scripts/visual_judge.py)).
-- **The gate owns the sheets.** It ranks outline-fit `metrics.json` with the same badness score as `pf_critic.py`,
+[../360-build-factory/scripts/review_common.py](../360-build-factory/scripts/review_common.py) `judge`).
+- **The gate owns the sheets.** It ranks outline-fit `metrics.json` with the same badness score as `sbs.py`,
   renders the best frames itself into `gate_judge/` and writes a manifest. `qa/sbs_*` is your evidence for you;
   moving, renaming or deleting it does not change the judged set. A frame is skipped only by `judge_exclude.json`
   (`reason`: `occluded`, `blur`, `motion`, `clipped` or `no_building`, plus a one-sentence `detail`), and never

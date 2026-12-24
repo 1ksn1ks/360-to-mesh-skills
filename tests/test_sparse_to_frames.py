@@ -8,7 +8,7 @@
 Synthetic data only: the panorama rig is laid out like COLMAP's panorama_sfm (12 zero-baseline SIMPLE_PINHOLE
 views per frame, pano_camera<k>/<pano>), written by the georef test's own writer, with tiny PNG views.
 Known-good: every view comes out under its own name and basename, projects known points to the pixels of its
-true pose, the skills' loaders and photo_index.py see every view, and the cloud loads; single cut frames
+true pose, the skills' loaders and split_frames.py see every view, and the cloud loads; single cut frames
 (PINHOLE, SIMPLE_RADIAL within 1 px) too. Known-bad: an unaligned or failed georeference, EQUIRECTANGULAR,
 distortion over 1 px, rig poses that contradict frames.txt, a missing view, a wrong image size, shared
 basenames with --link none, an existing raw/frames.json, a mode mismatch, and a repeated frame name in the
@@ -173,20 +173,20 @@ def test_rig_good(tmp):
           and rep["poses"]["composed_from_frames"] == n, f"report: {rep['n_panoramas']} panos, {rep['n_views']} views")
     cloud = pflib.load_points(str(scene / "raw" / "reconstruction" / "points.ply"))
     check(cloud.shape == (N_PANOS, 3), f"points.ply from points3D.txt loads: {cloud.shape}")
-    # photo_index.py on the converted scene: one patch straight ahead of each view of panorama 2
+    # split_frames.py on the converted scene: one patch straight ahead of each view of panorama 2
     parts = {}
     for k in range(tg.N_VIEWS):
         r, t = true_cam_from_world(2, k, enu)
         g = np.array([[x, y, 1.0] for x in (-0.3, 0.0, 0.3) for y in (-0.3, 0.0, 0.3)])
         parts[f"p{k:02d}"] = ((g - t) @ r).tolist()      # camera -> world: r.T @ (g - t)
     (case / "parts.json").write_text(json.dumps(parts))
-    p = subprocess.run([sys.executable, str(SCRIPTS / "photo_index.py"), "--frames", str(scene / "raw" / "frames.json"),
+    p = subprocess.run([sys.executable, str(SCRIPTS / "split_frames.py"), "--frames", str(scene / "raw" / "frames.json"),
                         "--parts", str(case / "parts.json"), "--out", str(case / "photo_index.json"),
                         "--min-px", "4"], capture_output=True, text=True)
     idx = json.loads((case / "photo_index.json").read_text()) if p.returncode == 0 else {}
     own = [k for k in range(tg.N_VIEWS)
            if f"p{k:02d}" in idx.get(f"{os.path.splitext(panos[2])[0]}_c{k:02d}{os.path.splitext(panos[2])[1]}", {})]
-    check(len(own) == tg.N_VIEWS, f"photo_index.py keys each view on its own: {len(own)}/12 views list their patch "
+    check(len(own) == tg.N_VIEWS, f"split_frames.py keys each view on its own: {len(own)}/12 views list their patch "
                                   f"({p.stdout.strip()[-200:]}{p.stderr.strip()[-300:]})")
     rc, log = run("--georef", case / "georef", "--images", case / "run" / "images", "--scene", scene)
     bad("existing raw/frames.json", rc, log, "never overwritten")
@@ -404,6 +404,7 @@ def test_colmap_chain(tmp, colmap):
 
 
 def main():
+    test_photo_count_by_gsd()
     ap = argparse.ArgumentParser()
     ap.add_argument("--colmap", help="COLMAP >= 4 executable; runs the georef -> convert chain")
     a = ap.parse_args()
@@ -428,6 +429,73 @@ def main():
         annotate("notice", "known-bad (" + str(len(BAD)) + "): " + " | ".join(BAD))
     print(f"\n{'FAILED: ' + str(len(FAILS)) if FAILS else 'ALL PASSED'}")
     return 1 if FAILS else 0
+
+
+
+
+# --- photo count by GSD (was test_photo_index_gsd.py).
+PHOTO_INDEX = SCRIPTS / 'split_frames.py'
+pi_FAILS = []
+
+def pi_check(cond, msg):
+    print(f"  {('ok  ' if cond else 'FAIL')}  {msg}", flush=True)
+    if not cond:
+        pi_FAILS.append(msg)
+
+def look_at(eye, target):
+    """OpenCV camera->world: x right, y down, z forward."""
+    eye, target = (np.asarray(eye, float), np.asarray(target, float))
+    z = target - eye
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0.0, 0.0, 1.0])
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    c2w = np.eye(4)
+    c2w[:3, 0], c2w[:3, 1], c2w[:3, 2], c2w[:3, 3] = (x, y, z, eye)
+    return c2w.tolist()
+
+def frame(name, eye, fx, target=(0.0, 0.0, 2.5)):
+    return {'name': name, 'file': f'{name}.jpg', 'width': 2000, 'height': 2000, 'fx': fx, 'fy': fx, 'cx': 1000, 'cy': 1000, 'c2w': look_at(eye, target)}
+
+def box_parts(cx=0.0, cy=0.0):
+    pts = [[cx + x, cy + y, z] for x in np.linspace(-4, 4, 9) for y in (-3, 3) for z in np.linspace(0, 5, 6)]
+    pts += [[cx + x, cy + y, z] for x in (-4, 4) for y in np.linspace(-3, 3, 7) for z in np.linspace(0, 5, 6)]
+    return {'walls': pts}
+
+def pi_run(tmp, frames, parts, *extra):
+    fj, pj, out = (tmp / 'frames.json', tmp / 'parts.json', tmp / 'photo_index.json')
+    fj.write_text(json.dumps({'frames': frames}), encoding='utf-8')
+    pj.write_text(json.dumps(parts), encoding='utf-8')
+    proc = subprocess.run([sys.executable, str(PHOTO_INDEX), '--frames', str(fj), '--parts', str(pj), '--out', str(out), *extra], capture_output=True, text=True)
+    if proc.returncode != 0:
+        print(proc.stdout + proc.stderr)
+    text = proc.stdout
+    photos = int(text.split('photos=')[1].split()[0]) if 'photos=' in text else -1
+    index = json.loads(out.read_text(encoding='utf-8')) if out.is_file() else {}
+    return (photos, index, text)
+
+def test_photo_count_by_gsd():
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        frames = [frame('tele40', (40.0, 0.0, 20.0), 1000.0), frame('wide40', (-40.0, 0.0, 20.0), 300.0), frame('near15', (0.0, -15.0, 8.0), 600.0)]
+        photos, index, text = pi_run(tmp, frames, box_parts())
+        print('1. GSD rule (default 0.10 m/px)')
+        pi_check(photos == 2, f'two frames count (tele 45 m + near 16 m): photos={photos}')
+        pi_check('tele40.jpg' in index and 'near15.jpg' in index and ('wide40.jpg' not in index), sorted(index))
+        pi_check('best GSD' in text, 'summary reports the best GSD')
+        photos, index, _ = pi_run(tmp, frames, box_parts(), '--max-dist', '25')
+        print('2. --max-dist 25 is still an optional extra cap (the old rule)')
+        pi_check(photos == 1 and sorted(index) == ['near15.jpg'], f'only the 16 m frame: {sorted(index)}')
+        far = [frame('far80', (80.0, 0.0, 40.0), 500.0, target=(0.0, 0.0, 2.5))]
+        photos, index, text = pi_run(tmp, far, box_parts())
+        print('3. seen only from far away -> photos 0 and the fringe hint')
+        pi_check(photos == 0 and (not index), f'photos={photos}')
+        pi_check('mass only (fringe)' in text, 'fringe hint printed: ' + text.strip().replace('\n', ' | '))
+        photos, _index, _ = pi_run(tmp, far, box_parts(), '--max-gsd', '0.2')
+        pi_check(photos == 1, f'a larger --max-gsd counts it: photos={photos}')
+    print(f"\n{('FAILED: ' + str(len(pi_FAILS)) if pi_FAILS else 'ALL PASSED')}")
+    if pi_FAILS:
+        raise AssertionError('photo count failed: %s' % (len(pi_FAILS),))
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ Full CLI recipes: [README.md](README.md). Pipeline order and the rules below are
    material via `color_mgmt.apply_measured_color` -> versioned `terrain_vN.blend`, collection `Terrain`.
 5. `terrain_check.py` - numeric, generic: holdout RMS/max vs the ground points the DTM never saw; per-zone base
    gap (interior median vs ring median, target 5 cm); spikes vs 3x3 median; slope percentiles -> `check.json/md`.
-6. `terrain_attach.py` (Blender) - append the `Terrain` collection into a village .blend -> new versioned file
+6. `terrain_mesh.py --village` (Blender) - append the `Terrain` collection into a village .blend -> new versioned file
    (merge keeps per-file Site/Terrain/Ground out of the village, so terrain travels as its own file).
 
 ## Rules

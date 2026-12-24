@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".claude" / "skills" / "360-build-factory" / "scripts"))
-import stage_sessions as ss  # noqa: E402
+import factory_runner as ss  # noqa: E402
 
 STAGES = [{"name": n, "checks": ["c"]} for n in ("inventory", "shell", "roof", "final")]
 

@@ -34,10 +34,11 @@ sys.path.insert(0, str(STAGED))
 sys.path.insert(0, str(QA))
 sys.path.insert(0, str(ROOT / "tests"))
 import color_mgmt  # noqa: E402
+import review_common  # noqa: F401,E402
 import judge_evidence as je  # noqa: E402
 import sample_materials as sm  # noqa: E402
 import save_new  # noqa: E402
-import test_visual_judge as tv  # noqa: E402
+import test_judge_mode as tv  # noqa: E402
 import visual_judge as vj  # noqa: E402
 
 import numpy as np  # noqa: E402

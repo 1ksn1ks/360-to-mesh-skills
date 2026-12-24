@@ -2,7 +2,7 @@
 
 Universal terrain stage: a game-ready ground mesh around and under the buildings, from the drone's own data
 only. One collection `Terrain` per scene, shipped as its own file (the merge keeps per-file ground out of the
-village; `terrain_attach.py` puts it back). See [SKILL.md](SKILL.md) for the pipeline rules.
+village; `terrain_mesh.py --village` puts it back). See [SKILL.md](SKILL.md) for the pipeline rules.
 
 Inputs (scene-side, never in the repo): the GPS-scaled sparse point cloud from the GLOMAP alignment
 (or a 3DGS splat PLY + `world_align.json`), camera frames (`transforms.json` + images), optionally an inventory of footprint boxes.
@@ -62,7 +62,7 @@ target `--gap-limit 0.05` m); spikes vs 3x3 median (`--spike-dev 0.5`); slope pe
 
 ## 6. Attach into the village (Blender)
 ```bash
-blender -b --python scripts/terrain_attach.py -- --village export/village_v1.blend \
+blender -b --python scripts/terrain_mesh.py -- --village export/village_v1.blend \
     --terrain terrain/terrain_v1.blend --out export/village_with_terrain.blend
 ```
 Appends the `Terrain` collection into the village and saves a new versioned file (never overwrites).

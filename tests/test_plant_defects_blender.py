@@ -22,6 +22,7 @@ SK = ROOT / ".claude" / "skills"
 for sub in ("360-build-factory/scripts", "360-outline-fit/scripts"):
     sys.path.insert(0, str(SK / sub))
 import parts_gate as pg  # noqa: E402
+import review_common  # noqa: F401,E402
 import planted_defects as pd  # noqa: E402
 import review_common as rc  # noqa: E402
 

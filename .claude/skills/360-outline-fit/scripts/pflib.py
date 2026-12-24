@@ -1,5 +1,5 @@
-"""pflib.py - shared helpers for the outline-fit scripts (ground.py, bld_sections.py, pf_fit.py, pf_critic.py,
-photo_index.py). Library only. numpy (+ the starter toolkit's frame.py for cameras).
+"""pflib.py - shared helpers for the outline-fit scripts (ground.py, bld_sections.py, pf_fit.py,
+split_frames.py) and the critic sheet in sbs.py. Library only. numpy (+ the starter toolkit's frame.py for cameras).
 
 Conventions (same as the toolkit): world = Z up, metres; frames.json c2w = camera->world, OpenCV (x right, y down,
 z forward); nerfstudio transforms.json is converted by frame.py.

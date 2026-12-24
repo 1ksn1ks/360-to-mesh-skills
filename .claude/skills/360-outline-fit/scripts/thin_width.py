@@ -34,7 +34,7 @@ from scipy.special import ndtr
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pflib import load_frames, load_points, proj  # noqa: E402
-import view_budget  # noqa: E402
+import split_frames as view_budget  # noqa: E402
 
 MIN_FIT_RADIUS_PX = 2.5     # the method's rule: below it a width is never fitted (research note, Thresholds)
 STATION_PX = 8              # profiles averaged along the part

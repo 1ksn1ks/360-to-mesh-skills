@@ -20,11 +20,11 @@ Read the queue `scene_type` (empty = exterior) and `wiki/frame_scene.json`.
 | [`ground.py`](scripts/ground.py) | local ground plane from the **densest** height per cell (robust plane) → `ground.json` | numpy |
 | [`bld_sections.py`](scripts/bld_sections.py) | top / across / along sections of one building in its own axis frame, 1 m grid | numpy, Pillow |
 | [`pf_fit.py`](scripts/pf_fit.py) | joint fit of a parametric model to photo edges of all frames; per-frame edge px (with masks also IoU), overlays, BOUND warnings | numpy, scipy, opencv |
-| [`pf_critic.py`](scripts/pf_critic.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
+| [`sbs.py`](../360-metric-grid/scripts/sbs.py) | critic sheet: photo \| model overlay, worst + random frames | numpy, opencv |
 | [`thin_width.py`](scripts/thin_width.py) | metric width of a thin part from photo profiles, with `pin_width` (section 4b) | numpy, scipy, opencv |
 | [`curves.py`](scripts/curves.py) | circles, arches and outlines of turned shapes for a model's curved edges (section 4b) | numpy |
 | [`sil_ref.py`](scripts/sil_ref.py) | the object's boxes in its photos (`region.json`, section 1b): is the model as large as they show, and which of the object's points does it lack; used by pf_fit, mesh_check and the inventory stage | numpy |
-| [`photo_index.py`](scripts/photo_index.py) | `raw/photo_index.json` (which frame shows which part, % box) + the photo count for the queue | numpy |
+| [`split_frames.py`](scripts/split_frames.py) | proof / held-out split, the photo count (`raw/photo_index.json`), and `--wall` to rank cameras | stdlib; numpy for the count and the rank |
 
 Model format: [references/model-format.md](references/model-format.md). Cameras use the toolkit `frames.json` (or nerfstudio `transforms.json`); clouds can be `.ply`, `.npz`, `.npy` or `.xyz`. `pip install -r requirements.txt` (repo root). [examples/synthetic_scene](../../../examples/synthetic_scene) runs all of them, from a measured start to a PASS within 1 cm of the truth (workbench photos; ~9 cm with the Cycles photos in CI).
 
@@ -34,9 +34,9 @@ python3 $O/ground.py --points raw/reconstruction/points.ply --center 10,5 --excl
 python3 $O/bld_sections.py --points raw/reconstruction/points.ply --center 10,5 --yaw 0 --ground wiki/b01/scripts/planefit/ground.json --out wiki/b01/qa/section_b01.jpg
 python3 $O/pf_fit.py --model wiki/b01/scripts/planefit/model.py --frames raw/frames.json --points raw/reconstruction/points.ply \
         --ground wiki/b01/scripts/planefit/ground.json --out-dir work/planefit/b01 --overlay-dir wiki/b01/qa      # exit 0 = all frames PASS
-python3 $O/pf_critic.py --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json --frames raw/frames.json \
+python3 .claude/skills/360-metric-grid/scripts/sbs.py --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json --frames raw/frames.json \
         --worst work/planefit/b01/metrics.json --out wiki/b01/qa/fit_critic_1.jpg
-python3 $O/photo_index.py --frames raw/frames.json --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json \
+python3 $O/split_frames.py --frames raw/frames.json --model wiki/b01/scripts/planefit/model.py --params work/planefit/b01/params.json \
         --points raw/reconstruction/points.ply --prefix b01/ --merge --out raw/photo_index.json
 ```
 
@@ -52,7 +52,7 @@ python3 $O/photo_index.py --frames raw/frames.json --model wiki/b01/scripts/plan
   - Single cut frames go through the same command.
   - Details: [docs/research/pano-downstream.md](../../../docs/research/pano-downstream.md).
 - Poses and cloud: COLMAP or GLOMAP alignment → GPS-scaled sparse point cloud (no dense step). Wall planes: RANSAC. Edges: LIMAP 3D lines. Prefer these existing tools over home-made solvers; search for newer ones first and cite what you use.
-- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `photo_index.py` once a first outline exists, and use its photo count in the queue). On the panorama rig path, the 12 solved views per panorama (`<pano>_c<kk>`, written by `sparse_to_frames.py`) are original frames (owner decision 2026-12-20). Never use cropped/re-rendered images as source evidence.
+- Evidence = original uncropped frames in `raw/frames/` (see `photo_index.json` in [SCHEMA.md](../../../SCHEMA.md); write it with `split_frames.py` once a first outline exists, and use its photo count in the queue). On the panorama rig path, the 12 solved views per panorama (`<pano>_c<kk>`, written by `sparse_to_frames.py`) are original frames (owner decision 2026-12-20). Never use cropped/re-rendered images as source evidence.
 - 360 (equirectangular) footage: cut perspective frames first (cube-map or pinhole views), keep the originals untouched.
 
 ## 1. Point-cloud cross-sections FIRST
@@ -91,7 +91,7 @@ Nothing in the cloud says which points are the object: a search distance that ke
 - **Edges cannot show that a part is missing or that the model ends too early.** The `3D:` lines at the end of `fit.log` can: size and coverage, in world metres (section 1b). Read them before the pixel directions, which are projections of the same error and change sign between views.
 - Model the building as a small parametric model with **bounded** parameters (footprint size, wall heights, ridge height, overhangs, offsets). No tilt, roll or lean: walls are plumb and ridges level (ground slope is `ground.json`). A symmetric roof has ONE pitch and ONE overhang parameter for both sides. `pf_fit.py` refuses a model with a free tilt or a side pair fitted apart (`ov_S`/`ov_N`) unless the model declares `ASYMMETRIC = {name: photo reason}`.
 - Fit **jointly** to photo edges across all frames at once.
-- **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`view_budget.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
+- **View budget.** At most 24 frames: 12 azimuth sectors of 30° × 2 views, best first, new camera positions first (`split_frames.py`, `pf_fit.py --max-frames`, default 24). A building seen by 24 frames or fewer uses all of them, as before. A cached `frames_used.json` that is longer is cut to the budget ([docs/research/line-edges-view-budget.md](../../../docs/research/line-edges-view-budget.md)).
 - **Pass threshold, per frame: edge error ≤ 4 px.** With your own masks (`--sil-dir DIR/<frame>.png`, white = the object) also IoU ≥ 0.9 between the model's outline and the mask. No outline is made from the cloud: on a sparse one it cannot tell a right model from one that lacks a quarter.
 - **Whole model: the photo lines must prefer this position.** On tiles, planks or leaves some photo edge is always within 4 px, so a
   small distance alone proves nothing. `pf_fit.py` also scores copies of the model moved 8–24 px aside along its own edge
@@ -163,7 +163,7 @@ def view_edges(P, C, f):                               # the outline of a round 
   held-out frame <= 4 px. One good frame proves nothing: a circle that is too large can touch the true one on one side.
 
 ## 5. Critic pass (after the numbers pass)
-Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `pf_critic.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.
+Up to **3 critic rounds**. Each round: take the **5 worst-scoring + 3 random** frames, tile them into **2 montage images** (photo | outline overlay), look at them, and list defects. Fix, refit, repeat. Save as `qa/fit_critic_<n>.jpg` (the artifact gate accepts any name containing `critic` or `fit`). Tool: `360-metric-grid/scripts/sbs.py --worst metrics.json --n-worst 5 --n-random 3`. A visual defect fails the round even if the numbers pass.
 
 The right panel shows the filled silhouette with the model's visible edges in **red**; an edge behind a face of the model is not drawn. No check compares the photo's lines with the model, so look for them yourself: a long photo edge without a red line beside it is a missing part (a wing, a storey, a step in the roof) unless it is a shadow, a stain or another object. A frame whose photo cannot be read, or that does not show the model, is named and the tool exits 1. An object made of several volumes is modelled as several volumes.
 

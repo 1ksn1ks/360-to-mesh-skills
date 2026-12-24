@@ -12,12 +12,12 @@ Options: --scene DIR (default: scene/ next to this file), --keep (do not regener
 Steps (each prints one line; any failure exits 1):
   1  [Blender] make_scene.py: 3 staged .blend versions, 3 photos, frames.json, point cloud, truth.json
   2  ground.py (densest height per cell -> local ground plane) + bld_sections.py (top / across / along sections)
-  3  pick_sides.py ranks cameras per wall; grid.py draws the numbered 1 m grid on the best photo of each wall
+  3  split_frames.py --wall ranks cameras per wall; grid.py draws the numbered 1 m grid on the best photo of each wall
   4  pf_fit.py from a deliberately wrong start (must reach the truth, every frame edge <= 4 px),
-     pf_critic.py sheet of the worst + a random frame, photo_index.py -> raw/photo_index.json
+     sbs.py sheet of the worst + a random frame, split_frames.py -> raw/photo_index.json
   5  [Blender] render_cams.py from the EXACT photo cameras (B01 only, transparent) -> sbs.py photo|model|blend
   6  [Blender] render accuracy: alpha box of each render vs frame.py projection of the true vertices (<= --tol px)
-  7  [Blender] views.py walk + closeup rigs -> render_cams.py -> contact_sheet.py / close-up JPGs
+  7  [Blender] views.py walk + closeup rigs -> render_cams.py -> sbs.py / close-up JPGs
   8  wiki pages (index, log, materials, neighbors, HANDOFF), artifact_gate.py [--mesh-check]
 Needs numpy, Pillow, scipy, opencv-python-headless. Paths are arguments; nothing outside --scene is written.
 """
@@ -44,7 +44,7 @@ sys.path.insert(0, str(TK))
 from frame import load_frames, project  # noqa: E402
 sys.path.append(str(OF))
 from metrics_file import frames_of, STAMP  # noqa: E402
-import fit_diag  # noqa: E402
+import pf_fit as fit_diag  # noqa: E402
 
 WALLS = {  # outward normal = u x v; world coordinates (building centre 10, 5)
     "south": {"origin": [6.0, 2.5, 0.0], "u": [1, 0, 0], "v": [0, 0, 1], "width": 8.0, "height": 3.0},
@@ -141,10 +141,10 @@ def outline_fit(scene, b, qa, work):
     say(4, "pf_fit converged to the truth: " + ", ".join(f"{k} {P[k]:.3f}" for k in TRUTH_P)
         + f" | worst off: {max(off, key=off.get)} {max(off.values()):.3f}")
     eval_only_checks(common, wd)
-    run([sys.executable, OF / "pf_critic.py", "--model", pf / "model.py", "--params", wd / "params.json",
+    run([sys.executable, TK / "sbs.py", "--model", pf / "model.py", "--params", wd / "params.json",
          "--frames", scene / "raw" / "frames.json", "--worst", wd / "metrics.json", "--n-worst", "2", "--n-random", "1",
          "--out", qa / "fit_critic_1.jpg"], "4")
-    out = run([sys.executable, OF / "photo_index.py", "--frames", scene / "raw" / "frames.json", "--model", pf / "model.py",
+    out = run([sys.executable, OF / "split_frames.py", "--frames", scene / "raw" / "frames.json", "--model", pf / "model.py",
                "--params", wd / "params.json", "--points", scene / "raw" / "reconstruction" / "points.npz",
                "--prefix", "b01/", "--out", scene / "raw" / "photo_index.json"], "4")
     photos = int(out.split("photos=")[1].split()[0])
@@ -265,7 +265,7 @@ def main():
     wdir = b / "scripts" / "walls"; wdir.mkdir(parents=True, exist_ok=True)
     for wname, wall in WALLS.items():
         wp = wdir / f"wall_{wname}.json"; wp.write_text(json.dumps(wall, indent=1), encoding="utf-8")
-        ranked = json.loads(run([sys.executable, TK / "pick_sides.py", "--frames", scene / "raw" / "frames.json",
+        ranked = json.loads(run([sys.executable, OF / "split_frames.py", "--frames", scene / "raw" / "frames.json",
                                  "--wall", wp, "--top", "1", "--min-dist", "2", "--max-dist", "40", "--json"], "3"))
         if not ranked:
             raise SystemExit(f"[3] FAILED: no camera sees wall {wname}")
@@ -303,7 +303,7 @@ def main():
             blender_run(a, blend, QA_TOOLS / "render_cams.py", ["--rig", work / rig, "--out-dir", work / sub, "--res", res,
                                                                  "--engine", a.engine, "--samples", a.samples], "7")
         walks = sorted((work / "walk").glob("*.png"))
-        run([sys.executable, QA_TOOLS / "contact_sheet.py", qa / "walk_sheet_v3.jpg", *walks, "--cols", "4",
+        run([sys.executable, TK / "sbs.py", qa / "walk_sheet_v3.jpg", *walks, "--cols", "4",
              "--width", "1600"], "7")
         for p in sorted((work / "closeup").glob("*.png")):
             Image.open(p).convert("RGB").save(qa / f"{p.stem}_v3.jpg", quality=90)
