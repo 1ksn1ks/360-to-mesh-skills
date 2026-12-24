@@ -195,3 +195,60 @@ Stale documents that only described removed code are gone with this cut: the lef
 ### Tests
 
 On this machine: `python -m compileall` and `ruff check --select F,E9 --target-version py38` only. No Python suite, no COLMAP, no Blender. The full suite, including known-good and known-bad and the non-building objects, runs once on Ubuntu before `main`. A step that names a removed file, or a test file that no step runs, fails `tests/test_ci_workflow.py`.
+
+## 7. The mode stubs left `judge_building` replaced (2026-12-24)
+
+### Root cause
+
+The Ubuntu suite on `d62d7d8` was 36/37. The only failure was `tests/test_judge_mode.py`, `test_factory_wiring`. The same test passed when that one function ran alone. The end-to-end retest did not start. `main` stayed at `27d398b`.
+
+`tests/test_judge_mode.py` now also holds the cases that used to live in `tests/test_visual_judge.py`. `main` runs every `test_*` in sorted name order (`test_judge_mode.py:129` on `d62d7d8`). Two earlier tests replace the judge and never put it back:
+
+```python
+# tests/test_judge_mode.py:45 and :61 on d62d7d8
+vj.judge_building = fake_building
+```
+
+`fake_building` (`test_judge_mode.py:31-37`) returns 1 of 2 frames failed, reason "misaligned roof line". `test_factory_wiring` then asserts 3 frames failed. The gate report was the stub's report, so that assertion failed.
+
+`import visual_judge` is not the cause. `review_common.py` registers that name. Assigning `vj.judge_building` writes through the alias into the module global that `apply_to_report` calls:
+
+```python
+# review_common.py:1647-1648
+globals()[mapping[name]] = value
+# review_common.py:504
+res = judge_building(...)
+```
+
+The lookup happens when the report is built, so a stub left in place is what every later test in the same process calls. No check threshold changed. The live judge still fails a sheet for the same reasons.
+
+### Prior art
+
+| Source | Link | Licence (from its LICENSE file) | What it does | What we take |
+|---|---|---|---|---|
+| pytest `monkeypatch` | [pytest-dev/pytest](https://github.com/pytest-dev/pytest) | MIT (LICENSE) | Replaces an attribute for one test and undoes it when the test ends, including when the test fails | the rule: the test that installs a stub removes it; code copied: no |
+| `unittest.mock.patch` | [python/cpython](https://github.com/python/cpython) `Lib/unittest/mock.py` | PSF License Version 2 (LICENSE) | A context manager saves the original and writes it back on exit | the same save-and-restore, written as `try` / `finally`; code copied: no |
+| Go `testing.T.Cleanup` | [golang/go](https://github.com/golang/go) `src/testing/testing.go` | BSD-3-Clause (LICENSE) | Registers a function that runs when the test finishes, pass or fail | the idea that the restore belongs to the test that made the change; code copied: no |
+
+The same file already restores `fr.check_building` in a `finally` (`test_a_config_with_the_keys_of_removed_features_still_works`). No new library.
+
+### Method
+
+- Each of the two mode tests saves `vj.judge_building`, installs `fake_building`, and assigns the saved function back in `finally`.
+- The stub still answers those two tests. Later tests in the same process, including `test_factory_wiring`, call the real `judge_building`.
+- No new script and no new test file. No live check and no threshold moves.
+
+This does not cover a stub installed in a different module global under another name. The alias and the function `apply_to_report` calls are the same object.
+
+### Tests
+
+Known-good (must pass):
+- Advisory still records the stub's note and does not write `FAILURE.md`. Block still fails the gate from the stub and writes `EXPECTED` and `SAW`.
+- In one process, after those two tests, `test_factory_wiring` still sees 3 failing frames from its own sheets, and the judge stays off when the config leaves it off.
+- The same factory-wiring case still passes when that function is the only one run.
+
+Known-bad (must still fail, for the same reasons as before):
+- A judged share at or above the fail ratio fails the gate and names the frames. A share below it does not.
+- HTTP 503 while the model is loading is an infra error, not a frame FAIL. An endpoint that cannot be reached is an infra error and prints no traceback.
+
+On this machine: `py_compile` and `ruff check --select F,E9` on the edited test only. The suite runs on Ubuntu. No threshold was tuned to make a test pass.

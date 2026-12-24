@@ -3,7 +3,8 @@
 
 Advisory must write JUDGE_NOTE.md next to HANDOFF.md and never touch the gate result, FAILURE.md, the queue
 or the locks. The runner's default config never calls the judge, a config that still has the keys of removed features
-works, and a prompt file replaces the built-in prompt. No Blender, no network: judge_building is replaced by a stub.
+works, and a prompt file replaces the built-in prompt. No Blender, no network: the mode tests
+replace judge_building with a stub and put the real function back before they return.
     python tests/test_judge_mode.py
 """
 import base64
@@ -42,32 +43,40 @@ def base_rep():
 
 
 def test_advisory_never_fails_or_touches_failure_note_or_locks():
+    real = vj.judge_building
     vj.judge_building = fake_building
-    with tempfile.TemporaryDirectory() as tmp:
-        bdir = Path(tmp) / "b01"
-        bdir.mkdir()
-        rep = vj.apply_to_report(base_rep(), bdir, "http://judge/v1/chat/completions", mode="advisory")
-        assert rep["ok"] is True and rep["missing"] == [], rep
-        assert rep["advisory_checks"] == ["visual_judge"] and rep["visual_judge"]["mode"] == "advisory"
-        assert any("advisory" in w for w in rep["warnings"])
-        note = (bdir / vj.NOTE_FILE).read_text(encoding="utf-8")
-        assert "advisory" in note and "misaligned roof line" in note
-        step = fr.session_step(bdir, rep, 1, 3)
-        assert step["stop"] is None and not step["again"]
-        assert not (bdir / fr.NOTE_FILE).exists(), "advisory must not write FAILURE.md"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = Path(tmp) / "b01"
+            bdir.mkdir()
+            rep = vj.apply_to_report(base_rep(), bdir, "http://judge/v1/chat/completions", mode="advisory")
+            assert rep["ok"] is True and rep["missing"] == [], rep
+            assert rep["advisory_checks"] == ["visual_judge"] and rep["visual_judge"]["mode"] == "advisory"
+            assert any("advisory" in w for w in rep["warnings"])
+            note = (bdir / vj.NOTE_FILE).read_text(encoding="utf-8")
+            assert "advisory" in note and "misaligned roof line" in note
+            step = fr.session_step(bdir, rep, 1, 3)
+            assert step["stop"] is None and not step["again"]
+            assert not (bdir / fr.NOTE_FILE).exists(), "advisory must not write FAILURE.md"
+    finally:
+        vj.judge_building = real
 
 
 def test_block_fails_and_off_does_not_call():
+    real = vj.judge_building
     vj.judge_building = fake_building
-    with tempfile.TemporaryDirectory() as tmp:
-        CALLS.clear()
-        rep = vj.apply_to_report(base_rep(), tmp, "http://judge", mode="off")
-        assert rep == base_rep() and CALLS == []
-        rep = vj.apply_to_report(base_rep(), tmp, "http://judge", mode="block")
-        assert rep["ok"] is False and rep["missing"] and CALLS == ["http://judge"]
-        step = fr.session_step(tmp, rep, 1, 3)
-        note = (Path(tmp) / fr.NOTE_FILE).read_text(encoding="utf-8")
-        assert step["again"] and "EXPECTED" in note and "SAW" in note
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            CALLS.clear()
+            rep = vj.apply_to_report(base_rep(), tmp, "http://judge", mode="off")
+            assert rep == base_rep() and CALLS == []
+            rep = vj.apply_to_report(base_rep(), tmp, "http://judge", mode="block")
+            assert rep["ok"] is False and rep["missing"] and CALLS == ["http://judge"]
+            step = fr.session_step(tmp, rep, 1, 3)
+            note = (Path(tmp) / fr.NOTE_FILE).read_text(encoding="utf-8")
+            assert step["again"] and "EXPECTED" in note and "SAW" in note
+    finally:
+        vj.judge_building = real
 
 
 def test_runner_default_is_off_and_flags_follow_the_mode():
